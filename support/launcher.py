@@ -154,6 +154,9 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         .lwt-card label { padding: 0; }
         .lwt-footer { padding: 9px 14px; }
         .lwt-subtle { opacity: 0.70; }
+        .lwt-choice-list { border: 1px solid alpha(currentColor,0.18); border-radius: 10px; }
+        .lwt-choice-list row { border-radius: 7px; margin: 3px; }
+        .lwt-choice-list row:not(:last-child) { border-bottom: 1px solid alpha(currentColor,0.10); }
         .lwt-result-good { background: #1672bd; color: white; padding: 12px; border-radius: 10px; }
         .lwt-result-warning { background: #e4b526; color: #191919; padding: 12px; border-radius: 10px; }
         .lwt-result-bad { background: #c92b35; color: white; padding: 12px; border-radius: 10px; }
@@ -269,7 +272,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     console_heading=Gtk.Label(xalign=0,wrap=True)
     console_heading.add_css_class("title-1")
     console.append(console_heading)
-    console_help=Gtk.Label(label="Follow the steps in this page. Open command output for authentication or detailed logs.",xalign=0,wrap=True)
+    console_help=Gtk.Label(label="Follow the steps below. Administrator authentication appears only when required.",xalign=0,wrap=True)
     console_help.add_css_class("dim-label")
     console.append(console_help)
     terminal=Vte.Terminal(hexpand=True,vexpand=True)
@@ -282,10 +285,13 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     workflow_box=views.vertical(Gtk,12)
     workflow_scroll.set_child(workflow_box)
     console.append(workflow_scroll)
+    workflow_actions=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=10)
+    workflow_actions.set_visible(False)
+    console.append(workflow_actions)
     terminal_scroll=Gtk.ScrolledWindow(hexpand=True)
     terminal_scroll.set_min_content_height(180)
     terminal_scroll.set_child(terminal)
-    terminal_expander=Gtk.Expander(label="Command output and administrator authentication")
+    terminal_expander=Gtk.Expander(label="Advanced: command output")
     terminal_expander.set_child(terminal_scroll)
     console.append(terminal_expander)
     controls=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=8)
@@ -314,7 +320,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     def notify(message):
         status.set_text(message)
 
-    workflow=workflow_ui.Workflow(Gtk,GLib,window,workflow_box,terminal_expander,notify)
+    workflow=workflow_ui.Workflow(Gtk,GLib,window,workflow_box,terminal_expander,notify,workflow_actions,workflow_scroll)
 
     def set_busy(busy):
         state["active"]=busy
@@ -413,9 +419,10 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         terminal.reset(True,True)
         terminal.set_input_enabled(True)
         views.clear(workflow_box)
-        terminal_expander.set_expanded(True)
+        terminal_expander.set_expanded(tool.name not in GUIDED)
+        workflow_actions.set_visible(False)
         workflow_scroll.set_visible(tool.name in GUIDED)
-        console_help.set_text("Follow the steps in this page. Open command output for authentication or detailed logs." if tool.name in GUIDED else "Use this console to interact with the command.")
+        console_help.set_text("Follow the steps below. Administrator authentication appears only when required." if tool.name in GUIDED else "Use this console to interact with the command.")
         console_heading.set_text(tool.label)
         console_status.set_text("Starting "+tool.name+"…")
         back.set_sensitive(False)
@@ -614,7 +621,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     return window,{"state":state,"launch":launch,"terminal":terminal,"search":search,
                    "sidebar":sidebar,"rows":rows,"flow":flow,"stack":stack,
                    "back":back,"native_back":native_back,"update":update,"render":render,
-                   "workflow":workflow,"interrupt":interrupt}
+                   "workflow":workflow,"interrupt":interrupt,"workflow_actions":workflow_actions,
+                   "workflow_scroll":workflow_scroll,"terminal_expander":terminal_expander}
 
 
 def main():
