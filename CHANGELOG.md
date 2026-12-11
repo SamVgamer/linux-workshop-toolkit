@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0-alpha — development
+
+- Shared bounded parallel transfers, aggregate progress and configurable concurrency.
+- Opt-in release channel selection and confirmed switches; stable remains default for normal installations.
+
+
 ## 1.0.0 (stable)
 
 - Promote the 0.16.0-alpha feature set without adding new utilities or changing transfer safeguards.

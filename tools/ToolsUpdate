@@ -5,7 +5,17 @@ umask 077
 [[ $EUID -ne 0 ]] || { echo "Run as your normal user." >&2; exit 1; }
 root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
 repo="https://github.com/SamVgamer/linux-workshop-toolkit.git"
-channel=main
+current=$(cat "$root/VERSION")
+version_channel() {
+    case "$1" in
+        *-alpha) echo alpha ;;
+        *-beta) echo beta ;;
+        *) echo main ;;
+    esac
+}
+installed_channel=$(version_channel "$current")
+channel=$installed_channel
+switch=0
 state="${XDG_STATE_HOME:-$HOME/.local/state}/linux-workshop-toolkit"
 reinstall=0
 auto=0
@@ -13,7 +23,12 @@ case "${1:-}" in
     "") ;;
     --reinstall) reinstall=1 ;;
     --auto-check) auto=1 ;;
-    *) echo "Usage: ToolsUpdate [--reinstall|--auto-check]" >&2; exit 2 ;;
+    --channel)
+        [[ $# == 2 ]] || { echo "Specify stable, beta or development." >&2; exit 2; }
+        case "$2" in stable) channel=main ;; beta) channel=beta ;; development) channel=alpha ;; *) echo "Invalid channel." >&2; exit 2 ;; esac
+        [[ $channel == "$installed_channel" ]] || switch=1
+        ;;
+    *) echo "Usage: ToolsUpdate [--reinstall|--auto-check|--channel stable|beta|development]" >&2; exit 2 ;;
 esac
 if (( auto )) && [[ ${LWT_NO_UPDATE_CHECK:-0} == 1 ]]; then exit 0; fi
 command -v git >/dev/null || { echo "Git is required. Run sudo apt install git." >&2; exit 1; }
@@ -24,6 +39,9 @@ if ! flock -n 9; then
     (( auto )) || echo "Another update check is in progress."
     exit 0
 fi
+# Separate prerelease timers; retain existing stable timer compatibility.
+suffix=""
+[[ $channel == main ]] || suffix="-$channel"
 now=$(date +%s)
 recent() {
     local stamp
@@ -39,12 +57,12 @@ write_stamp() {
 }
 if (( auto )); then
     # A failed check must not reset the successful-check timer.
-    if recent "$state/last-update-check" 604800 || recent "$state/last-update-attempt" 86400; then exit 0; fi
+    if recent "$state/last-update-check$suffix" 604800 || recent "$state/last-update-attempt$suffix" 86400; then exit 0; fi
 fi
-write_stamp "$state/last-update-attempt"
+write_stamp "$state/last-update-attempt$suffix"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-printf "\nChecking Linux Workshop Toolkit stable channel...\n"
+printf "\nChecking Linux Workshop Toolkit %s channel...\n" "$channel"
 if (( auto )); then
     # Never ask for credentials automatically. Bound the wait if offline.
     if ! timeout -k 2s 15s env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false GCM_INTERACTIVE=Never \
@@ -59,15 +77,95 @@ else
     fi
 fi
 [[ -f $tmp/repo/VERSION && -f $tmp/repo/install.sh ]] || { echo "Invalid update payload." >&2; exit 1; }
-current=$(cat "$root/VERSION")
 next=$(cat "$tmp/repo/VERSION")
-if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! $next =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Unrecognised stable version; refusing automatic installation." >&2
+pattern='^[0-9]+\.[0-9]+\.[0-9]+
+commit=$(git -C "$tmp/repo" rev-parse HEAD)
+[[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid update commit." >&2; exit 1; }
+write_stamp "$state/last-update-check$suffix"
+if [[ $current == "$next" && $reinstall == 0 && $switch == 0 ]]; then
+    (( auto )) || echo "Already on the advertised version. Use ToolsUpdate --reinstall to install it again."
+    exit 0
+fi
+newest=$(printf "%s\n%s\n" "$current" "$next" | LC_ALL=C sort -V | tail -n1)
+if [[ $current != "$next" && $newest != "$next" && $switch == 0 ]]; then
+    echo "The selected channel advertises an older version; keeping the installed version."
+    exit 0
+fi
+printf "\nInstalled: %s\nAvailable: %s\nChannel: %s\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
+if (( switch )); then
+    printf "\nChannel switch requested. This may install an older or experimental build. Close all other toolkit applications and transfers before proceeding.\n"
+fi
+if (( auto )); then
+    printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
+fi
+if [[ -n ${LWT_UI_SOCKET:-} && -n ${LWT_UI_TOKEN:-} ]]; then
+    answer=$(zenity --entry --title="Install toolkit update" --text="Installed: $current. Available: $next. Type UPDATE to install; Cancel to skip.") || exit 0
+else
+    read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
+fi
+[[ $answer == UPDATE ]] || exit 0
+bash "$tmp/repo/install.sh"
+
+case "$channel" in
+    alpha) pattern='^[0-9]+\.[0-9]+\.[0-9]+-alpha
+commit=$(git -C "$tmp/repo" rev-parse HEAD)
+[[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid update commit." >&2; exit 1; }
+write_stamp "$state/last-update-check$suffix"
+if [[ $current == "$next" && $reinstall == 0 ]]; then
+    (( auto )) || echo "Already on the advertised version. Use ToolsUpdate --reinstall to install it again."
+    exit 0
+fi
+newest=$(printf "%s\n%s\n" "$current" "$next" | LC_ALL=C sort -V | tail -n1)
+if [[ $current != "$next" && $newest != "$next" ]]; then
+    echo "The stable channel advertises an older version; keeping the installed version."
+    exit 0
+fi
+printf "\nInstalled: %s\nAvailable: %s\nChannel: %s (stable)\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
+if (( auto )); then
+    printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
+fi
+if [[ -n ${LWT_UI_SOCKET:-} && -n ${LWT_UI_TOKEN:-} ]]; then
+    answer=$(zenity --entry --title="Install toolkit update" --text="Installed: $current. Available: $next. Type UPDATE to install; Cancel to skip.") || exit 0
+else
+    read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
+fi
+[[ $answer == UPDATE ]] || exit 0
+bash "$tmp/repo/install.sh"
+ ;;
+    beta) pattern='^[0-9]+\.[0-9]+\.[0-9]+-beta
+commit=$(git -C "$tmp/repo" rev-parse HEAD)
+[[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid update commit." >&2; exit 1; }
+write_stamp "$state/last-update-check$suffix"
+if [[ $current == "$next" && $reinstall == 0 ]]; then
+    (( auto )) || echo "Already on the advertised version. Use ToolsUpdate --reinstall to install it again."
+    exit 0
+fi
+newest=$(printf "%s\n%s\n" "$current" "$next" | LC_ALL=C sort -V | tail -n1)
+if [[ $current != "$next" && $newest != "$next" ]]; then
+    echo "The stable channel advertises an older version; keeping the installed version."
+    exit 0
+fi
+printf "\nInstalled: %s\nAvailable: %s\nChannel: %s (stable)\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
+if (( auto )); then
+    printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
+fi
+if [[ -n ${LWT_UI_SOCKET:-} && -n ${LWT_UI_TOKEN:-} ]]; then
+    answer=$(zenity --entry --title="Install toolkit update" --text="Installed: $current. Available: $next. Type UPDATE to install; Cancel to skip.") || exit 0
+else
+    read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
+fi
+[[ $answer == UPDATE ]] || exit 0
+bash "$tmp/repo/install.sh"
+ ;;
+esac
+if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+(-alpha|-beta)?$ || ! $next =~ $pattern ]]; then
+    if [[ $channel == main ]]; then echo "Unrecognised stable version; refusing automatic installation." >&2
+    else echo "Invalid version for selected channel; refusing installation." >&2; fi
     exit 1
 fi
 commit=$(git -C "$tmp/repo" rev-parse HEAD)
 [[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid update commit." >&2; exit 1; }
-write_stamp "$state/last-update-check"
+write_stamp "$state/last-update-check$suffix"
 if [[ $current == "$next" && $reinstall == 0 ]]; then
     (( auto )) || echo "Already on the advertised version. Use ToolsUpdate --reinstall to install it again."
     exit 0

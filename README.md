@@ -229,3 +229,7 @@ Place a Bash script with an uppercase command name in `tools/`. Include a `# Des
 From the repository run `bash uninstall.sh`. The uninstaller removes toolkit-owned links and installed program files only, preserving toolkit configuration, command backups, recovery files and shared system packages. Restore any previous commands from the printed backup location if necessary.
 
 See [CHANGELOG.md](CHANGELOG.md) for development changes.
+
+## Release channels
+
+Stable (`main`) is the default. Beta (`beta`) and Development (`alpha`) are opt-in channels when published. Select the channel in the Workshop Toolkit footer and click Check for updates, or run `ToolsUpdate --channel stable`, `ToolsUpdate --channel beta`, or `ToolsUpdate --channel development`. Type UPDATE to confirm; declining leaves the installed channel unchanged. Explicit switches can downgrade. Close all toolkit applications and active transfers before installation. Restart after updating. Channel availability depends on publication.

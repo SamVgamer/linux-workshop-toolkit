@@ -6,13 +6,13 @@ Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+).
 ## Branches and release workflow
 - main: preserve stable/default branch; do not promote alpha work without agreement.
 - development/vX.Y.Z-alpha: version-specific development branch; preserve previous checkpoints.
-- alpha: legacy pre-release channel; stable installations check main. Existing alpha installations migrate using the stable installer once.
+- Channels: main = Stable (numeric X.Y.Z), beta = Beta (X.Y.Z-beta), alpha = Development (X.Y.Z-alpha). All published channels must retain the same selector/updater contract; never publish a build without channel regression tests. The installed VERSION suffix determines the active channel, so declined/failed switches leave it unchanged. Fresh ordinary installs use main. Explicit channel switches may downgrade only after UPDATE confirmation; automatic checks never switch channels.
 - Approval of a release scope authorizes implementation, regression testing, in-scope fixes, promotion of validated alpha code and handover closeout without intermediate approval requests. Stop only for material unresolved scope, safety issues or unavailable validation.
 - Start from the latest verified alpha code and inspect current branch heads before editing. Keep changes scoped; preserve prior behavior unless explicitly approved.
 - Maintain VERSION, README.md, CHANGELOG.md and regression tests together for software releases. Documentation-only changes do not need a version bump.
 - Review diffs and run syntax/unit/integration tests. Check GitHub Actions on the exact release commit. Only promote tested release code to the appropriate release branch; do not claim tests passed before results exist.
 - Report exact commit/branch, changed files, tests, known limitations and installation instructions. Distinguish automated tests from physical device tests.
-- ToolsUpdate manually checks main on stable installations, requires UPDATE confirmation, and runs install.sh as normal user. Automatic checks use the weekly successful-check interval and daily failed-attempt retry interval. ToolsVersion verifies installed version. Restart running GUI after updating.
+- ToolsUpdate checks the installed channel by default; --channel stable|beta|development requests an explicit switch. The launcher selector passes the same argument. Validate the target version suffix against the branch; keep channel-specific timers and require UPDATE confirmation. Never promote prerelease code to main. Close other toolkit applications before installing. ToolsUpdate runs install.sh as normal user. Automatic checks use the weekly successful-check interval and daily failed-attempt retry interval. ToolsVersion verifies installed version. Restart running GUI after updating.
 - Keep handover/README.md current on the active release branch; use this folder for durable decisions and next steps rather than relying on chat memory. Do not store runtime configuration or distribute handover files as application components.
 
 ## Architecture and compatibility

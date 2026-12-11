@@ -14,7 +14,9 @@ Updated: 2026-12-11 (AWST)
 - Existing alpha copy smoke test succeeded on a larger workload; extension folders and catch-all output were observed working. No private logs or screenshots retained.
 - Previous tested alpha checkpoint: 5e4d97149ee7ef8e5b584439e5adfcfc6291bd11; all 14 suites passed in run 374.
 - Stable migration requires running the main branch installer once; future stable updates use ToolsUpdate.
-- No additional features in 1.0.0; .deb packaging deferred to 1.1.
+- .deb packaging on hold indefinitely. v1.1 focuses on shared transfer performance and release channel selection.
+- Parallel engine checkpoint 43a566be9c7e5b2a54111725cea7b8baa2c50464 passed run 385; configurable 1–32 workers, default 1; interactive/duplicate-sensitive modes remain sequential. Real storage benchmarking pending.
+- Channel selector implementation in development: Stable/main, Beta/beta, Development/alpha; installed VERSION determines active channel, switches require confirmation, target suffix validated. Stable compatibility backport and channel publication must be tested before advertising availability.
 
 ## Completed in 0.16.0-alpha
 - Optional extension subfolders in sorting profiles; uppercase names, NO_EXTENSION bucket, legacy profiles unchanged by default.
@@ -43,6 +45,6 @@ Updated: 2026-12-11 (AWST)
 - Automated GTK tests use a virtual display, not the user's physical GNOME/Wayland environment.
 - Default recovery profile excludes Windows system directories including AppData; custom profiles can change this.
 - Preview displays up to 200 matching files before conflict renaming; full totals are shown.
-- Package-managed installation (.deb) is deferred to v1.1; current installer is per-user.
-- No confirmed roadmap beyond current testing and the documented packaging intention. Do not invent commitments.
+- Package-managed installation (.deb) is on hold indefinitely; current installer is per-user.
+- See RELEASES.md for current approved and proposed scope. Do not invent commitments.
 

@@ -99,7 +99,7 @@ def check_update(root=ROOT):
         result=subprocess.run(["/usr/bin/bash",str(root/"tools"/"ToolsUpdate"),"--auto-check"],
                               stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT,text=True,timeout=35)
-        match=re.search(r"(?m)^Available: ([0-9]+\.[0-9]+\.[0-9]+)$",result.stdout)
+        match=re.search(r"(?m)^Available: ([0-9]+\.[0-9]+\.[0-9]+(?:-alpha|-beta)?)$",result.stdout)
         if match:
             return "Update available: "+match.group(1)
         if result.returncode or "unavailable" in result.stdout.lower():
@@ -321,7 +321,14 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     footer.append(status)
     logs=Gtk.Button(label="Open logs")
     update=Gtk.Button(label="Check for updates")
+    channel_names=("Stable","Beta","Development")
+    channel_keys=("stable","beta","development")
+    installed_channel=2 if installed_version.endswith("-alpha") else 1 if installed_version.endswith("-beta") else 0
+    channel=Gtk.DropDown.new_from_strings(channel_names)
+    channel.set_selected(installed_channel)
+    channel.set_tooltip_text("Select a release channel, then Check for updates. Installation requires confirmation.")
     footer.append(logs)
+    footer.append(channel)
     footer.append(update)
     outer.append(footer)
     window.set_child(outer)
@@ -378,6 +385,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         native_back.set_sensitive(not busy)
         logs.set_sensitive(not busy)
         update.set_sensitive(not busy and not state["checking"] and not state["restart"])
+        channel.set_sensitive(not busy and not state["checking"] and not state["restart"])
         if not busy and state["close_after"]:
             GLib.idle_add(close_if_ready)
 
@@ -414,6 +422,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         if state["restart"]:
             back.set_label("Restart toolkit")
             update.set_sensitive(False)
+            channel.set_sensitive(False)
             notify("Toolkit files changed — restart before launching another utility.")
         else:
             notify(message)
@@ -432,9 +441,9 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
 
     terminal.connect("child-exited",child_exited)
 
-    def launch(tool,force_console=False):
+    def launch(tool,force_console=False,extra=()):
         if state["active"]:
-            leave_setup(lambda:launch(tool,force_console))
+            leave_setup(lambda:launch(tool,force_console,extra))
             return
         if state["restart"] or state["close_after"]:
             return
@@ -508,7 +517,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
                 if terminal_expander.get_expanded():
                     terminal.grab_focus()
         try:
-            argv=command(tool)
+            argv=command(tool)+list(extra)
             if tool.name in GUIDED:
                 session=workflow.start(root,tool.label)
                 argv=session.command(argv)
@@ -647,7 +656,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     def request_update(_button):
         tool=next((t for t in tools if t.name=="ToolsUpdate"),None)
         if tool:
-            launch(tool)
+            launch(tool,extra=("--channel",channel_keys[channel.get_selected()]))
 
     def cancel_command(_):
         if not state["active"]:

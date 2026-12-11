@@ -1,7 +1,7 @@
 name: Toolkit smoke tests
 on:
   push:
-    branches: ['development/**', alpha, main]
+    branches: ['development/**', alpha, beta, main]
   workflow_dispatch:
 permissions:
   contents: read

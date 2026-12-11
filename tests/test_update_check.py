@@ -118,6 +118,26 @@ class UpdateCheckTests(unittest.TestCase):
         self.call("--auto-check", answer="UPDATE\n")
         self.assertTrue(self.installed.exists())
 
+    def test_explicit_channel_switch_requires_confirmation(self):
+        self.env["LWT_TEST_VERSION"]="1.1.0-alpha"
+        self.call("--channel","development")
+        self.assertFalse(self.installed.exists())
+        self.call("--channel","development",answer="UPDATE\n")
+        self.assertTrue(self.installed.exists())
+
+    def test_switch_back_to_stable_allows_downgrade(self):
+        (self.tools.parent/"VERSION").write_text("1.1.0-alpha\n")
+        self.env["LWT_TEST_VERSION"]="1.0.1"
+        self.call("--channel","stable",answer="UPDATE\n")
+        self.assertTrue(self.installed.exists())
+
+    def test_development_auto_uses_separate_timer(self):
+        (self.tools.parent/"VERSION").write_text("1.1.0-alpha\n")
+        self.env["LWT_TEST_VERSION"]="1.1.1-alpha"
+        self.stamp("last-update-check",0)
+        self.call("--auto-check")
+        self.assertTrue((self.state/"last-update-check-alpha").exists())
+
     def test_opt_out(self):
         self.env["LWT_NO_UPDATE_CHECK"] = "1"
         self.call("--auto-check")
