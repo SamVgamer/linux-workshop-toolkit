@@ -81,7 +81,7 @@ Design, naming, scope and acceptance criteria require further discussion before 
 
 ### Super Compress — standalone archive management
 
-Status: Proposed; approved for exploration only. No release assignment or implementation commitment.
+Status: Agreed as the next new standalone application after the current transfer-performance work; detailed implementation scope remains to be refined.
 
 - Compress selected files and directories into one archive, or batch-compress separate archives concurrently.
 - Extract individual archives or batch-extract into separate named folders or a shared destination.
@@ -90,6 +90,22 @@ Status: Proposed; approved for exploration only. No release assignment or implem
 - Explore configurable compression levels, thread budgets and concurrent jobs, progress, throughput, compression ratios, elapsed time and safe cancellation.
 - Preserve original files and archives by default. Explore verified archive creation and safe conflict policies without overwrites. Extraction must guard against path traversal, unsafe links and special files, and excessive resource consumption.
 - Follow the Super application naming and shared interface conventions.
+
+### Super Recovery — standalone recovery orchestration
+
+Status: Agreed as the second new standalone application, following Super Compress. Detailed implementation scope remains to be refined.
+
+- Reusable named recovery profiles define imaging, recovery method, sorting or structure-preserving copy, resource settings and retention preferences.
+- Select physical source drive or existing image, destination and profile; confirm source identity and preflight checks before starting.
+- Standard workflow: DDrescue image and mapfile, read-only image mount, verified copy or Super Sort output.
+- Deep workflow: DDrescue image and mapfile, PhotoRec against the image, verified sorting of recovered files.
+- Reuse existing engines; retain images, mapfiles, raw recovery output and logs by default. Never write to the original source or parallelize reads of a failing drive.
+- Explore persistent stage checkpoints, safe resume, capacity checks, explicit handling of partial images, encryption, mount failures and disconnections. Stop for unsafe or unresolved conditions rather than blindly continuing.
+- No unattended destructive operations; validate on disposable fixtures.
+
+### Release sequence
+
+Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.
 
 ### Next performance iteration
 
