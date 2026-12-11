@@ -1017,6 +1017,25 @@ class MemoryMonitor:
 
 
 def memory_progress_window(monitor, requested):
+    import gui_bridge as bridge
+    if bridge.active():
+        last=-1.
+        try:
+            while monitor.tick():
+                now=time.monotonic()
+                if now-last>=.75:
+                    answer=bridge.progress("Testing allocated memory",
+                        f"{requested} MiB • One pass • {now-monitor.started:.0f}s elapsed\n"
+                        +("Stopping…" if monitor.reason else "Stage: "+monitor.stage)
+                        +"\n"+"\n".join(monitor.output.splitlines()[-10:]))
+                    if answer.get("cancel") or not answer.get("accepted"):
+                        monitor.request_cancel()
+                    last=now
+                time.sleep(.25)
+        except (OSError,ValueError,RuntimeError):
+            monitor.request_cancel()
+            raise
+        return
     import gi
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, GLib
