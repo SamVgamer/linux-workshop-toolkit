@@ -117,6 +117,9 @@ class EngineTests(unittest.TestCase):
         self.assertEqual((self.dest/"a").stat().st_mtime_ns,expected)
         warning=next(r for r in self.records() if r["event"]=="metadata_warning")
         self.assertEqual(warning["attribute"],"permissions")
+        self.assertTrue(warning["unsupported"])
+        self.assertEqual(result["unsupported_permissions"],1)
+        self.assertEqual(app.result_status(result,True),("Completed",True))
 
     def test_move_unsupported_timestamp_is_logged(self):
         source=self.source/"a"
@@ -130,6 +133,31 @@ class EngineTests(unittest.TestCase):
         self.assertEqual((self.dest/"a").read_bytes(),b"safe")
         warning=next(r for r in self.records() if r["event"]=="metadata_warning")
         self.assertEqual(warning["attribute"],"modification time")
+        self.assertEqual(result["unsupported_timestamps"],1)
+        self.assertEqual(result["unsupported_permissions"],0)
+        self.assertEqual(app.result_status(result,True),("Completed with warnings",False))
+
+    def test_copy_permissions_only_result_is_completed_but_warnings_logged(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        with patch.object(engine.os,"fchmod",side_effect=OSError(errno.EOPNOTSUPP,"Operation not supported")):
+            result=self.run_job([source])
+        self.assertEqual(result["verified"],4)
+        self.assertEqual(result["unsupported_permissions"],1)
+        self.assertEqual(result["metadata_warnings"],1)
+        self.assertEqual(result["warnings"],1)
+        self.assertEqual(app.result_status(result),("Completed",True))
+        self.assertTrue(source.exists())
+
+    def test_permission_limitation_never_masks_other_failures(self):
+        base=dict(phase="Completed with warnings",unsupported_permissions=1,
+                  warnings=1,errors=0,excluded=0,skipped=0,retained_dirs=0)
+        self.assertEqual(app.result_status(base,True),("Completed",True))
+        for change in (dict(warnings=2),dict(errors=1),dict(excluded=1),
+                       dict(skipped=1),dict(retained_dirs=1)):
+            self.assertEqual(app.result_status({**base,**change},True),("Completed with warnings",False))
+        for phase in ("Incomplete","Cancelled"):
+            self.assertEqual(app.result_status({**base,"phase":phase},True),(phase,False))
 
     def test_move_metadata_io_failure_preserves_original(self):
         source=self.source/"a"
