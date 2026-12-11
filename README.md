@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.5.2-alpha (development; not a stable release).**
+**Current version: 0.6.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.5.2-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.6.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -14,7 +14,7 @@ Open a terminal in the extracted directory and run:
 bash install.sh
 ```
 
-Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils and rsync, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
+Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils, rsync, stress-ng, memtester, PulseAudio client tools and GTK Cairo bindings, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
 
 The installer copies the default configuration automatically. Existing toolkit configuration is preserved. Existing commands in `~/.local/bin` are backed up only after you explicitly approve their replacement. Backups can be restored manually.
 
@@ -37,6 +37,12 @@ export PATH="$HOME/.local/bin:$PATH"
 | `MemoryInfo` | SMBIOS memory details, module speeds and device occupancy |
 | `DisplayInfo` | Monitor identity and available display modes |
 | `USBInfo` | Connected USB devices and negotiated link speed |
+| `DriveTest` | Start, inspect or abort short and extended SMART tests |
+| `StressTest` | CPU stress test with monitored temperature and time limits |
+| `MemoryTest` | Limited allocated-memory test using memtester |
+| `KeyboardTest` | Interactive local keyboard event test |
+| `ScreenTest` | Fullscreen solid colour inspection |
+| `AudioTest` | Manual stereo-channel and microphone playback tests |
 | `Mount` | Select and mount a raw image read-only |
 | `Clone` | Clone one unmounted disk to another with DDrescue |
 | `DataTransfer` | Copy into an empty destination with Rsync and logs |
@@ -100,6 +106,19 @@ Verify compares regular files by SHA-256 (and size), symbolic links by their tar
 
 Select a read-only loop attachment created by your own user through UDisks. It unmounts detected filesystem volumes, then detaches the loop; no forced unmount or backing-file deletion is attempted. System loops, root-created attachments, writable loops and mapped descendants are excluded or refused. Close open files first. A busy volume may require a retry after closing programs.
 
+### Hardware testing
+
+These tools are intended for workshop checks, not certification. Save work before load tests and use known-safe test hardware during alpha validation.
+
+- **DriveTest:** select a physical disk, start a short or extended firmware SMART self-test, inspect current status/history, or request an abort. Sudo is required. Keep the device powered and connected; firmware tests may continue after closing the tool. Return to Status for the actual result. Do not stress a failing recovery drive before making an image. SMART passthrough and device firmware support vary. No force or captive test mode is used.
+- **StressTest:** CPU-only stress-ng test for 1, 5 or 10 minutes, with result log and live CPU temperature samples in the terminal. Requires a supported CPU sensor. Refuses to start at 90°C or above and stops if a sampled CPU temperature reaches 90°C or all supported sensors disappear. This threshold is a conservative default, not an assurance of safe temperature for every processor. Ctrl+C cancels. Save work and maintain cooling. A pass does not certify stability.
+- **MemoryTest:** choose 128 MiB to 4 GiB, subject to available RAM. Retains at least 1 GiB and never requests more than half of available memory. One memtester pass, with sudo to lock pages, a 20-minute watchdog, and a report. The command checks for successful allocation and locking; interrupted or unconfirmed tests are incomplete. Ctrl+C requests cancellation. This cannot test every physical RAM address; use a bootable memory test for more complete coverage.
+- **KeyboardTest:** a GTK reference keyboard highlights pressed and released physical key events delivered to its focused window. Includes optional ISO and numeric keypad keys. No global key capture, storage or automatic full-keyboard pass. Fn and desktop-reserved combinations may be invisible. Hardware keycodes follow common Linux X11/Wayland conventions; layouts may vary.
+- **ScreenTest:** choose a monitor and cycle white, black, red, green, blue and grey fullscreen. Click or Space/Right advances; Left goes back; Escape/right-click closes fullscreen. Visual inspection only, no automatic grading.
+- **AudioTest:** plays low-amplitude stereo tones through the default PulseAudio-compatible output. With explicit confirmation, records five seconds from the default microphone and offers playback. Recordings remain local and temporary. Results are entered manually. Requires a working PulseAudio or PipeWire-Pulse session; set input/output and comfortable volume in system settings.
+
+CPU, memory and SMART reports are retained in the toolkit logs directory. No hardware tests are run automatically by installation or CI.
+
 ### Updates and repair
 
 After the initial 0.2 installation, run `ToolsUpdate` to check the `alpha` branch for a new version. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. The alpha channel is pre-release software. While the repository is private, Git must be authenticated on each computer (for example, install the GitHub CLI with `sudo apt install gh`, then run `gh auth login` and `gh auth setup-git` once). ChatGPT's repository access does not authenticate your local Git client. Credentials are handled by Git, not stored by this toolkit.
@@ -116,7 +135,7 @@ After installation, from the extracted repository run:
 bash tests/smoke.sh
 ```
 
-This tests Bash syntax, tool discovery, synthetic SMART and battery health classification, hardware parser fixtures, update timing, category navigation, recovery-tool safeguards and local file migration, and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
+This tests Bash syntax, tool discovery, synthetic SMART and battery health classification, hardware parser fixtures, update timing, category navigation, recovery-tool safeguards, local file migration, hardware-test logic, and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
 
 ## Adding a tool
 
