@@ -587,7 +587,7 @@ def result_lines(results):
 def result_window(run, summary=None):
     import gi
     gi.require_version("Gtk", "4.0")
-    from gi.repository import Gtk, GLib, Gio
+    from gi.repository import Gtk, GLib, Gio, Gdk
     if not Gtk.init_check():
         raise RuntimeError("GTK display unavailable.")
     live = summary is None
@@ -602,6 +602,14 @@ def result_window(run, summary=None):
             setter(16)
         title = Gtk.Label(label="Storage benchmark" if live else summary.splitlines()[0], wrap=True, xalign=0)
         title.add_css_class("title-1")
+        if not live:
+            css = Gtk.CssProvider()
+            color = "#1672bd" if summary.startswith("COMPLETED") else "#e4b526"
+            fg = "#ffffff" if color == "#1672bd" else "#191919"
+            css.load_from_data(f".storage-result {{ background-color: {color}; color: {fg}; border-radius: 10px; padding: 12px; }}".encode())
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            title.add_css_class("storage-result")
+            title.set_xalign(.5)
         outer.append(title)
         target = Gtk.Label(label=run.target.description() + f"\nTest file: {run.size/GIB:g} GiB • direct I/O", wrap=True, xalign=0)
         outer.append(target)
@@ -662,6 +670,10 @@ def result_window(run, summary=None):
                 if visible:
                     update(frames)
             status = (run.phase.label if run.phase else "Preparing") if live else summary.splitlines()[0]
+            peak = max((r.value for _, readings in frames for r in readings.values()
+                        if r.group == "drive_temp" and r.value is not None), default=None)
+            if peak is not None:
+                status += f" • Peak sampled drive temperature: {peak:.1f}°C"
             detail.set_text(f"{status} • {run.elapsed:.1f}s • {len(results)}/8 phases completed"
                             + ("\nDrive temperature unavailable (no accessible mapped sensor)." if not run.temperature_available else "")
                             + ("\n" + run.reason if run.reason else "")
