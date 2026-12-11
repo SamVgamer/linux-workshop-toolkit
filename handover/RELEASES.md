@@ -57,7 +57,7 @@ Approved scope: promote existing 0.16.0-alpha features without further feature d
 
 ## v1.1 — agreed development focus
 
-Shared transfer performance improvements for Super Copy and Super Sort: configurable parallel workers, thread-safe conflict handling and aggregate progress, coordinated pause/cancel, and benchmark-driven concurrency settings. Preserve verification, no-overwrite and verified source-removal safeguards. Implementation and validation pending; no packaging requirement for this release.
+Shared transfer performance improvements for Super Copy and Super Sort: configurable parallel workers, thread-safe conflict handling and aggregate progress, coordinated pause/cancel, and benchmark-driven concurrency settings. Preserve verification, no-overwrite and verified source-removal safeguards. Published to Stable as 1.1.0 after successful CI run 403 (48828093061); four-worker default for new settings, existing preferences preserved. No packaging requirement.
 
 ### Release channels — agreed
 
@@ -109,8 +109,8 @@ Finish current v1.1 transfer-performance iteration, then Super Compress, then Su
 
 ### Next performance iteration
 
-- Live worker adjustment during active transfers: agreed for next development session. Safely drain excess workers when reducing concurrency; preserve pause, cancel, verification and no-clobber guarantees. Do not interrupt individual file commits merely to resize the pool.
-- Adaptive concurrency: proposed for exploration, benchmark before choosing defaults.
+- Live worker adjustment during active transfers: deferred beyond 1.1.0 by agreement. Safely drain excess workers when reducing concurrency; preserve pause, cancel, verification and no-clobber guarantees. Do not interrupt individual file commits merely to resize the pool.
+- Adaptive concurrency, filename allocation caching and SMB server-side copying: deferred beyond 1.1.0; benchmark before implementation.
 - Investigate same-NAS transfers via a client, including SMB server-side copy support and safe verification; no assumption that offload is available or that full-duplex bandwidth is halved.
 - Preliminary hands-on copy benchmarks (18.89 GB, 6,625 files, SHA-256 enabled, no reported errors/warnings): NVMe to NVMe elapsed seconds at 1/4/8/16/32 workers: 126/60/39/25/21 (32-worker repeat 22); sort: 118/64/49/27/23 with 4,408 renamed conflicts each. Worker counts inferred from reported test sequence; uncontrolled caching, single system, not a controlled benchmark. SMB to NVMe at 8 workers: 161 seconds. Same-NAS workload reportedly benefits from 32 workers; no measured timings supplied. Retain only aggregate technical results.
 
