@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check Bash and Python syntax
         run: |
-          for f in install.sh uninstall.sh tools/* tests/smoke.sh; do bash -n "$f" || exit 1; done
+          for f in install.sh uninstall.sh tools/* assets/gui-bin/* tests/smoke.sh; do bash -n "$f" || exit 1; done
           python3 -m py_compile support/*.py tests/test_*.py
       - name: Test drive and battery health classifications
         run: |
