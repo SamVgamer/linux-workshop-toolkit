@@ -422,7 +422,7 @@ class Transfer:
         self.stats=dict(phase="Scanning",total=0,scanned=0,files=0,done=0,copied=0,
                         inflight=0,verified=0,verify_inflight=0,skipped=0,skipped_bytes=0,renamed=0,
                         errors=0,excluded=0,current="",conflict=None,reason=None,
-                        warnings=0,metadata_warnings=0,moved=0,moved_files=0,removed_dirs=0,retained_dirs=0)
+                        warnings=0,metadata_warnings=0,unsupported_permissions=0,unsupported_timestamps=0,moved=0,moved_files=0,removed_dirs=0,retained_dirs=0)
         self.history=deque()
         self.started=0.
         self.last_snapshot=0.
@@ -608,8 +608,12 @@ class Transfer:
                     # best-effort metadata policy.
                     if self.move and exc.errno not in UNSUPPORTED_METADATA:
                         raise ValueError(f"Cannot preserve {attribute}; source retained: {exc}") from exc
-                    self.increment(warnings=1,metadata_warnings=1)
-                    self.record(handle,"metadata_warning",source=str(item.source),
+                    counts={"warnings":1,"metadata_warnings":1}
+                    unsupported=exc.errno in UNSUPPORTED_METADATA
+                    if unsupported:
+                        counts["unsupported_permissions" if attribute=="permissions" else "unsupported_timestamps"]=1
+                    self.increment(**counts)
+                    self.record(handle,"metadata_warning",source=str(item.source),unsupported=unsupported,errno=exc.errno,
                                 attribute=attribute,reason=str(exc),
                                 destination=str(self.destination.joinpath(*item.parts[:-1],name)))
             os.fsync(tempfd)
