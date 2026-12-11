@@ -218,6 +218,13 @@ def collect(device, transport):
 
 
 def show_gui(rating, reasons, rows, raw):
+    import gui_bridge as bridge
+    if bridge.active():
+        return bridge.report("Drive Health", raw, status=rating,
+                             metrics=[("Endurance remaining", rows.get("Estimated endurance remaining","Unavailable")),
+                                      ("Temperature", rows.get("Temperature","Unavailable"))],
+                             sections=[("Assessment", [("Finding", reason) for reason in reasons]),
+                                       ("Drive details", list(rows.items()))])
     import gi
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, Gdk
