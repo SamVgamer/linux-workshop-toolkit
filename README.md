@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.11.0-alpha (development; not a stable release).**
+**Current version: 0.12.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.11.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.12.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -69,7 +69,11 @@ Graphical prompts use Zenity on desktop sessions; headless sessions use terminal
 
 ### Unified application
 
-Open **Linux Workshop Toolkit** from the desktop application menu, or type `Tools` in a graphical terminal. The GTK4 launcher presents the six categories, an overview with frequently used tools, and a global search across the shared command catalogue. Selecting a card opens an embedded VTE terminal for that command. Existing native dialogs and diagnostic windows still open normally; use the embedded console for confirmations, progress and sudo prompts when required. Only one command runs at a time in the launcher. Closing the launcher while a command is active is blocked; finish the command or use its cancellation controls (or Ctrl+C where supported). A zero command exit status is not a hardware PASS. The console returns to the tool browser after the command exits.
+Open **Linux Workshop Toolkit** from the desktop application menu, or type `Tools` in a graphical terminal. The overview shows system information, six category cards and utilities actually opened in the current session. A persistent sidebar and global search share the CLI command catalogue. Cards adapt to available space and use theme-safe icon fallbacks.
+
+Nine utilities have native integrated pages: SystemInfo, MemoryInfo, DisplayInfo, USBInfo, BatteryHealth, SensorInfo, CPUStressTest, CPUBenchmark and ToolsVersion. CPU configuration, live graphs, cancellation, final scores and reports remain within the main window and use the same existing monitored workload engine and report functions as their standalone counterparts. MemoryInfo reads available information without prompting for sudo; the explicit full SMBIOS report button opens the existing privileged-read workflow in the console. Sensor monitoring stops when its page closes.
+
+The remaining 20 utilities are explicitly labelled as standalone window/console workflows while their frontends await integration. Their existing graphical dialogs, confirmations, sudo prompts and embedded VTE console remain available. Navigation and closing the application are blocked while an active command or CPU workload is running. Finish it or use its cancellation controls (or Ctrl+C for supported console commands). A zero command exit status is not a hardware PASS. No diagnostic backend or recovery workflow is replaced.
 
 `Tools --cli` retains the original numbered menu. `Tools --gui` opens the launcher even when started from a desktop shortcut. Headless sessions and piped input keep the terminal menu by default. `Tools --list`, `Tools --version`, all individual commands and `StressTest` remain compatible. `--no-update-check` may be combined with `--gui` or `--cli`. The GUI's background update check uses the existing weekly policy without accepting an installation prompt; the update button runs the normal interactive updater in the console. Restart the launcher after an update changes its version. Open logs opens the toolkit state log folder in the default file manager.
 
