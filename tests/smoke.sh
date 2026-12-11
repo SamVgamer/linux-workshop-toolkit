@@ -5,7 +5,7 @@ root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
 for script in "$root/install.sh" "$root/uninstall.sh" "$root/tools/"*; do bash -n "$script"; done
 echo "Bash syntax passed."
 listing=$(bash "$root/tools/Tools" --list)
-for command in Rescue Sort Mount DriveHealth BatteryHealth SystemInfo MemoryInfo DisplayInfo USBInfo Clone DataTransfer Verify Unmount DriveTest StressTest MemoryTest KeyboardTest ScreenTest AudioTest ToolsUpdate ToolsRepair ToolsVersion; do
+for command in Rescue Sort Mount DriveHealth BatteryHealth SystemInfo MemoryInfo DisplayInfo USBInfo SensorInfo Clone DataTransfer Verify Unmount DriveTest StressTest MemoryTest KeyboardTest ScreenTest AudioTest ToolsUpdate ToolsRepair ToolsVersion; do
     grep -q "^$command " <<< "$listing"
 done
 /usr/bin/python3 "$root/tests/test_drive_health.py"
@@ -15,6 +15,7 @@ done
 /usr/bin/python3 "$root/tests/test_tools_menu.py"
 /usr/bin/python3 "$root/tests/test_recovery_tools.py"
 /usr/bin/python3 "$root/tests/test_hardware_tests.py"
+/usr/bin/python3 "$root/tests/test_sensor_info.py"
 [[ $(bash "$root/tools/Tools" --version) == "$(cat "$root/VERSION")" ]]
 printf "0\n" | bash "$root/tools/Tools" >/dev/null
 echo "Menu discovery and exit passed."
