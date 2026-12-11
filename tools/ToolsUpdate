@@ -81,6 +81,10 @@ printf "\nInstalled: %s\nAvailable: %s\nChannel: %s (pre-release)\nCommit: %s\n"
 if (( auto )); then
     printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
 fi
-read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
+if [[ -n ${LWT_UI_SOCKET:-} && -n ${LWT_UI_TOKEN:-} ]]; then
+    answer=$(zenity --entry --title="Install toolkit update" --text="Installed: $current. Available: $next. Type UPDATE to install; Cancel to skip.") || exit 0
+else
+    read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
+fi
 [[ $answer == UPDATE ]] || exit 0
 bash "$tmp/repo/install.sh"
