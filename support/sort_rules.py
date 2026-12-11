@@ -39,9 +39,58 @@ class Profile:
     name: str
     rules: tuple
     exclude_system: bool=True
+    extension_folders: bool=False
 
 
 DEFAULT=Profile("Recovery categories",tuple(Rule("extension",value,folder) for folder,value in DEFAULT_RULES))
+
+# Declarative, offline library. The default recovery profile remains unchanged.
+EXTRA_LIBRARY=(
+    ("RAW photography","cr2,cr3,nef,arw,dng,orf,rw2,raf"),
+    ("Disk images","iso,img,vhd,vhdx,vmdk,qcow2"),
+    ("3D models","stl,obj,step,stp,3mf,fbx"),
+    ("Source code","py,js,ts,html,css,c,cpp,h,rs,go,java,sh"),
+    ("CAD drawings","dwg,dxf,dwt"),
+    ("Fonts","ttf,otf,woff,woff2"),
+    ("Databases","db,sqlite,sqlite3,mdb,accdb"),
+)
+RULE_LIBRARY=(*DEFAULT.rules,
+              *(Rule("extension",value,folder) for folder,value in EXTRA_LIBRARY),
+              Rule("all","","Unsorted"))
+
+
+def import_rules(existing,selected):
+    """Append unique library rules before any existing catch-all."""
+    result=list(existing)
+    for rule in selected:
+        if rule in result:
+            continue
+        if len(result)>=100:
+            raise ValueError("A profile supports up to 100 rules.")
+        if rule.kind=="all":
+            if any(r.kind=="all" for r in result):
+                continue
+            result.append(rule)
+        else:
+            index=next((i for i,r in enumerate(result) if r.kind=="all"),len(result))
+            result.insert(index,rule)
+    return result
+
+
+def rule_warnings(items):
+    warnings=[]
+    if any(r.kind=="all" for r in items[:-1]):
+        warnings.append("An All files rule shadows every rule below it.")
+    seen=set()
+    for r in items:
+        if r.kind=="extension":
+            extensions=set(r.value.split(","))
+            if extensions & seen:
+                warnings.append("Overlapping extension rules: first match wins.")
+                break
+            seen.update(extensions)
+    return warnings
+
 
 
 def clean_rule(kind,value,folder):
@@ -79,7 +128,7 @@ def clean_rule(kind,value,folder):
     return Rule(kind,value,"/".join(parts))
 
 
-def clean_profile(name,rules,exclude_system=True):
+def clean_profile(name,rules,exclude_system=True,extension_folders=False):
     if not isinstance(name,str):
         raise ValueError("Profile name must be text.")
     name=name.strip()
@@ -89,11 +138,13 @@ def clean_profile(name,rules,exclude_system=True):
         raise ValueError("A profile needs between 1 and 100 rules.")
     if type(exclude_system) is not bool:
         raise ValueError("Invalid system-folder exclusion setting.")
-    return Profile(name,tuple(clean_rule(r.kind,r.value,r.folder) for r in rules),exclude_system)
+    if type(extension_folders) is not bool:
+        raise ValueError("Invalid extension folder setting.")
+    return Profile(name,tuple(clean_rule(r.kind,r.value,r.folder) for r in rules),exclude_system,extension_folders)
 
 
 def profile_dict(profile):
-    return {"name":profile.name,"exclude_system":profile.exclude_system,
+    return {"name":profile.name,"exclude_system":profile.exclude_system,"extension_folders":profile.extension_folders,
             "rules":[{"kind":r.kind,"value":r.value,"folder":r.folder} for r in profile.rules]}
 
 
@@ -105,7 +156,7 @@ def parse_profile(data):
         if not isinstance(row,dict) or not all(k in row for k in ("kind","value","folder")):
             raise ValueError("Invalid rule record.")
         rules.append(clean_rule(row["kind"],row["value"],row["folder"]))
-    return clean_profile(data.get("name"),rules,data.get("exclude_system",True))
+    return clean_profile(data.get("name"),rules,data.get("exclude_system",True),data.get("extension_folders",False))
 
 
 def config_file():
@@ -179,7 +230,7 @@ def matches(rule,item):
 
 
 def sort_plan(profile,recursive,sources,destination,checkpoint=lambda:None,on_scan=lambda n,b:None,move=False):
-    profile=clean_profile(profile.name,profile.rules,profile.exclude_system)
+    profile=clean_profile(profile.name,profile.rules,profile.exclude_system,profile.extension_folders)
     exclude=lambda name:profile.exclude_system and any(fnmatchcase(name.casefold(),p.casefold()) for p in EXCLUDED)
     plan=transfer.build_plan(sources,destination,checkpoint,on_scan,move=move,
                              recursive=recursive,exclude_dir=exclude)
@@ -192,7 +243,20 @@ def sort_plan(profile,recursive,sources,destination,checkpoint=lambda:None,on_sc
         if rule is None:
             unmatched+=1
             continue
-        parts=transfer.validate_relative((*rule.folder.split("/"),item.source.name))
+        folder=rule.folder.split("/")
+        if profile.extension_folders:
+            # Use the longest matched extension for extension rules; otherwise
+            # use the final suffix. Unsafe/empty suffixes use a fixed bucket.
+            suffixes=(rule.value.split(",") if rule.kind=="extension" else
+                      [item.source.suffix.lstrip(".")])
+            suffix=next((s for s in sorted(suffixes,key=len,reverse=True)
+                         if s and item.source.name.casefold().endswith("."+s.casefold())), "")
+            suffix=suffix.upper()
+            if (not suffix or len(os.fsencode(suffix))>255 or suffix in (".","..")
+                    or any(ord(c)<32 or c in '/\\:*?"<>|' for c in suffix)):
+                suffix="NO_EXTENSION"
+            folder.append(suffix)
+        parts=transfer.validate_relative((*folder,item.source.name))
         chosen.append(replace(item,parts=parts))
         for i in range(1,len(parts)):
             dirs.add(parts[:i])

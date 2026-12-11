@@ -58,7 +58,8 @@ def create_profile_controls(Gtk,Gdk,window,initial_name=""):
             set_status("Saved profiles could not be loaded: "+load_error)
         else:
             set_status(f"{len(p.rules)} ordered rules • first match wins • unmatched files remain untouched"
-                       +(" • Windows system folders excluded" if p.exclude_system else ""))
+                       +(" • Windows system folders excluded" if p.exclude_system else "")
+                       +(" • Extension subfolders" if p.extension_folders else ""))
         edit.set_label("Customize…" if dropdown.get_selected()==0 else "Edit rules…")
         delete.set_sensitive(dropdown.get_selected()!=0 and not load_error)
 
@@ -81,6 +82,8 @@ def create_profile_controls(Gtk,Gdk,window,initial_name=""):
         body.append(name)
         exclude=Gtk.CheckButton(label="Exclude Windows system folders",active=original.exclude_system)
         body.append(exclude)
+        extension_folders=Gtk.CheckButton(label="Organise files into extension subfolders",active=original.extension_folders)
+        body.append(extension_folders)
         body.append(Gtk.Label(label="Rules are evaluated from top to bottom. Only the first matching rule applies.",xalign=0,wrap=True))
         listing=Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         scroller=Gtk.ScrolledWindow(vexpand=True)
@@ -102,6 +105,9 @@ def create_profile_controls(Gtk,Gdk,window,initial_name=""):
         message=Gtk.Label(xalign=0,wrap=True)
         message.add_css_class("error")
         body.append(message)
+        warning=Gtk.Label(xalign=0,wrap=True)
+        warning.add_css_class("dim-label")
+        body.append(warning)
         edit_actions=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=6)
         body.append(edit_actions)
 
@@ -110,6 +116,8 @@ def create_profile_controls(Gtk,Gdk,window,initial_name=""):
             return selected_row.get_index() if selected_row else None
 
         def refresh(select=None):
+            warning.set_text(" ".join(rules.rule_warnings(draft)))
+            warning.set_visible(bool(warning.get_text()))
             while listing.get_first_child():
                 listing.remove(listing.get_first_child())
             for i,r in enumerate(draft):
@@ -176,6 +184,47 @@ def create_profile_controls(Gtk,Gdk,window,initial_name=""):
         down=button(actions,"Move down",lambda:shift(1))
         remove_btn=button(actions,"Remove rule",remove)
         button(actions,"Clear rules",lambda:(draft.clear(),refresh(),selected_rule()))
+        def open_library():
+            library=Gtk.Dialog(title="Rule library",transient_for=dialog,modal=True)
+            suite_layout.size_window(library,Gdk,(680,620))
+            area=library.get_content_area()
+            area.set_spacing(8)
+            for setter in (area.set_margin_top,area.set_margin_bottom,area.set_margin_start,area.set_margin_end):
+                setter(12)
+            search=Gtk.SearchEntry(placeholder_text="Search available rules")
+            area.append(search)
+            scroll=Gtk.ScrolledWindow(vexpand=True)
+            scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+            choices=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
+            scroll.set_child(choices)
+            area.append(scroll)
+            checks=[]
+            for rule in rules.RULE_LIBRARY:
+                label=rule.folder+" — "+(rule.value or "All remaining files")
+                check=Gtk.CheckButton(label=label)
+                check.set_sensitive(rule not in draft)
+                choices.append(check)
+                checks.append((rule,check,label))
+            def filter_rules(*_):
+                query=search.get_text().casefold().strip()
+                for _,check,label in checks:
+                    check.set_visible(query in label.casefold())
+            search.connect("search-changed",filter_rules)
+            library.add_button("Cancel",Gtk.ResponseType.CANCEL)
+            library.add_button("Add selected rules",Gtk.ResponseType.ACCEPT)
+            def import_selected(obj,response):
+                if response==Gtk.ResponseType.ACCEPT:
+                    try:
+                        draft[:]=rules.import_rules(draft,[r for r,c,_ in checks if c.get_active()])
+                        refresh(0)
+                        message.set_text("")
+                    except ValueError as error:
+                        message.set_text(str(error))
+                obj.destroy()
+            library.connect("response",import_selected)
+            library.present()
+
+        button(edit_actions,"Rule library…",open_library)
         button(edit_actions,"Add rule",lambda:apply_rule(False))
         replace_btn=button(edit_actions,"Update selected rule",lambda:apply_rule(True))
         listing.connect("row-selected",selected_rule)
@@ -187,7 +236,7 @@ def create_profile_controls(Gtk,Gdk,window,initial_name=""):
         def response(obj,answer):
             if answer==Gtk.ResponseType.ACCEPT:
                 try:
-                    profile=rules.clean_profile(name.get_text(),draft,exclude.get_active())
+                    profile=rules.clean_profile(name.get_text(),draft,exclude.get_active(),extension_folders.get_active())
                     new=list(profiles)
                     if existing:
                         new[new.index(original)]=profile

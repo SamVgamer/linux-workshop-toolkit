@@ -129,6 +129,28 @@ class SortTests(unittest.TestCase):
         self.assertTrue((self.source/"a.pdf").exists())
         self.assertEqual(list(outside.iterdir()),[])
 
+    def test_extension_folders_and_library_catch_all(self):
+        profile=rules.clean_profile("Library",rules.import_rules(
+            [rules.Rule("all","","Unsorted")],
+            [rules.Rule("extension","pdf","Documents"),rules.Rule("all","","Unsorted")]),
+            extension_folders=True)
+        self.assertEqual([r.kind for r in profile.rules],["extension","all"])
+        self.assertEqual(rules.parse_profile(rules.profile_dict(profile)),profile)
+        self.assertFalse(rules.parse_profile({"name":"Old","rules":[{"kind":"all","value":"","folder":"Other"}]}).extension_folders)
+        self.assertTrue(rules.rule_warnings([rules.Rule("all","","Unsorted"),rules.Rule("extension","pdf","Documents")]))
+        for name in ("report.PDF","unknown.bin","README"):
+            (self.source/name).write_bytes(b"test")
+        (self.source/"AppData").mkdir()
+        (self.source/"AppData"/"ignored.pdf").write_bytes(b"test")
+        plan=self.preview(profile)
+        self.assertEqual({i.parts for i in plan.files},{
+            ("Documents","PDF","report.PDF"),("Unsorted","BIN","unknown.bin"),
+            ("Unsorted","NO_EXTENSION","README")})
+        result=self.execute(plan,profile)
+        self.assertEqual(result["phase"],"Completed",result)
+        self.assertTrue((self.dest/"Documents/PDF/report.PDF").exists())
+        self.assertFalse((self.dest/"Documents/PDF/ignored.pdf").exists())
+
     def test_profiles_roundtrip(self):
         p=rules.clean_profile("My profile",[rules.Rule("extension",".JPG,png","Images/2026")])
         path=self.root/"profiles.json"
