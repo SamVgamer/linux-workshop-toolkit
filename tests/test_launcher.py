@@ -32,7 +32,8 @@ class LauncherTests(unittest.TestCase):
         p=subprocess.run(["bash",str(ROOT/"tools"/"Tools"),"--cli"],input="0\n",
                          capture_output=True,text=True,env=env,timeout=10)
         self.assertEqual(p.returncode,0,p.stderr)
-        self.assertIn("Select a category",p.stdout)
+        self.assertIn("Hardware & Diagnostics",p.stdout)
+        self.assertIn("0. Exit",p.stdout)
         p=subprocess.run(["bash",str(ROOT/"tools"/"Tools"),"--gui","--cli"],
                          capture_output=True,text=True,env=env,timeout=10)
         self.assertEqual(p.returncode,2)
