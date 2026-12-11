@@ -71,11 +71,11 @@ class UpdateCheckTests(unittest.TestCase):
         self.call("--auto-check")
         self.assertEqual(self.log.read_text().count("clone"), 1)
 
-    def test_thirty_day_interval(self):
-        self.stamp("last-update-check", 29 * 86400)
+    def test_seven_day_interval(self):
+        self.stamp("last-update-check", 6 * 86400)
         self.call("--auto-check")
         self.assertFalse(self.log.exists())
-        self.stamp("last-update-check", 31 * 86400)
+        self.stamp("last-update-check", 7 * 86400 + 1)
         self.call("--auto-check")
         self.assertTrue(self.log.exists())
 
