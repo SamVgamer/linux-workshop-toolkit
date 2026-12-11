@@ -150,7 +150,7 @@ def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:
                 seen_dirs.add(current)
                 plan.source_dirs.add(current)
                 plan.dirs.append(validate_relative(parts))
-                plan.source_folders.append((path,current,identity(path.parent.stat()),source_mount))
+                plan.source_folders.append((path,parts,current,identity(path.parent.stat()),source_mount))
                 with os.scandir(fd) as entries:
                     for entry in entries:
                         checkpoint()
@@ -332,7 +332,7 @@ def remove_verified_source(item,sourcefd,dest,fd,name,published,checkpoint):
         current=present(parent,item.source.name)
         if current is None or fingerprint(current)!=item.expected:
             raise ValueError("Source changed; source retained.")
-        checkpoint()
+        # Do not pause between the final identity checks and unlink.
         os.unlink(item.source.name,dir_fd=parent)
     finally:
         if parent is not None:
@@ -719,14 +719,22 @@ class Transfer:
                         # tree alone. Skipped and excluded files keep their
                         # original folders. Only scanned empty directories
                         # can be removed, deepest first.
-                        for path,expected,parent_expected,expected_mount in reversed(plan.source_folders):
+                        for path,parts,expected,parent_expected,expected_mount in reversed(plan.source_folders):
                             self.checkpoint()
                             try:
+                                # Reconfirm the destination folder exists and is synced
+                                # before removing even an empty source folder.
+                                output=dest.directory(parts,sync=True)
+                                try:
+                                    os.fsync(output)
+                                finally:
+                                    os.close(output)
                                 if remove_empty_source_folder(path,expected,parent_expected,expected_mount):
                                     self.increment(removed_dirs=1)
                                     self.record(handle,"removed_empty_folder",source=str(path))
                                 else:
                                     self.increment(retained_dirs=1)
+                                    self.record(handle,"source_folder_retained",source=str(path),reason="not empty or mount root")
                             except (OSError,ValueError) as exc:
                                 self.increment(warnings=1,retained_dirs=1)
                                 self.record(handle,"source_folder_retained",source=str(path),reason=str(exc))
