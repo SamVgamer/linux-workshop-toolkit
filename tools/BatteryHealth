@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Description: Show battery health, cycle count and a workshop condition rating.
+# Menu: Battery Health
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+exec /usr/bin/python3 "$root/support/battery_health.py" "$@"
