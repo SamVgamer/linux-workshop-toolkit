@@ -543,6 +543,32 @@ def gpu_charts(Gtk, cpu_limit=None, cpu_reference=None, gpu_cutoff=None):
 
 def gpu_window(run=None, frames=(), summary=None, overview=None, score=None, score_label=None,
                diagnostic=None, cpu_limit=None, cpu_reference=None, gpu_cutoff=None, metrics=()):
+    import gui_bridge as bridge
+    if bridge.active():
+        def specs(cutoff,reference,gpu_limit):
+            return [(title,group,unit,cutoff if group=="cpu_temp" else gpu_limit if group=="gpu_temp" else None,
+                     reference if group=="cpu_temp" else None) for title,group,unit in GPU_CHARTS]
+        if run is not None:
+            charts=specs(run.cpu_limit,run.cpu_reference,common_gpu_cutoff(run.limits))
+            def snapshot():
+                cpu=hottest(run.cpu_current,"cpu_sensor")
+                value=cpu.value if cpu is not None else None
+                detail=f"{run.gpu.name} • {run.api} • {run.elapsed:.0f}s elapsed\n"
+                detail+=f"CPU: {sensors.value_text(value,'°C')} / {run.cpu_limit:g}°C cutoff\n"
+                detail+="\n".join(f"{r.label}: {sensors.value_text(r.value,'°C')} / {limit:g}°C cutoff"
+                    for key,limit in run.limits.items() if (r:=run.current.get(key)) is not None)
+                warning=load.thermal_notice(value,run.cpu_limit,run.cpu_reference)
+                if warning: detail+="\n"+warning
+                if run.reason: detail+="\n"+run.reason
+                return {"detail":detail,"charts":charts,"frames":run.recorder.history(),
+                        "fraction":min(1.,run.elapsed/run.seconds) if run.repeat else None}
+            return bridge.monitor(run,"GPU workload",snapshot)
+        cards=list(metrics)
+        if score is not None:
+            cards.insert(0,(score_label or "Benchmark score",f"{score:,}"))
+        return bridge.report("GPU Test",summary or "",status=summary.splitlines()[0],
+                             sections=[("Workload",[("Settings",overview or ""),("Diagnostic",diagnostic or "See full report")])],
+                             metrics=cards,charts=specs(cpu_limit,cpu_reference,gpu_cutoff),frames=frames)
     import gi
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, GLib, Gio, Gdk
