@@ -130,7 +130,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     installed_version=version(root)
     state={"category":"Overview","active":False,"tool":None,"checking":False,
            "restart":False,"returncode":None,"spawn_error":None,"native_page":None,
-           "recent":[]}
+           "recent":[],"last_query":None}
     window=Gtk.ApplicationWindow(application=app)
     window.set_title("Linux Workshop Toolkit")
     window.set_default_size(1120,740)
@@ -165,7 +165,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     window.set_titlebar(header)
 
     outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-    stack=Gtk.Stack(vexpand=True,hexpand=True)
+    stack=Gtk.Stack(vexpand=True,hexpand=True,hhomogeneous=False,vhomogeneous=False)
     browser=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=0)
     searchbar=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=12)
     for setter in (searchbar.set_margin_top,searchbar.set_margin_bottom,
@@ -463,6 +463,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
 
     def render(*_):
         query=search.get_text().strip()
+        state["last_query"]=query
         category=state["category"]
         items=filtered(tools,category,query)
         overview=not query and category=="Overview"
@@ -505,7 +506,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             render()
 
     def search_changed(*_):
-        if not state["active"]:
+        if not state["active"] and search.get_text().strip()!=state["last_query"]:
             if state["restart"]:
                 restart_launcher()
                 return
