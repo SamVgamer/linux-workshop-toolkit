@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.5.0-alpha (development; not a stable release).**
+**Current version: 0.5.1-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.5.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.5.1-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -48,7 +48,7 @@ export PATH="$HOME/.local/bin:$PATH"
 | `Tools --version` | Show toolkit version |
 | `Tools --list` | Print tool descriptions without opening the menu |
 
-Graphical prompts use Zenity on desktop sessions; headless sessions use terminal prompts. Live command output remains visible in the terminal.
+Graphical prompts use Zenity on desktop sessions; headless sessions use terminal prompts. File and directory choosers use short role-first titles and action-specific confirmation buttons, with full selection instructions in the terminal. Live command output remains visible in the terminal.
 
 ### Sort
 
