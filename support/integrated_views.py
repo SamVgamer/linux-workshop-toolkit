@@ -155,7 +155,7 @@ def info_page(Gtk, GLib, name, root, set_busy, notify, standalone):
     body.append(refresh)
     if name=="MemoryInfo":
         body.append(label(Gtk,"Module details may require privileged SMBIOS access.",dim=True))
-        body.append(action(Gtk,"Full SMBIOS report (sudo in console)",lambda _:standalone()))
+        body.append(action(Gtk,"Full SMBIOS report (administrator access)",lambda _:standalone()))
     if name=="BatteryHealth":
         body.append(label(Gtk,"Good: 75% and above • OK: 60–74% • Bad: below 60%",dim=True))
     body.append(status)
