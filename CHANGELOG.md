@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1-alpha (development)
+
+- Check for updates when opening Tools interactively if the last successful check was at least 30 days ago.
+- Show an installation prompt only for newer versions; preserve manual update and reinstall options. Never install automatically or offer an older version.
+- Automatic checks use existing Git authentication, a bounded network wait, and a 24-hour retry interval after failure. No background service or scheduled task.
+- Add isolated update-check regression tests and a per-launch opt-out.
+
 ## 0.3.0-alpha (development)
 
 - Battery Health: compact GTK 4 dashboard and terminal output for internal battery health and cycle count, with Good (75%+), OK (60–74%), Bad (below 60%) and Unknown ratings.
