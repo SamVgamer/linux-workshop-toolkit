@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Linux Workshop Toolkit - dynamically registered interactive tools.
+# Linux Workshop Toolkit - dynamically registered category menu.
 set -uo pipefail
 dir=$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")") || exit 1
 root=$(dirname "$dir")
 list_tools() {
-    paths=() names=() labels=() descriptions=()
-    local path name desc label
+    paths=() names=() labels=() descriptions=() categories=() groups=()
+    local path name desc label category candidate found
     for path in "$dir"/*; do
         [[ -f $path ]] || continue
         name=${path##*/}
@@ -13,40 +13,85 @@ list_tools() {
         desc=$(sed -n "s/^# Description: //p" "$path" | head -n1)
         [[ -n $desc ]] || continue
         label=$(sed -n "s/^# Menu: //p" "$path" | head -n1)
-        paths+=("$path") names+=("$name") labels+=("${label:-$name}") descriptions+=("$desc")
+        category=$(sed -n "s/^# Category: //p" "$path" | head -n1)
+        if [[ -z $category ]]; then
+            case "$name" in
+                BatteryHealth|DriveHealth) category="Hardware & Diagnostics" ;;
+                Mount|Rescue|Sort) category="Data Recovery & File Management" ;;
+                ToolsUpdate|ToolsRepair|ToolsVersion) category="Toolkit Management" ;;
+                *) category="Other Tools" ;;
+            esac
+        fi
+        paths+=("$path") names+=("$name") labels+=("${label:-$name}") descriptions+=("$desc") categories+=("$category")
+    done
+    # Stable ordering for built-in categories; discover future categories too.
+    for candidate in "Hardware & Diagnostics" "Data Recovery & File Management" "Toolkit Management" "${categories[@]}"; do
+        found=0
+        for category in "${categories[@]}"; do
+            [[ $category != "$candidate" ]] || found=1
+        done
+        (( found )) || continue
+        for category in "${groups[@]}"; do
+            [[ $category != "$candidate" ]] || found=0
+        done
+        (( ! found )) || groups+=("$candidate")
     done
 }
-version=$(cat "$root/VERSION" 2>/dev/null || printf unknown)
-if [[ ${1:-} == --version ]]; then printf "%s\n" "$version"; exit 0; fi
+header() {
+    local version
+    version=$(cat "$root/VERSION" 2>/dev/null || printf unknown)
+    printf "\n========================================\n  Linux Workshop Toolkit  %s\n========================================\n\n" "$version"
+}
+valid_choice() {
+    [[ $1 =~ ^[1-9][0-9]{0,5}$ ]] && (( $1 <= $2 ))
+}
+if [[ ${1:-} == --version ]]; then cat "$root/VERSION"; exit 0; fi
 if [[ ${1:-} == --list ]]; then
     list_tools
     for i in "${!names[@]}"; do printf "%-16s %s\n" "${names[i]}" "${descriptions[i]}"; done
     exit 0
 fi
-# Check only once per interactive menu invocation, never when listing
-# commands or launching in a pipeline. A failed check cannot block Tools.
+if [[ ${1:-} != "" && ${1:-} != --no-update-check ]]; then
+    echo "Usage: Tools [--list|--version|--no-update-check]" >&2; exit 2
+fi
+# Only once per interactive invocation; never check in pipelines or listings.
 if [[ -t 0 && -t 1 && ${1:-} != --no-update-check && ${LWT_NO_UPDATE_CHECK:-0} != 1 && -f $dir/ToolsUpdate ]]; then
     bash "$dir/ToolsUpdate" --auto-check || true
 fi
 while true; do
     list_tools
-    version=$(cat "$root/VERSION" 2>/dev/null || printf unknown)
-    printf "\n========================================\n  Linux Workshop Toolkit  %s\n========================================\n\n" "$version"
-    for i in "${!names[@]}"; do
-        label=${labels[i]}
-        [[ $label == "${names[i]}" ]] || label="$label (${names[i]})"
-        printf "  %2d. %-28s - %s\n" "$((i+1))" "$label" "${descriptions[i]}"
-    done
+    header
+    for i in "${!groups[@]}"; do printf "  %2d. %s\n" "$((i+1))" "${groups[i]}"; done
     printf "\n   0. Exit\n\n"
-    read -r -p "Select a tool: " choice || exit 0
+    read -r -p "Select a category: " choice || exit 0
     [[ $choice == 0 ]] && exit 0
-    if [[ ! $choice =~ ^[1-9][0-9]{0,5}$ ]] || (( choice > ${#paths[@]} )); then
-        printf "Invalid selection.\n"; continue
-    fi
-    printf "\n"
-    bash "${paths[choice-1]}"
-    status=$?
-    (( status == 0 )) || printf "\nTool exited with status %d.\n" "$status"
-    printf "\n"
-    read -r -p "Press Enter to return to Tools..." ignored || exit 0
+    if ! valid_choice "$choice" "${#groups[@]}"; then printf "Invalid selection.\n"; continue; fi
+    selected_group=${groups[choice-1]}
+    while true; do
+        list_tools
+        indices=()
+        for i in "${!names[@]}"; do
+            [[ ${categories[i]} != "$selected_group" ]] || indices+=("$i")
+        done
+        (( ${#indices[@]} )) || break
+        header
+        printf "%s\n\n" "$selected_group"
+        for position in "${!indices[@]}"; do
+            i=${indices[position]}
+            label=${labels[i]}
+            [[ $label == "${names[i]}" ]] || label="$label (${names[i]})"
+            printf "  %2d. %-28s - %s\n" "$((position+1))" "$label" "${descriptions[i]}"
+        done
+        printf "\n   0. Back to categories\n\n"
+        read -r -p "Select a tool: " choice || exit 0
+        [[ $choice == 0 ]] && break
+        if ! valid_choice "$choice" "${#indices[@]}"; then printf "Invalid selection.\n"; continue; fi
+        i=${indices[choice-1]}
+        printf "\n"
+        bash "${paths[i]}"
+        status=$?
+        (( status == 0 )) || printf "\nTool exited with status %d.\n" "$status"
+        printf "\n"
+        read -r -p "Press Enter to return to the category..." ignored || exit 0
+    done
 done
