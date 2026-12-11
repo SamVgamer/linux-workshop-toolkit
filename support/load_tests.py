@@ -141,6 +141,7 @@ def run_bounded(args, log, duration, monitor=None, env=None):
 
 
 STRESS_LIMIT = 90.0  # Fallback, not a universal CPU rating.
+CUSTOM_LIMIT_MAX = 110.0  # Software cutoff ceiling, not a safe operating temperature.
 CPU_HW_MONITORS = {"coretemp", "k10temp"}
 CPU_THERMAL_ZONES = {"x86_pkg_temp", "cpu-thermal", "cpu_thermal", "cpu",
                      "cpu0-thermal", "cpu1-thermal", "soc_thermal", "soc-thermal"}
@@ -160,7 +161,8 @@ def read_int(path):
         return None
 
 
-def reported_cpu_limit(hwmon=Path("/sys/class/hwmon"), thermal=Path("/sys/class/thermal")):
+def reported_cpu_limit(hwmon=Path("/sys/class/hwmon"), thermal=Path("/sys/class/thermal"),
+                       critical_only=False):
     """Choose a conservative global ceiling from CPU-specific readable sensors.
     Intel coretemp crit is TjMax; AMD k10temp crit is a hardware thermal
     control threshold. Neither generic max nor unrelated sensors are used.
@@ -168,7 +170,9 @@ def reported_cpu_limit(hwmon=Path("/sys/class/hwmon"), thermal=Path("/sys/class/
     a 5 C margin below it. Multiple thresholds use the lowest ceiling.
     """
     candidates = []
-    for chip in sorted(hwmon.glob("hwmon*")):
+    # For a custom cutoff, retain protection against reported critical
+    # thermal-zone trips without treating CPU TjMax as a mandatory cutoff.
+    for chip in (() if critical_only else sorted(hwmon.glob("hwmon*"))):
         name = read_value(chip / "name").lower()
         if name not in CPU_HW_MONITORS:
             continue
@@ -296,21 +300,27 @@ def choose_cpu_set():
     return parse_cpu_set(raw, allowed), mode
 
 
-def choose_thermal_limit(detected, source):
+def choose_thermal_limit(detected, source, custom_ceiling=CUSTOM_LIMIT_MAX, reference=None):
     automatic = detected if detected is not None else STRESS_LIMIT
     mode = choose("Temperature Limit",
                   f"Automatic cutoff: {automatic:g}°C\n{source}\n"
-                  "Select automatic, or enter a verified CPU-specific cutoff.",
+                  f"Custom software cutoff: up to {custom_ceiling:g}°C. "
+                  "The custom cutoff does not change the CPU rating or firmware protections.",
                   [("Automatic", f"{automatic:g}°C" + (" (fallback)" if detected is None else "")),
                    ("Custom", "Enter a temperature appropriate for this CPU")])
     if mode is None:
         return None
     if mode == "Automatic":
         return automatic, source if detected is not None else "90°C fallback; CPU limit unavailable"
-    maximum = min(110., detected) if detected is not None else 110.
-    message = (f"Enter a cutoff in °C from 50 to {maximum:g}. "
-               "Verify the processor's specified thermal limit first. "
-               "Do not exceed the manufacturer's limit. This does not change hardware protection.")
+    maximum = min(CUSTOM_LIMIT_MAX, custom_ceiling)
+    if maximum < 50:
+        raise ValueError("Reported critical protection threshold is too low for a custom test.")
+    if reference is None:
+        reference = detected
+    message = (f"Enter a software stop threshold in °C from 50 to {maximum:g}.\n"
+               "This is an emergency stop setting, not a target operating temperature. "
+               "Keep the CPU within its manufacturer-rated operating range. "
+               "Hardware protections remain unchanged.")
     if graphical():
         response = subprocess.run(["zenity", "--entry", "--title=Custom CPU cutoff",
                                    "--text=" + message, "--entry-text=" + f"{automatic:g}"],
@@ -327,10 +337,16 @@ def choose_thermal_limit(detected, source):
     limit = float(raw)
     if not 50 <= limit <= maximum:
         raise ValueError(f"Custom cutoff must be between 50 and {maximum:g}°C.")
+    caution = ""
+    if reference is not None and limit > reference:
+        caution = (f"\n\nWARNING: The selected software cutoff exceeds the known "
+                   f"thermal reference of {reference:g}°C. This does not make operation "
+                   "above that temperature safe. Stop the test if temperatures exceed "
+                   "the processor's specified operating range.")
     if not dialog("question", "Confirm CPU cutoff",
-                  f"Use {limit:g}°C for this test?\n\n{source}\n"
-                  "Confirm that you have checked the manufacturer's specification for this CPU "
-                  "and that this cutoff is appropriate. The test cannot guarantee safe temperatures."):
+                  f"Use {limit:g}°C as the software stop threshold?\n\n{source}"
+                  + caution + "\n\nConfirm that you have checked the manufacturer's specification "
+                  "and that the cutoff is appropriate. No firmware protections are changed."):
         return None
     return limit, "Technician-selected cutoff"
 
@@ -382,6 +398,8 @@ class StressTelemetry:
     def __init__(self, cpus=None, recorder=None):
         self.cpus = cpus
         self.recorder = recorder
+        self.reference = None
+        self.reference_source = ""
         self.temp_sum = 0.
         self.temp_count = 0
         self.clock_sum = 0.
@@ -415,6 +433,30 @@ class StressTelemetry:
 
 def thermal_warning(current, limit):
     return current is not None and limit - 5 <= current < limit
+
+
+def thermal_notice(current, limit, reference=None):
+    if current is None:
+        return None
+    if current >= limit:
+        return f"Software cutoff reached ({limit:g}°C)"
+    if reference is not None and current >= reference:
+        return f"WARNING — thermal reference reached ({reference:g}°C); stop if outside rated range"
+    if thermal_warning(current, min(limit, reference) if reference is not None else limit):
+        return "Warning — approaching thermal limit"
+    return None
+
+
+def stress_result_status(code, reason, peak, reference=None):
+    if reason:
+        if reason.startswith("Reported CPU temperature reached"):
+            return "INCOMPLETE — THERMAL CUTOFF"
+        return "INCOMPLETE"
+    if code != 0:
+        return "FAIL / TOOL ERROR"
+    if reference is not None and peak >= reference:
+        return "PASS — THERMAL WARNING"
+    return "PASS"
 
 
 
@@ -583,7 +625,7 @@ def stress_progress_window(monitor):
                                    xalign=0, wrap=True))
         metrics = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True, spacing=12)
         values = []
-        for label in ("CPU temperature", "Peak temperature", "Stop threshold"):
+        for label in ("CPU temperature", "Peak temperature", "Software cutoff"):
             panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             caption = Gtk.Label(label=label, wrap=True)
             caption.add_css_class("dim-label")
@@ -595,7 +637,10 @@ def stress_progress_window(monitor):
             values.append(value)
         values[2].set_text(f"{monitor.limit:g}°C")
         outer.append(metrics)
-        source = Gtk.Label(label=monitor.limit_source, xalign=0, wrap=True)
+        reference = monitor.telemetry.reference
+        reference_text = (f"Thermal reference: {reference:g}°C ({monitor.telemetry.reference_source})"
+                          if reference is not None else "Thermal reference: Unavailable")
+        source = Gtk.Label(label=reference_text + "\nCutoff: " + monitor.limit_source, xalign=0, wrap=True)
         source.add_css_class("dim-label")
         outer.append(source)
         telemetry = Gtk.Label(label="Collecting temperature, clock and throttle samples...",
@@ -629,8 +674,11 @@ def stress_progress_window(monitor):
             values[0].set_text("Unavailable" if current is None else f"{current:.1f}°C")
             values[1].set_text(f"{peak:.1f}°C")
             values[0].remove_css_class("error")
+            values[0].remove_css_class("warning")
             if current is not None and current >= monitor.limit:
                 values[0].add_css_class("error")
+            elif thermal_notice(current, monitor.limit, reference):
+                values[0].add_css_class("warning")
             average, clock, mean_clock, throttle = monitor.telemetry.snapshot
             telemetry.set_text("Average hottest CPU sample: " + telemetry_text(average, "°C") +
                                "\nReported policy clock: " + telemetry_text(clock, " MHz") +
@@ -645,13 +693,12 @@ def stress_progress_window(monitor):
             bar.set_fraction(min(1., duration / monitor.seconds))
             stopping = monitor.cancel.is_set() or bool(monitor.reason)
             cancel.set_sensitive(not stopping)
-            warning = thermal_warning(current, monitor.limit)
+            warning = thermal_notice(current, monitor.limit, reference)
             status.remove_css_class("warning")
             if warning and not stopping:
                 status.add_css_class("warning")
             status.set_text(monitor.reason or ("Stopping — waiting for stress-ng to exit..."
-                            if stopping else "Warning — approaching selected temperature cutoff"
-                            if warning else "Running — monitoring CPU temperature"))
+                            if stopping else warning or "Running — monitoring CPU temperature"))
             if monitor.finished.is_set():
                 application.quit()
                 return False
@@ -705,9 +752,13 @@ def stress_test():
     initial = max(temperatures)
     detected, source = reported_cpu_limit()
     model_limit, model_source = verified_cpu_model_limit()
+    reference = model_limit if model_limit is not None else detected
+    reference_source = model_source if model_limit is not None else source
+    critical_limit, _ = reported_cpu_limit(critical_only=True)
+    custom_ceiling = min(CUSTOM_LIMIT_MAX, critical_limit) if critical_limit is not None else CUSTOM_LIMIT_MAX
     if model_limit is not None and (detected is None or model_limit < detected):
         detected, source = model_limit, model_source
-    choice = choose_thermal_limit(detected, source)
+    choice = choose_thermal_limit(detected, source, custom_ceiling, reference)
     if choice is None:
         return 0
     limit, limit_source = choice
@@ -743,11 +794,18 @@ def stress_test():
     print("CPU stress test. Log: " + str(logpath), flush=True)
     recorder = sensors.Recorder(cpus=cpus)
     telemetry = StressTelemetry(cpus=cpus, recorder=recorder)
+    telemetry.reference = reference
+    telemetry.reference_source = reference_source
     code, reason, elapsed, peak = run_stress_monitored(
         stress_command(workers, seconds, load, cpus), logpath, seconds, load, workers, max(fresh),
         limit, limit_source, telemetry)
     average, clock, mean_clock, throttle = telemetry.snapshot
-    status = "INCOMPLETE" if reason else ("PASS" if code == 0 else "FAIL / TOOL ERROR")
+    status = stress_result_status(code, reason, peak, reference)
+    reference_text = (f"{reference:g}°C ({reference_source})" if reference is not None else "Unavailable")
+    thermal_assessment = ("Thermal reference reached or exceeded; cooling requires review."
+                          if reference is not None and peak >= reference else
+                          "Thermal reference not reached in sampled readings."
+                          if reference is not None else "Thermal reference unavailable.")
     frames = recorder.history()
     csv_path = None
     try:
@@ -768,10 +826,11 @@ def stress_test():
                f"Average hottest CPU sample: {telemetry_text(average, '°C')}\n"
                f"Mean reported policy clock: {telemetry_text(mean_clock, ' MHz')}\n"
                f"Thermal throttling: {throttle}\n"
-               f"Stop threshold: {limit:g}°C ({limit_source})\nExit status: {code}\n"
+               f"Thermal reference: {reference_text}\n{thermal_assessment}\n"
+               f"Software cutoff: {limit:g}°C ({limit_source})\nExit status: {code}\n"
                + (f"Stopped: {reason}\n" if reason else "") +
                f"\nFan readings:\n{fan_summary}\n\nCSV sensor history: {export_status}"
-               f"\nLog: {logpath}\nA pass applies only to this test interval and selected load.")
+               f"\nLog: {logpath}\nA pass applies only to computational stability during this test; it is not a cooling pass.")
     with logpath.open("a", encoding="utf-8") as log:
         log.write("\n\nToolkit summary:\n" + summary + "\n")
     print(summary)
@@ -781,7 +840,7 @@ def stress_test():
         except (ImportError, RuntimeError, ValueError, OSError) as error:
             print("Result window unavailable: " + str(error))
             dialog("info" if status == "PASS" else "warning", "Stress Test — result", summary)
-    return 0 if status == "PASS" else 1
+    return 0 if status.startswith("PASS") else 1
 
 
 def stress_result_window(status, summary, frames, limit):
@@ -802,7 +861,7 @@ def stress_result_window(status, summary, frames, limit):
             setter(20)
         css = Gtk.CssProvider()
         color = "#1672bd" if status == "PASS" else "#c92b35" if status.startswith("FAIL") else "#e4b526"
-        fg = "#191919" if status == "INCOMPLETE" else "#ffffff"
+        fg = "#ffffff" if status == "PASS" or status.startswith("FAIL") else "#191919"
         css.load_from_data((".stress-result { background-color: " + color +
                             "; color: " + fg + "; border-radius: 10px; padding: 14px;"
                             " font-weight: bold; font-size: 24px; }").encode())
