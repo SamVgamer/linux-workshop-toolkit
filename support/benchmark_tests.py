@@ -433,27 +433,58 @@ class GraphicsRun:
                 self.finished.set()
 
 
+GPU_CHARTS = (
+    ("GPU temperatures (°C)", "gpu_temp", "°C"),
+    ("GPU utilisation (%)", "gpu_usage", "%"),
+    ("GPU clock (MHz)", "gpu_clock", "MHz"),
+    ("Reported GPU / board power (W)", "gpu_power", "W"),
+    ("VRAM used (MiB)", "gpu_memory", "MiB"),
+    ("Selected GPU fan (RPM)", "gpu_fan", "RPM"),
+    ("Selected GPU fan duty (%)", "gpu_fan_pct", "%"),
+    ("Other reported fans (RPM)", "fan", "RPM"),
+)
+
+
+def available_gpu_charts(frames):
+    """A measured zero is valid; a missing or unavailable sensor is not."""
+    groups = {r.group for _, readings in frames for r in readings.values()
+              if r.value is not None and math.isfinite(r.value)}
+    return tuple(group for _, group, _ in GPU_CHARTS if group in groups)
+
+
 def gpu_charts(Gtk):
     grid = Gtk.Grid(column_spacing=14, row_spacing=14, column_homogeneous=True)
-    updates = []
-    for i, (title, group, unit) in enumerate((
-        ("GPU temperatures (°C)", "gpu_temp", "°C"),
-        ("GPU utilisation (%)", "gpu_usage", "%"),
-        ("GPU clock (MHz)", "gpu_clock", "MHz"),
-        ("Reported GPU / board power (W)", "gpu_power", "W"),
-        ("VRAM used (MiB)", "gpu_memory", "MiB"),
-        ("GPU fan (RPM)", "gpu_fan", "RPM"),
-        ("GPU fan duty (%)", "gpu_fan_pct", "%"))):
-        panel, update = sensors.graph_panel(Gtk, title, group, unit)
-        grid.attach(panel, i % 2, i // 2, 1, 1)
-        updates.append(update)
-    return grid, lambda frames: [update(frames) for update in updates]
+    placeholder = Gtk.Label(label="No supported sensor readings yet", xalign=0, wrap=True)
+    placeholder.add_css_class("dim-label")
+    grid.attach(placeholder, 0, 0, 2, 1)
+    panels = {group: sensors.graph_panel(Gtk, title, group, unit)
+              for title, group, unit in GPU_CHARTS}
+    active = ()
+
+    def refresh(frames):
+        nonlocal active
+        groups = available_gpu_charts(frames)
+        if groups != active:
+            if not active:
+                grid.remove(placeholder)
+            for group in active:
+                grid.remove(panels[group][0])
+            for i, group in enumerate(groups):
+                span = 2 if i == len(groups)-1 and len(groups) % 2 else 1
+                grid.attach(panels[group][0], i % 2, i // 2, span, 1)
+            if not groups:
+                grid.attach(placeholder, 0, 0, 2, 1)
+            active = groups
+        for group in active:
+            panels[group][1](frames)
+    return grid, refresh
 
 
-def gpu_window(run=None, frames=(), summary=None):
+def gpu_window(run=None, frames=(), summary=None, overview=None, score=None, score_label=None,
+               diagnostic=None):
     import gi
     gi.require_version("Gtk", "4.0")
-    from gi.repository import Gtk, GLib, Gio
+    from gi.repository import Gtk, GLib, Gio, Gdk
     if not Gtk.init_check():
         raise RuntimeError("GTK display unavailable.")
     app = Gtk.Application(application_id="io.github.samvgamer.WorkshopGraphics",
@@ -466,22 +497,49 @@ def gpu_window(run=None, frames=(), summary=None):
         for setter in (outer.set_margin_top, outer.set_margin_bottom,
                        outer.set_margin_start, outer.set_margin_end):
             setter(16)
-        title = Gtk.Label(label=run.gpu.name if run else summary.splitlines()[0], xalign=0, wrap=True)
+        title = Gtk.Label(label=run.gpu.name if run else summary.splitlines()[0], wrap=True)
         title.add_css_class("title-1")
+        if not run:
+            status = summary.splitlines()[0]
+            background = "#1672bd" if status.startswith("COMPLETED") else "#c92b35" if status.startswith("FAIL") else "#e4b526"
+            foreground = "#ffffff" if status.startswith(("COMPLETED", "FAIL")) else "#191919"
+            css = Gtk.CssProvider()
+            css.load_from_data((".gpu-result-banner { background-color: " + background +
+                                "; color: " + foreground + "; border-radius: 10px;"
+                                " padding: 12px; font-weight: bold; }").encode())
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                      Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            title.add_css_class("gpu-result-banner")
+        else:
+            title.set_xalign(0)
         outer.append(title)
+        if not run and score is not None:
+            score_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            value = Gtk.Label(label=f"{score:,}", selectable=True)
+            value.add_css_class("title-1")
+            caption = Gtk.Label(label=score_label or "Benchmark score")
+            caption.add_css_class("dim-label")
+            score_box.append(value)
+            score_box.append(caption)
+            outer.append(score_box)
         detail = Gtk.Label(label="", xalign=0, wrap=True, selectable=True)
-        outer.append(detail)
+        if run:
+            outer.append(detail)
         charts, refresh = gpu_charts(Gtk)
         scroll = Gtk.ScrolledWindow(vexpand=True)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        if not run:
+            content.append(Gtk.Label(label=overview or summary, xalign=0, wrap=True, selectable=True))
+            if diagnostic:
+                error = Gtk.Label(label=diagnostic, xalign=0, wrap=True, selectable=True)
+                error.add_css_class("warning")
+                content.append(error)
         content.append(charts)
         if not run:
-            if not summary.startswith("COMPLETED"):
-                content.remove(charts)
-                content.append(Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True))
-                content.append(charts)
-            else:
-                content.append(Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True))
+            report = Gtk.Expander(label="Full report, settings and log paths")
+            report.set_child(Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True))
+            content.append(report)
             refresh(frames)
         scroll.set_child(content)
         outer.append(scroll)
@@ -614,12 +672,19 @@ def graphics_test(repeat):
              "Software cutoffs:\n" + cutoff_text]
     if api == "Vulkan":
         lines.append(f"vkmark selection UUID: {expected}")
+    diagnostic = None
     if not status.startswith("COMPLETED"):
-        lines.insert(1, "Renderer output:\n" + backend_diagnostic(output))
+        diagnostic = "Renderer output:\n" + backend_diagnostic(output)
+        lines.insert(1, diagnostic)
+    overview = [f"{gpu.name} • {api} • {resolution}",
+                f"Elapsed: {run.elapsed:.1f}s",
+                "Software cutoffs:\n" + cutoff_text]
     for key, cutoff in limits.items():
         _, average, peak = sensors.stats(run.frames, key)
-        lines.append(f"{current[key].label}: mean {sensors.value_text(average, '°C')}, "
-                     f"peak {sensors.value_text(peak, '°C')}")
+        item = (f"{current[key].label}: mean {sensors.value_text(average, '°C')}, "
+                f"peak {sensors.value_text(peak, '°C')}")
+        overview.append(item)
+        lines.append(item)
     lines += [f"CSV: {csv_path}", f"Log: {logpath}",
               "Compare scores only with matching backend version, API, resolution, driver/settings and rendering mode.",
               "No automatic visual artifact detection or full VRAM validation. Driver errors are limited to renderer output."]
@@ -628,7 +693,9 @@ def graphics_test(repeat):
         log.write("\n\nToolkit summary:\n" + summary + "\n")
     print(summary)
     try:
-        gpu_window(frames=run.frames, summary=summary)
+        gpu_window(frames=run.frames, summary=summary, overview="\n".join(overview),
+                   score=score, score_label=("vkmark" if api == "Vulkan" else "glmark2") + " score",
+                   diagnostic=diagnostic)
     except (ImportError, OSError, RuntimeError, ValueError):
         dialog("info", "Graphics result", summary)
     return 0 if status.startswith("COMPLETED") else 1
@@ -695,7 +762,9 @@ def cpu_benchmark():
     print(summary)
     if graphical():
         try:
-            load.stress_result_window(status, summary, frames, limit, reference, title="CPU Benchmark Result")
+            load.stress_result_window(status, summary, frames, limit, reference,
+                                      title="CPU Benchmark Result", score=score,
+                                      score_label="Sysbench events per second")
         except (ImportError, RuntimeError, OSError, ValueError):
             dialog("info", "CPU Benchmark result", summary)
     return 0 if score is not None else 1
