@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.3.1-alpha (development; not a stable release).**
+**Current version: 0.4.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.3.1-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.4.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -14,7 +14,7 @@ Open a terminal in the extracted directory and run:
 bash install.sh
 ```
 
-Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git and GTK 4 Python bindings, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
+Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git GTK 4 Python bindings, pciutils, dmidecode and usbutils, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
 
 The installer copies the default configuration automatically. Existing toolkit configuration is preserved. Existing commands in `~/.local/bin` are backed up only after you explicitly approve their replacement. Backups can be restored manually.
 
@@ -28,11 +28,15 @@ export PATH="$HOME/.local/bin:$PATH"
 
 | Command | Purpose |
 | --- | --- |
-| `Tools` | Interactive numbered menu; discovers tools automatically |
+| `Tools` | Interactive numbered category menu; discovers tools automatically |
 | `Sort` | Select source and output folders, preview and copy files into categories |
 | `Rescue` | Create a disk image using GNU ddrescue |
 | `DriveHealth` | Drive Health: graphical SMART status and full report |
 | `BatteryHealth` | Battery Health: simple battery health, cycle count and condition rating |
+| `SystemInfo` | System hardware and operating system overview |
+| `MemoryInfo` | SMBIOS memory details, module speeds and device occupancy |
+| `DisplayInfo` | Monitor identity and available display modes |
+| `USBInfo` | Connected USB devices and negotiated link speed |
 | `Mount` | Select and mount a raw image read-only |
 | `ToolsUpdate` | Check the alpha update channel and install after confirmation |
 | `ToolsRepair` | Reinstall toolkit files from the local cached package |
@@ -64,6 +68,14 @@ Choose a physical disk. The terminal requests sudo to run read-only SMART querie
 
 Reads internal battery data directly from Linux power-supply information without sudo. Battery health is the reported full-charge capacity divided by design capacity, expressed as a whole percentage rounded down and capped at 100%. It is not the current charge level. The dashboard shows health, cycle count and a colour-coded workshop condition: Good (75% and above), OK (60–74%), Bad (below 60%) or Unknown when capacity information is unavailable. A missing cycle count is shown as Unavailable, not zero. Multiple internal batteries are shown separately; peripheral batteries and absent batteries are excluded when identifiable. Use `BatteryHealth --text` for terminal-only output. Results depend on what the battery firmware exposes to Linux.
 
+### Hardware information
+
+`SystemInfo` shows system and motherboard identity, BIOS, processor, PCI graphics, OS-visible memory and physical storage.
+`MemoryInfo` reads SMBIOS memory arrays and devices (sudo may be needed). It reports rated and configured speeds, module identification and reported occupancy. Firmware may omit or misreport fields, and empty SMBIOS devices do not prove that a physical upgradeable slot exists.
+`DisplayInfo` reads monitor identity and current, preferred and available modes from GNOME's Mutter DisplayConfig session API. Outside supported GNOME sessions it falls back to kernel DRM connector information and validated EDID identity/detailed timings; those timings are only a partial list, and current refresh rate is not inferred.
+`USBInfo` reads USB device descriptors and negotiated link speed from sysfs. Link speed is not measured file-transfer throughput. The USB descriptor version is reported separately.
+All four have GTK dashboards, terminal output, and a `--text` option for terminal-only use. Missing data is labelled unavailable.
+
 ### Mount
 
 Select a raw disk image (for example, a Rescue .img), then choose a detected filesystem. The toolkit attaches a read-only loop device and requests a read-only filesystem mount. It refuses unsupported/encrypted filesystems and will not make an image writable to repair it. Eject the volume in Files or use the detach commands printed in the terminal when done.
@@ -72,7 +84,7 @@ Select a raw disk image (for example, a Rescue .img), then choose a detected fil
 
 After the initial 0.2 installation, run `ToolsUpdate` to check the `alpha` branch for a new version. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. The alpha channel is pre-release software. While the repository is private, Git must be authenticated on each computer (for example, install the GitHub CLI with `sudo apt install gh`, then run `gh auth login` and `gh auth setup-git` once). ChatGPT's repository access does not authenticate your local Git client. Credentials are handled by Git, not stored by this toolkit.
 
-Opening the interactive `Tools` menu checks for updates when 30 days have passed since the last successful check. The first launch checks immediately if no prior check has been recorded. If a newer version is found, the updater displays the installed and available versions and asks for explicit confirmation. Declining does not install anything. Automatic checks use existing Git credentials without prompting and time out after 15 seconds (plus up to two seconds for termination); unsuccessful attempts retry on a later menu launch after at least 24 hours. Manual `ToolsUpdate` bypasses the timer. The timestamps are stored per user in the toolkit state directory (`$XDG_STATE_HOME/linux-workshop-toolkit`, or `~/.local/state/linux-workshop-toolkit`). Use `Tools --no-update-check` or set `LWT_NO_UPDATE_CHECK=1` to skip automatic checks. Individual utilities, command listing and noninteractive menu calls do not trigger network requests.
+Opening the interactive `Tools` menu checks for updates when 7 days have passed since the last successful check. The first launch checks immediately if no prior check has been recorded. If a newer version is found, the updater displays the installed and available versions and asks for explicit confirmation. Declining does not install anything. Automatic checks use existing Git credentials without prompting and time out after 15 seconds (plus up to two seconds for termination); unsuccessful attempts retry on a later menu launch after at least 24 hours. Manual `ToolsUpdate` bypasses the timer. The timestamps are stored per user in the toolkit state directory (`$XDG_STATE_HOME/linux-workshop-toolkit`, or `~/.local/state/linux-workshop-toolkit`). Use `Tools --no-update-check` or set `LWT_NO_UPDATE_CHECK=1` to skip automatic checks. Individual utilities, command listing and noninteractive menu calls do not trigger network requests.
 
 `ToolsUpdate --reinstall` allows reinstalling the advertised version. `ToolsRepair` uses a locally cached installation package to reinstall toolkit files, recreate missing links and check dependencies. Repair may still need internet access for apt or pip. Both preserve your existing toolkit Organize configuration and prompt before replacing unrelated commands.
 
@@ -84,11 +96,11 @@ After installation, from the extracted repository run:
 bash tests/smoke.sh
 ```
 
-This tests Bash syntax, tool discovery, synthetic SMART and battery health classification, and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
+This tests Bash syntax, tool discovery, synthetic SMART and battery health classification, hardware parser fixtures, update timing, category navigation, and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
 
 ## Adding a tool
 
-Place a Bash script with an uppercase command name in `tools/`. Include a `# Description: ...` header and optionally a `# Menu: ...` friendly label. The menu discovers it automatically; reinstall to create its direct command link.
+Place a Bash script with an uppercase command name in `tools/`. Include a `# Description: ...` header and optionally a `# Menu: ...` friendly label and `# Category: ...` category. Existing tools are grouped under Hardware & Diagnostics, Data Recovery & File Management, and Toolkit Management; new categories are discovered automatically. The menu discovers it automatically; reinstall to create its direct command link.
 
 ## Uninstall
 
