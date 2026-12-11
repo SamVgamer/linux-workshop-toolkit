@@ -1,0 +1,34 @@
+# Development workflow and standing decisions
+
+## Project identity
+Personal independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+), not an organisational Sam's Spares product. Public repository: SamVgamer/linux-workshop-toolkit. Keep private information, customer data, local paths containing personal identifiers, secrets and real recovery logs out of the public repository.
+
+## Branches and release workflow
+- main: preserve stable/default branch; do not promote alpha work without agreement.
+- development/vX.Y.Z-alpha: version-specific development branch; preserve previous checkpoints.
+- alpha: advertised pre-release channel used by ToolsUpdate.
+- Start from the latest verified alpha code and inspect current branch heads before editing. Keep changes scoped; preserve prior behavior unless explicitly approved.
+- Maintain VERSION, README.md, CHANGELOG.md and regression tests together for software releases. Documentation-only changes do not need a version bump.
+- Review diffs and run syntax/unit/integration tests. Check GitHub Actions on the exact release commit. Only promote tested release code to alpha; do not claim tests passed before results exist.
+- Report exact commit/branch, changed files, tests, known limitations and installation instructions. Distinguish automated tests from physical device tests.
+- ToolsUpdate manually checks alpha, requires UPDATE confirmation, and runs install.sh as normal user. Automatic checks use the weekly successful-check interval and daily failed-attempt retry interval. ToolsVersion verifies installed version. Restart running GUI after updating.
+- Keep handover/README.md current on alpha; use this folder for durable decisions and next steps rather than relying on chat memory. Do not store runtime configuration or distribute handover files as application components.
+
+## Architecture and compatibility
+- Three desktop apps: Linux Workshop Toolkit (Tools), Super Copy (SuperCopy), Super Sort (SuperSort).
+- GTK4 native UI with embedded guided workers; preserve CLI, individual commands, 29-tool menu and StressTest compatibility alias.
+- Super Copy and Super Sort share support/super_transfer.py; Super Sort uses support/sort_rules.py and support/super_sort.py and shares the standalone UI in support/super_copy.py.
+- Keep workshop Sort and bundled Organize rules separate from standalone configurable sorting profiles.
+- Keep setup compact, monitor-aware initial sizing, and primary actions pinned outside scrollable content. Avoid requiring manual window expansion for normal use. Preserve native authentication and file choosers where appropriate.
+- Installer is per-user; preserve settings and existing commands, require explicit approval for replacement, use sudo only for required system operations. No credential storage or sudoers changes.
+
+## File and recovery safety
+- Recovery work: use an image or disposable test data, not failing original media for sorting or file transfers. ddrescue, read-only mounting and existing destructive-operation confirmations must remain intact.
+- Copy defaults to retaining originals. Never overwrite existing destination files; number conflicts or skip according to selected policy. SHA-256 verification default on copy; mandatory on move.
+- Remove originals only after verified publication and required syncs, with identity checks. Preserve failed/skipped sources. Super Sort never removes source folders.
+- Unsupported Unix metadata operations may be warnings; do not weaken checksum, no-clobber, sync or deletion protections. Other metadata failures and timestamp loss remain visible as appropriate.
+- Profiles use validated declarative JSON, not arbitrary scripts. Preview is read-only and revalidated before execution.
+- Use disposable files/fixtures for automated and hands-on tests, including collision, source-change, cancellation and error paths. Never test destructive workflows on live user data.
+
+## Handover checklist
+For every development session record: date, version, branch/commit, requested scope, implementation, actual test results and links, unresolved bugs or assumptions, user feedback, and next concrete action. Keep the checkpoint concise; use CHANGELOG for historical release changes and README for current user-facing behavior. If a decision is uncertain, label it as such rather than inventing prior agreement.
