@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0-alpha (development)
+
+- Add StorageBenchmark in Benchmarks, using fio direct file-backed sequential and random workloads at queue depths 1 and 32. Offer 1, 4 and 32 GiB presets, bounded writes, free-space checks, mount/file identity checks and descriptor-anchored cleanup.
+- Display backing device metadata, throughput, IOPS, mean/P99 latency, live graphs, mapped drive temperatures where available, result logs and CSV. Add a precautionary thermal cutoff and cancellation/phase watchdog. No raw-device writes or sudo.
+- Add synthetic regression tests and a small real fio temporary-file CI suite. Physical storage performance, sensor availability and GTK rendering still require hands-on testing.
+
 ## 0.8.3-alpha (hotfix)
 
 - Configure CPU and GPU software cutoffs independently for both graphics tools. Keep model-rated CPU reference and critical protection margins, and report CPU reference warnings separately from cutoff termination.
