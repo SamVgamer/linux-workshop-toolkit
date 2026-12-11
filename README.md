@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.2.1-alpha (development; not a stable release).**
+**Current version: 0.3.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.2.1-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.3.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -32,6 +32,7 @@ export PATH="$HOME/.local/bin:$PATH"
 | `Sort` | Select source and output folders, preview and copy files into categories |
 | `Rescue` | Create a disk image using GNU ddrescue |
 | `DriveHealth` | Drive Health: graphical SMART status and full report |
+| `BatteryHealth` | Battery Health: simple battery health, cycle count and condition rating |
 | `Mount` | Select and mount a raw image read-only |
 | `ToolsUpdate` | Check the alpha update channel and install after confirmation |
 | `ToolsRepair` | Reinstall toolkit files from the local cached package |
@@ -59,6 +60,10 @@ Do not disconnect the source or mount the image while imaging. A read-only loop-
 
 Choose a physical disk. The terminal requests sudo to run read-only SMART queries; a GTK window displays the result. Good (blue) means no concerning indicators were detected, Caution (yellow) indicates degradation or historical errors, Bad (red) indicates critical warnings or threshold failures, and Unknown (grey) means diagnostics are insufficient. No rating guarantees future reliability. NVMe endurance is estimated from the drive's reported percentage used. Vendor-specific ATA endurance values remain in the full SMART report rather than being guessed. SAS and USB adapter coverage depends on SMART passthrough and the information returned by smartctl.
 
+### Battery Health
+
+Reads internal battery data directly from Linux power-supply information without sudo. Battery health is the reported full-charge capacity divided by design capacity, expressed as a whole percentage rounded down and capped at 100%. It is not the current charge level. The dashboard shows health, cycle count and a colour-coded workshop condition: Good (75% and above), OK (60–74%), Bad (below 60%) or Unknown when capacity information is unavailable. A missing cycle count is shown as Unavailable, not zero. Multiple internal batteries are shown separately; peripheral batteries and absent batteries are excluded when identifiable. Use `BatteryHealth --text` for terminal-only output. Results depend on what the battery firmware exposes to Linux.
+
 ### Mount
 
 Select a raw disk image (for example, a Rescue .img), then choose a detected filesystem. The toolkit attaches a read-only loop device and requests a read-only filesystem mount. It refuses unsupported/encrypted filesystems and will not make an image writable to repair it. Eject the volume in Files or use the detach commands printed in the terminal when done.
@@ -77,7 +82,7 @@ After installation, from the extracted repository run:
 bash tests/smoke.sh
 ```
 
-This tests Bash syntax, tool discovery, synthetic SMART classification and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
+This tests Bash syntax, tool discovery, synthetic SMART and battery health classification, and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
 
 ## Adding a tool
 
