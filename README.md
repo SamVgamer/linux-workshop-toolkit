@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.13.2-alpha (development; not a stable release).**
+**Current version: 0.14.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.13.2-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.14.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -23,6 +23,18 @@ If the commands aren't found in your existing terminal, run:
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 ```
+
+## Standalone suite applications
+
+**Super Copy** is installed alongside Workshop Toolkit. Open it in the desktop application menu or run `SuperCopy`. The original `DataTransfer`, `Verify`, `Sort` and all 29 workshop menu utilities are unchanged. Super Copy shares the installation, update channel, settings root and log directory.
+
+Select multiple files and/or folders, then an existing destination. Selected folders retain their top-level names and internal structure; existing directories merge. Keep All (default) automatically chooses the next available `filename (1).ext`, `filename (2).ext`, etc. Ask provides Keep both, Keep All, Skip and Skip All for the rest of the current job. An optional SHA-256 duplicate comparison skips byte-identical name conflicts. Keep All otherwise retains identical files too. No overwrite/replace policy is offered in this first release. Directory/file structure collisions stop the job safely rather than replacing a directory. The last chosen policy, verification option, duplicate option and destination are saved when a transfer starts.
+
+Progress is based on bytes transferred, with skipped bytes accounted for separately in the processed progress bar. Live figures include transfer rate, remaining time (rolling estimate that includes verification work), files processed, renamed conflicts, verified bytes and skipped files. Pause/resume is in-session only; cancel preserves published files and cleans the current temporary file. No resume across app restart.
+
+The shared Python transfer engine scans first, refuses overlapping folder trees, nested mounts, destination symlinks and special-file writes, and checks source identity/metadata before and after copying. Symbolic links and special source files inside folders are excluded and logged. Each regular file is written to an exclusive temporary file, synced, optionally reread and SHA-256-verified (default), then atomically published with no-clobber rename or hardlink fallback. The destination filesystem must support one of those operations. Failures stop the job and preserve completed files. Directory creation is not transactional; empty directories can remain after cancellation. Normal file mode and modification time are preserved where supported; ACLs, ownership, xattrs, symlink/hardlink relationships and sparse allocation are not preserved. Verification checks file contents through the filesystem, not independent physical-media readback. Never use it on a failing original recovery drive.
+
+JSONL transfer logs include source/destination filenames, byte counts, SHA-256 digests when enabled, skipped/excluded entries and warnings. Settings and logs remain after uninstall. Super Sort is planned for the next alpha.
 
 ## Commands
 
