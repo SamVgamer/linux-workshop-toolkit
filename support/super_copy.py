@@ -150,8 +150,14 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         return container
 
     config=page("config")
-    config.append(text("Copy files with confidence","title-1"))
+    config.append(text("Copy or move files with confidence","title-1"))
     config.append(text("Select files or folders, choose a destination and start the transfer. Existing files are never overwritten.",dim=True))
+    config.append(text("Operation","title-3"))
+    operation=Gtk.DropDown.new_from_strings(["Copy — keep originals","Move — remove verified originals"])
+    config.append(operation)
+    move_help=text("Move always verifies destination contents before removing originals. Skipped files remain at the source.",dim=True)
+    move_help.set_visible(False)
+    config.append(move_help)
     config.append(text("Sources","title-3"))
     source_box=box(6)
     source_box.add_css_class("sc-card")
@@ -245,6 +251,18 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     start.add_css_class("suggested-action")
     config.append(start)
     destination.connect("changed",lambda _:start.set_sensitive(bool(sources and destination.get_text().strip())))
+    copy_verify=[verify.get_active()]
+    def operation_changed(*_):
+        moving=operation.get_selected()==1
+        if moving:
+            copy_verify[0]=verify.get_active()
+            verify.set_active(True)
+        else:
+            verify.set_active(copy_verify[0])
+        verify.set_sensitive(not moving)
+        move_help.set_visible(moving)
+        start.set_label("Start move" if moving else "Start copy")
+    operation.connect("notify::selected",operation_changed)
 
     progress_page=page("progress")
     status=text("Scanning","title-1")
@@ -258,15 +276,18 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
                         column_spacing=10,row_spacing=10)
     values={}
     for key,caption in (("rate","Transfer speed"),("eta","Time remaining"),("files","Files processed"),
-                        ("renamed","Conflicts renamed"),("verified","Verified"),("skipped","Skipped")):
+                        ("renamed","Conflicts renamed"),("verified","Verified"),("skipped","Skipped"),("moved","Originals removed")):
         panel=box(4)
         panel.add_css_class("sc-card")
         panel.append(text(caption,dim=True))
         value=text("—","title-2")
         values[key]=value
+        if key=="moved":
+            moved_panel=panel
         panel.append(value)
         metrics.append(panel)
     progress_page.append(metrics)
+    moved_panel.get_parent().set_visible(False)
     current=text("",dim=True)
     current.set_selectable(True)
     progress_page.append(current)
@@ -349,14 +370,19 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         result_body.append(banner)
         summary=box(8)
         summary.add_css_class("sc-card")
-        for name,value in (("Transferred",size_text(data["copied"])),
+        rows=[("Transferred",size_text(data["copied"])),
                             ("Verified",size_text(data["verified"]) if state["run"].verify else "Disabled"),
                             ("Files copied",str(data["done"]-data["skipped"])),
                             ("Conflicts renamed",str(data["renamed"])),
                             ("Files skipped",str(data["skipped"])),
                             ("Unsupported entries excluded",str(data["excluded"])),
                             ("Errors / warnings",f'{data["errors"]} / {data["warnings"]}'),
-                            ("Elapsed",duration_text(data["elapsed"]))):
+                            ("Elapsed",duration_text(data["elapsed"]))]
+        if state["run"].move:
+            rows[2]=("Files transferred",str(data["done"]-data["skipped"]))
+            rows[3:3]=[("Moved",size_text(data["moved"])),("Original files removed",str(data["moved_files"])),
+                        ("Empty source folders removed",str(data["removed_dirs"])),("Source folders retained",str(data["retained_dirs"]))]
+        for name,value in rows:
             line=row()
             label=text(name,dim=True)
             label.set_hexpand(True)
@@ -382,8 +408,9 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         run=state["run"]
         data=run.snapshot()
         state["result"]=data
+        phase="Moving" if run.move and data["phase"]=="Copying" else data["phase"]
         status.set_text("Cancelling…" if data["cancelled"] and not run.finished.is_set() else
-                        "Paused" if data["paused"] else "Waiting for conflict decision" if data["conflict"] else data["phase"])
+                        "Paused" if data["paused"] else "Waiting for conflict decision" if data["conflict"] else phase)
         scanning=data["phase"]=="Scanning"
         copied=data["copied"]+data["inflight"]
         totals.set_text("Found "+size_text(data["total"]) if scanning else
@@ -402,8 +429,11 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         values["renamed"].set_text(str(data["renamed"]))
         values["verified"].set_text(size_text(data["verified"]+data["verify_inflight"]) if run.verify else "Off")
         values["skipped"].set_text(str(data["skipped"]))
+        moved_panel.get_parent().set_visible(run.move)
+        values["moved"].set_text(f'{data["moved_files"]:,} files')
         current.set_text("Current: "+data["current"] if data["current"] else "")
         note.set_text("Stopping after the current safe cleanup…" if data["cancelled"] and not run.finished.is_set() else
+                      "Move verifies each destination file before removing its original." if run.move else
                       "Verification rereads the destination file before publication." if run.verify else
                       "Checksum verification is disabled for this job.")
         pause.set_label("Resume" if data["paused"] else "Pause")
@@ -421,6 +451,27 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         return True
 
     def begin(_):
+        if state["dialog"] is not None:
+            return
+        if operation.get_selected()==1:
+            dialog=Gtk.MessageDialog(transient_for=win,modal=True,message_type=Gtk.MessageType.QUESTION,
+                                     buttons=Gtk.ButtonsType.NONE,text="Move selected files?")
+            dialog.set_property("secondary-text","Verified originals will be removed after successful destination writes. Skipped and failed files remain at the source. Do not edit the selected files during transfer. Ownership, ACLs, extended attributes and hardlink relationships are not preserved.")
+            dialog.add_button("Cancel",Gtk.ResponseType.CANCEL)
+            dialog.add_button("Start move",Gtk.ResponseType.ACCEPT)
+            dialog.set_default_response(Gtk.ResponseType.CANCEL)
+            state["dialog"]=dialog
+            def response(obj,answer):
+                state["dialog"]=None
+                obj.destroy()
+                if answer==Gtk.ResponseType.ACCEPT:
+                    launch_transfer(True)
+            dialog.connect("response",response)
+            dialog.present()
+        else:
+            launch_transfer(False)
+
+    def launch_transfer(moving):
         if state["run"] is not None and not state["run"].finished.is_set():
             return
         config_error.set_text("")
@@ -429,7 +480,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
             if not target.is_dir() or target==Path("/"):
                 raise ValueError("Choose a specific existing destination folder.")
             paths=[str(Path(p).expanduser().absolute()) for p in sources]
-            selected={"policy":policies[policy.get_selected()],"verify":verify.get_active(),
+            selected={"policy":policies[policy.get_selected()],"verify":copy_verify[0] if moving else verify.get_active(),
                       "skip_identical":duplicates.get_active(),"destination":str(target)}
             log=transfer.log_path(paths,target)
             try:
@@ -441,7 +492,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
                     save_settings(selected)
             except (OSError,ValueError) as error:
                 print("Super Copy settings not saved: "+str(error),file=sys.stderr)
-            run=transfer.Transfer(paths,target,log,selected["policy"],selected["verify"],selected["skip_identical"])
+            run=transfer.Transfer(paths,target,log,selected["policy"],selected["verify"],selected["skip_identical"],move=moving)
             state.update(run=run,shown_conflict=None,result=None,close_after=False)
             clear(conflict_box)
             conflict_box.set_visible(False)
@@ -468,7 +519,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
             return True
         dialog=Gtk.MessageDialog(transient_for=win,modal=True,message_type=Gtk.MessageType.QUESTION,
                                  buttons=Gtk.ButtonsType.NONE,text="Cancel transfer and close?")
-        dialog.set_property("secondary-text","Completed files will remain. The current temporary file will be cleaned up before closing.")
+        dialog.set_property("secondary-text","Completed destination files will remain. Unmoved originals are retained. The current temporary file will be cleaned up before closing.")
         dialog.add_button("Keep open",Gtk.ResponseType.CANCEL)
         dialog.add_button("Cancel and close",Gtk.ResponseType.ACCEPT)
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
@@ -491,7 +542,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     else:
         refresh_sources()
     return win,{"state":state,"add_paths":add_paths,"destination":destination,"policy":policy,
-                "verify":verify,"duplicates":duplicates,"start":start,"stack":stack,"cancel":cancel,
+                "verify":verify,"operation":operation,"duplicates":duplicates,"start":start,"stack":stack,"cancel":cancel,
                 "pause":pause,"totals":totals,"bar":bar,"values":values}
 
 
