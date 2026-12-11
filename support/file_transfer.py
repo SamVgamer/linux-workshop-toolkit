@@ -24,12 +24,14 @@ def dialog(kind, title, message):
     return True
 
 
-def select_folder(title):
+def select_folder(title, prompt, accept):
     if graphical():
+        print(prompt, flush=True)
         p = subprocess.run(["zenity", "--file-selection", "--directory",
-                            "--title=" + title], capture_output=True, text=True)
+                            "--title=" + title, "--ok-label=" + accept,
+                            "--width=900", "--height=600"], capture_output=True, text=True)
         return p.stdout.rstrip("\n") if p.returncode == 0 else None
-    value = input(title + ": ").strip()
+    value = input(prompt + ": ").strip()
     return value or None
 
 
@@ -251,10 +253,15 @@ def main():
         print("Usage: Verify or DataTransfer", file=sys.stderr)
         return 2
     try:
-        source = select_folder(tool + " — select source folder")
+        action = "Data Transfer" if tool == "DataTransfer" else "Verify"
+        source = select_folder("Source", action + " — step 1 of 2: select the original source folder",
+                               "Use source")
         if not source:
             return 0
-        target = select_folder(tool + " — select destination folder")
+        destination_prompt = ("select the empty folder to copy into" if tool == "DataTransfer"
+                              else "select the destination folder to compare")
+        target = select_folder("Destination", action + " — step 2 of 2: " + destination_prompt,
+                               "Use destination")
         if not target:
             return 0
         return run_transfer(source, target) if tool == "DataTransfer" else run_verify(source, target)
