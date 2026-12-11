@@ -53,7 +53,11 @@ Approved scope: promote existing 0.16.0-alpha features without further feature d
 
 | Idea | Status | Notes |
 | --- | --- | --- |
-| Package-managed installation and updates (.deb) | Agreed | Deferred from 1.0.0 to v1.1 by agreement; implementation details remain unassigned. |
+| Package-managed installation and updates (.deb) | Deferred | On hold until further notice; existing installer and stable updater meet current needs. No target release. |
+
+## v1.1 — agreed development focus
+
+Shared transfer performance improvements for Super Copy and Super Sort: configurable parallel workers, thread-safe conflict handling and aggregate progress, coordinated pause/cancel, and benchmark-driven concurrency settings. Preserve verification, no-overwrite and verified source-removal safeguards. Implementation and validation pending; no packaging requirement for this release.
 
 ## Proposed ideas for exploration
 
