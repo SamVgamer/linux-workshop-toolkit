@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0-alpha (development)
+
+- Add standalone Super Copy with dedicated desktop registration and icon; keep the 29 Workshop Toolkit utilities and their existing frontends unchanged.
+- Add shared file-transfer engine with multi-source scanning, non-overwriting numbered conflicts, optional identical-file skips, destination checksum verification, pause/resume within a job, cancellation, byte-based progress/ETA and JSONL logs. No replace or move mode in this initial release.
+- Remember copy settings, provide results and log-folder actions, and test real file transfers and the standalone GUI.
+
 ## 0.13.2-alpha (development)
 
 - Close the main window after safely cancelling an outstanding setup prompt; offer cancel-and-close for active monitored/console workloads and wait-for-completion for updates, repairs and information reads. Keep existing cleanup and cancellation safeguards.
