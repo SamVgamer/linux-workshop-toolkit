@@ -751,6 +751,51 @@ def run_stress_monitored(command, logpath, seconds, load, workers, initial,
     return monitor.code, monitor.reason, monitor.snapshot[0], monitor.snapshot[2]
 
 
+def stress_report(code, reason, elapsed, peak, telemetry, mode, cpus, seconds, load, limit,
+                  limit_source, logpath):
+    """Shared final report for the standalone and integrated CPU stress test."""
+    workers = len(cpus)
+    reference = telemetry.reference
+    reference_source = telemetry.reference_source
+    recorder = telemetry.recorder
+    average, clock, mean_clock, throttle = telemetry.snapshot
+    status = stress_result_status(code, reason, peak, reference)
+    reference_text = (f"{reference:g}°C ({reference_source})" if reference is not None else "Unavailable")
+    thermal_assessment = ("Thermal reference reached or exceeded; cooling requires review."
+                          if reference is not None and peak >= reference else
+                          "Thermal reference not reached in sampled readings."
+                          if reference is not None else "Thermal reference unavailable.")
+    frames = recorder.history()
+    csv_path = None
+    try:
+        csv_path = sensors.export_history(frames, "cpu-history")
+        export_status = str(csv_path)
+    except OSError as error:
+        export_status = "Export failed: " + str(error)
+    fan_series, total_fans = sensors.series_for(frames, "fan", maximum=256)
+    fan_lines = []
+    for fan in fan_series:
+        _, mean, maximum = sensors.stats(frames, fan.key)
+        fan_lines.append(f"{fan.label}: mean {sensors.value_text(mean, 'RPM')}, "
+                         f"peak {sensors.value_text(maximum, 'RPM')}")
+    fan_summary = "\n".join(fan_lines) or "Fan RPM unavailable"
+    summary = (f"{status}\n\nMode: {mode}\nCPU workers: {workers}\nLogical CPUs: {', '.join(map(str, cpus))}\n"
+               f"Target load per worker: {load}%\nRequested: {seconds}s\n"
+               f"Elapsed: {elapsed:.0f}s\nPeak sampled CPU temperature: {peak:.1f}°C\n"
+               f"Average hottest CPU sample: {telemetry_text(average, '°C')}\n"
+               f"Mean reported policy clock: {telemetry_text(mean_clock, ' MHz')}\n"
+               f"Thermal throttling: {throttle}\n"
+               f"Thermal reference: {reference_text}\n{thermal_assessment}\n"
+               f"Software cutoff: {limit:g}°C ({limit_source})\nExit status: {code}\n"
+               + (f"Stopped: {reason}\n" if reason else "") +
+               f"\nFan readings:\n{fan_summary}\n\nCSV sensor history: {export_status}"
+               f"\nLog: {logpath}\nA pass applies only to computational stability during this test; it is not a cooling pass.")
+    with logpath.open("a", encoding="utf-8") as log:
+        log.write("\n\nToolkit summary:\n" + summary + "\n")
+    print(summary)
+    return status, summary, frames
+
+
 def stress_test():
     temperatures = cpu_temperatures()
     if not temperatures:
@@ -805,41 +850,8 @@ def stress_test():
     code, reason, elapsed, peak = run_stress_monitored(
         stress_command(workers, seconds, load, cpus), logpath, seconds, load, workers, max(fresh),
         limit, limit_source, telemetry)
-    average, clock, mean_clock, throttle = telemetry.snapshot
-    status = stress_result_status(code, reason, peak, reference)
-    reference_text = (f"{reference:g}°C ({reference_source})" if reference is not None else "Unavailable")
-    thermal_assessment = ("Thermal reference reached or exceeded; cooling requires review."
-                          if reference is not None and peak >= reference else
-                          "Thermal reference not reached in sampled readings."
-                          if reference is not None else "Thermal reference unavailable.")
-    frames = recorder.history()
-    csv_path = None
-    try:
-        csv_path = sensors.export_history(frames, "cpu-history")
-        export_status = str(csv_path)
-    except OSError as error:
-        export_status = "Export failed: " + str(error)
-    fan_series, total_fans = sensors.series_for(frames, "fan", maximum=256)
-    fan_lines = []
-    for fan in fan_series:
-        _, mean, maximum = sensors.stats(frames, fan.key)
-        fan_lines.append(f"{fan.label}: mean {sensors.value_text(mean, 'RPM')}, "
-                         f"peak {sensors.value_text(maximum, 'RPM')}")
-    fan_summary = "\n".join(fan_lines) or "Fan RPM unavailable"
-    summary = (f"{status}\n\nMode: {mode}\nCPU workers: {workers}\nLogical CPUs: {', '.join(map(str, cpus))}\n"
-               f"Target load per worker: {load}%\nRequested: {seconds}s\n"
-               f"Elapsed: {elapsed:.0f}s\nPeak sampled CPU temperature: {peak:.1f}°C\n"
-               f"Average hottest CPU sample: {telemetry_text(average, '°C')}\n"
-               f"Mean reported policy clock: {telemetry_text(mean_clock, ' MHz')}\n"
-               f"Thermal throttling: {throttle}\n"
-               f"Thermal reference: {reference_text}\n{thermal_assessment}\n"
-               f"Software cutoff: {limit:g}°C ({limit_source})\nExit status: {code}\n"
-               + (f"Stopped: {reason}\n" if reason else "") +
-               f"\nFan readings:\n{fan_summary}\n\nCSV sensor history: {export_status}"
-               f"\nLog: {logpath}\nA pass applies only to computational stability during this test; it is not a cooling pass.")
-    with logpath.open("a", encoding="utf-8") as log:
-        log.write("\n\nToolkit summary:\n" + summary + "\n")
-    print(summary)
+    status, summary, frames = stress_report(code, reason, elapsed, peak, telemetry, mode, cpus,
+                                             seconds, load, limit, limit_source, logpath)
     if graphical():
         try:
             stress_result_window(status, summary, frames, limit, reference)
