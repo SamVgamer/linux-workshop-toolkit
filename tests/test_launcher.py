@@ -97,8 +97,8 @@ class LauncherTests(unittest.TestCase):
 
     def test_update_check_never_confirms(self):
         with patch.object(launcher.subprocess,"run",return_value=subprocess.CompletedProcess(
-                [],0,"Installed: 0.10.0-alpha\nAvailable: 0.11.0-alpha\n","")) as run:
-            self.assertEqual(launcher.check_update(ROOT),"Update available: 0.11.0-alpha")
+                [],0,"Installed: 1.0.0\nAvailable: 1.0.1\n","")) as run:
+            self.assertEqual(launcher.check_update(ROOT),"Update available: 1.0.1")
             self.assertEqual(run.call_args.kwargs["stdin"],subprocess.DEVNULL)
             self.assertIn("--auto-check",run.call_args.args[0])
 
