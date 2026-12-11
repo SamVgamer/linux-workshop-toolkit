@@ -39,7 +39,7 @@ write_stamp() {
 }
 if (( auto )); then
     # A failed check must not reset the successful-check timer.
-    if recent "$state/last-update-check" 2592000 || recent "$state/last-update-attempt" 86400; then exit 0; fi
+    if recent "$state/last-update-check" 604800 || recent "$state/last-update-attempt" 86400; then exit 0; fi
 fi
 write_stamp "$state/last-update-attempt"
 tmp=$(mktemp -d)
