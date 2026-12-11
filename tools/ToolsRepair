@@ -9,6 +9,10 @@ if [[ ! -f $root/source/install.sh || ! -f $root/source/VERSION ]]; then
 fi
 printf "Repair Linux Workshop Toolkit %s from the local installation package?\n" "$(cat "$root/source/VERSION")"
 printf "Configuration and recovery data will be retained. Dependency installation may require internet access and sudo.\n"
-read -r -p "Type REPAIR to continue: " answer || exit 0
+if [[ -n ${LWT_UI_SOCKET:-} && -n ${LWT_UI_TOKEN:-} ]]; then
+    answer=$(zenity --entry --title="Repair toolkit" --text="Restore toolkit files and dependencies from the local package. Configuration and recovery data will be retained. Type REPAIR to continue.") || exit 0
+else
+    read -r -p "Type REPAIR to continue: " answer || exit 0
+fi
 [[ $answer == REPAIR ]] || exit 0
 exec bash "$root/source/install.sh"
