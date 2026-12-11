@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.1.0-alpha (development; not a stable release).**
+**Current version: 0.2.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.1.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.2.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -14,7 +14,7 @@ Open a terminal in the extracted directory and run:
 bash install.sh
 ```
 
-Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python and Nano, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
+Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git and GTK 4 Python bindings, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
 
 The installer copies the default configuration automatically. Existing toolkit configuration is preserved. Existing commands in `~/.local/bin` are backed up only after you explicitly approve their replacement. Backups can be restored manually.
 
@@ -31,6 +31,11 @@ export PATH="$HOME/.local/bin:$PATH"
 | `Tools` | Interactive numbered menu; discovers tools automatically |
 | `Sort` | Select source and output folders, preview and copy files into categories |
 | `Rescue` | Create a disk image using GNU ddrescue |
+| `DriveHealth` | Drive Health: graphical SMART status and full report |
+| `Mount` | Select and mount a raw image read-only |
+| `ToolsUpdate` | Check the alpha update channel and install after confirmation |
+| `ToolsRepair` | Reinstall toolkit files from the local cached package |
+| `ToolsVersion` | Show version and installation directory |
 | `Tools --version` | Show toolkit version |
 | `Tools --list` | Print tool descriptions without opening the menu |
 
@@ -50,6 +55,20 @@ Use a spare test drive during alpha validation. Select an unmounted whole disk, 
 
 Do not disconnect the source or mount the image while imaging. A read-only loop-setup command is printed after completion. Review the mapfile before relying on recovered data. The source remains read-only until disconnected or explicitly changed.
 
+### Drive Health
+
+Choose a physical disk. The terminal requests sudo to run read-only SMART queries; a GTK window displays the result. Good (blue) means no concerning indicators were detected, Caution (yellow) indicates degradation or historical errors, Bad (red) indicates critical warnings or threshold failures, and Unknown (grey) means diagnostics are insufficient. No rating guarantees future reliability. NVMe endurance is estimated from the drive's reported percentage used. Vendor-specific ATA endurance values remain in the full SMART report rather than being guessed. SAS and USB adapter coverage depends on SMART passthrough and the information returned by smartctl.
+
+### Mount
+
+Select a raw disk image (for example, a Rescue .img), then choose a detected filesystem. The toolkit attaches a read-only loop device and requests a read-only filesystem mount. It refuses unsupported/encrypted filesystems and will not make an image writable to repair it. Eject the volume in Files or use the detach commands printed in the terminal when done.
+
+### Updates and repair
+
+After the initial 0.2 installation, run `ToolsUpdate` to check the `alpha` branch for a new version. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. The alpha channel is pre-release software. While the repository is private, Git must be authenticated on each computer (for example, install the GitHub CLI with `sudo apt install gh`, then run `gh auth login` and `gh auth setup-git` once). ChatGPT's repository access does not authenticate your local Git client. Credentials are handled by Git, not stored by this toolkit.
+
+`ToolsUpdate --reinstall` allows reinstalling the advertised version. `ToolsRepair` uses a locally cached installation package to reinstall toolkit files, recreate missing links and check dependencies. Repair may still need internet access for apt or pip. Both preserve your existing toolkit Organize configuration and prompt before replacing unrelated commands.
+
 ## Testing
 
 After installation, from the extracted repository run:
@@ -58,11 +77,11 @@ After installation, from the extracted repository run:
 bash tests/smoke.sh
 ```
 
-This tests Bash syntax, tool discovery and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
+This tests Bash syntax, tool discovery, synthetic SMART classification and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
 
 ## Adding a tool
 
-Place a Bash script with an uppercase command name in `tools/`. Include a `# Description: ...` header. The menu discovers it automatically; reinstall to create its direct command link.
+Place a Bash script with an uppercase command name in `tools/`. Include a `# Description: ...` header and optionally a `# Menu: ...` friendly label. The menu discovers it automatically; reinstall to create its direct command link.
 
 ## Uninstall
 
