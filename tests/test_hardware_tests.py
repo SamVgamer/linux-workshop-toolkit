@@ -17,6 +17,87 @@ import audio_test as audio
 
 
 class LoadTests(unittest.TestCase):
+    def test_stress_command_and_load(self):
+        for percent in (25, 50, 75, 100):
+            args = load.stress_command(12, 60, percent)
+            self.assertEqual(args[args.index("--cpu-load") + 1], str(percent))
+            self.assertEqual(args[args.index("--cpu") + 1], "12")
+            self.assertIn("--verify", args)
+        for settings in ((0, 60, 50), (12, 0, 50), (12, 60, 110)):
+            with self.assertRaises(ValueError):
+                load.stress_command(*settings)
+
+    def test_thermal_cutoff_and_missing_sensor(self):
+        self.assertIsNone(load.thermal_stop([35, 89.9]))
+        self.assertIn("90", load.thermal_stop([45, 90]))
+        self.assertIn("90", load.thermal_stop([91.8]))
+        self.assertIn("unavailable", load.thermal_stop([]))
+
+    def test_stress_refuses_hot_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cpu.log"
+            with patch.object(load, "cpu_temperatures", return_value=[91]), \
+                 patch.object(load.subprocess, "Popen") as constructor:
+                monitor = load.StressMonitor(["unused"], path, 60, 25, 12, 40)
+                monitor.run()
+                constructor.assert_not_called()
+                self.assertTrue(monitor.finished.is_set())
+                self.assertIn("90", monitor.reason)
+                self.assertEqual(monitor.snapshot[2], 91)
+
+    def test_running_stress_thermal_stop(self):
+        for final, expected in (([91.8], "90"), ([], "unavailable")):
+            with self.subTest(final=final), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "cpu.log"
+                with patch.object(load, "cpu_temperatures", side_effect=[[40], final]), \
+                     patch.object(load.subprocess, "Popen") as constructor, \
+                     patch.object(load, "stop_group") as stop:
+                    process = constructor.return_value
+                    process.wait.return_value = 0
+                    monitor = load.StressMonitor(["unused"], path, 60, 50, 12, 40)
+                    monitor.run()
+                    stop.assert_called_once_with(process)
+                    self.assertTrue(monitor.finished.is_set())
+                    self.assertIn(expected, monitor.reason)
+                    self.assertEqual(monitor.code, 0)
+                    if final:
+                        self.assertEqual(monitor.snapshot[2], 91.8)
+
+    def test_stress_cancel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cpu.log"
+            with patch.object(load, "cpu_temperatures", return_value=[40]), \
+                 patch.object(load.subprocess, "Popen") as constructor, \
+                 patch.object(load, "stop_group") as stop:
+                monitor = load.StressMonitor(["unused"], path, 60, 25, 12, 40)
+                process = constructor.return_value
+                process.poll.return_value = None
+                process.wait.return_value = -15
+
+                def launch(*args, **kwargs):
+                    monitor.request_cancel()
+                    return process
+
+                constructor.side_effect = launch
+                monitor.run()
+                stop.assert_called_once_with(process)
+                self.assertTrue(monitor.finished.is_set())
+                self.assertIn("Cancelled", monitor.reason)
+
+    def test_stress_gui_fallback_and_early_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cpu.log"
+            with patch.object(load, "graphical", return_value=True), \
+                 patch.object(load, "stress_progress_window", side_effect=RuntimeError("No display")), \
+                 patch.object(load, "cpu_temperatures", return_value=[42]):
+                code, reason, elapsed, peak = load.run_stress_monitored(
+                    [sys.executable, "-c", "print('test output')"], path, 60, 25, 1, 40)
+            self.assertEqual(code, 0)
+            self.assertIn("before the requested duration", reason)
+            self.assertLess(elapsed, 60)
+            self.assertEqual(peak, 42)
+            self.assertIn("test output", path.read_text())
+
     def test_memory_budget(self):
         for available, expected in [(512, 0), (1024, 0), (1280, 256),
                                     (2048, 1024), (4096, 2048), (64000, 4096)]:
