@@ -1,4 +1,5 @@
 """Real file transfers, no-clobber publication, and GTK application integration."""
+import errno
 import hashlib
 import json
 import os
@@ -99,6 +100,58 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["skipped"],1)
         self.assertEqual(result["moved_files"],0)
         self.assertEqual(source.read_bytes(),b"same")
+
+    def test_move_unsupported_permissions_still_preserves_timestamp(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        os.utime(source,ns=(1234567890000000000,1234567890000000000))
+        expected=source.stat().st_mtime_ns
+        with patch.object(engine.os,"fchmod",side_effect=OSError(errno.EOPNOTSUPP,"Operation not supported")):
+            result=self.run_job([source],move=True)
+        self.assertEqual(result["phase"],"Completed with warnings",result)
+        self.assertEqual(result["metadata_warnings"],1)
+        self.assertEqual(result["moved_files"],1)
+        self.assertEqual(result["verified"],4)
+        self.assertFalse(source.exists())
+        self.assertEqual((self.dest/"a").read_bytes(),b"safe")
+        self.assertEqual((self.dest/"a").stat().st_mtime_ns,expected)
+        warning=next(r for r in self.records() if r["event"]=="metadata_warning")
+        self.assertEqual(warning["attribute"],"permissions")
+
+    def test_move_unsupported_timestamp_is_logged(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        with patch.object(engine.os,"utime",side_effect=OSError(errno.EOPNOTSUPP,"Operation not supported")):
+            result=self.run_job([source],move=True)
+        self.assertEqual(result["phase"],"Completed with warnings",result)
+        self.assertEqual(result["metadata_warnings"],1)
+        self.assertEqual(result["moved_files"],1)
+        self.assertFalse(source.exists())
+        self.assertEqual((self.dest/"a").read_bytes(),b"safe")
+        warning=next(r for r in self.records() if r["event"]=="metadata_warning")
+        self.assertEqual(warning["attribute"],"modification time")
+
+    def test_move_metadata_io_failure_preserves_original(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        with patch.object(engine.os,"fchmod",side_effect=OSError(errno.EIO,"I/O error")):
+            result=self.run_job([source],move=True)
+        self.assertEqual(result["phase"],"Incomplete",result)
+        self.assertEqual(result["moved_files"],0)
+        self.assertEqual(source.read_bytes(),b"safe")
+        self.assertFalse(list(self.dest.iterdir()))
+
+    def test_unsupported_metadata_does_not_bypass_verification(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        with patch.object(engine.os,"fchmod",side_effect=OSError(errno.EOPNOTSUPP,"Operation not supported")), \
+             patch.object(engine,"digest_fd",return_value="bad-digest"):
+            result=self.run_job([source],move=True)
+        self.assertEqual(result["phase"],"Incomplete",result)
+        self.assertEqual(result["metadata_warnings"],1)
+        self.assertEqual(result["moved_files"],0)
+        self.assertEqual(source.read_bytes(),b"safe")
+        self.assertFalse(list(self.dest.iterdir()))
 
     def test_move_failed_verification_keeps_original(self):
         source=self.source/"a"
