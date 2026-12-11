@@ -27,19 +27,19 @@ Code checkpoint: `3d4e73474ace7da72c8986764cf8bbc1e5ab4789`. Automated checks pa
 | Preserve original workshop Sort and 29-tool menu | Awaiting testing | Automated regression checks passed; verify installed behavior. |
 | Installer, desktop registration and release documentation | Awaiting testing | Confirm ToolsUpdate detects and installs 0.15.0-alpha and applications launch normally. |
 
-## 0.16.0-alpha — planning
+## 0.16.0-alpha — published alpha
 
 | Scope | Status | Acceptance criteria / notes |
 | --- | --- | --- |
-| Optional extension subfolders in sorting profiles | Agreed | Category/extension/file layout; preserve flat category layout by default; persist setting and show paths in preview. Uppercase folder naming is a proposed implementation detail. |
-| Built-in rule library | Agreed | Import predefined rules into editable profiles without replacing existing rules; local/offline library. Search and multi-select are planned UI details. |
-| Optional Unsorted catch-all library rule | Agreed | Existing first-match semantics route remaining eligible files to a configurable destination; respect exclusions. |
-| Catch-all ordering safeguards | In development | Append imported catch-all at bottom and warn when earlier catch-all shadows subsequent rules. |
-| Super Sort configuration sizing | In development | Adding a small number of sources should not unnecessarily force the entire setup page to scroll; constrain source list growth and use available space. |
-| Guided utility setup versus running state | In development | Memory Benchmark currently reports Running during CPU selection and requires cancellation before navigation. Distinguish setup from actual workload; safely dismiss pending prompts on navigation while retaining active-workload locks and destructive-operation safeguards. Review shared guided utilities. |
-| Advanced command output collapse and layout | In development | Collapsing the console should reclaim its vertical allocation and restore the original configuration layout; repeat expand/collapse without cramped selection lists. Keep primary controls accessible. |
+| Optional extension subfolders in sorting profiles | Awaiting testing | Category/extension/file layout; preserve flat category layout by default; persist setting and show paths in preview. Uppercase folder naming and NO_EXTENSION implemented. |
+| Built-in rule library | Awaiting testing | Import predefined rules into editable profiles without replacing existing rules; local/offline library. Search and multi-select implemented. |
+| Optional Unsorted catch-all library rule | Awaiting testing | Existing first-match semantics route remaining eligible files to a configurable destination; respect exclusions. |
+| Catch-all ordering safeguards | Awaiting testing | Append imported catch-all at bottom and warn when earlier catch-all shadows subsequent rules. |
+| Super Sort configuration sizing | Awaiting testing | Adding a small number of sources should not unnecessarily force the entire setup page to scroll; constrain source list growth and use available space. |
+| Guided utility setup versus running state | Awaiting testing | Memory Benchmark currently reports Running during CPU selection and requires cancellation before navigation. Distinguish setup from actual workload; safely dismiss pending prompts on navigation while retaining active-workload locks and destructive-operation safeguards. Review shared guided utilities. |
+| Advanced command output collapse and layout | Awaiting testing | Collapsing the console should reclaim its vertical allocation and restore the original configuration layout; repeat expand/collapse without cramped selection lists. Keep primary controls accessible. |
 
-Scope approved for implementation. Development code committed; CI and hands-on validation pending. No release promotion yet.
+All agreed scope implemented at `5e4d97149ee7ef8e5b584439e5adfcfc6291bd11`; all 14 automated suites passed in [run 374](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48792007269). Tested code promoted to alpha. Physical display and installed-workflow validation remain pending.
 
 ### 0.15.0-alpha hands-on feedback
 

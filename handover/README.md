@@ -9,11 +9,19 @@ Updated: 2026-12-11 (AWST)
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
 ## Current checkpoint
-- Version: 0.15.0-alpha. Released to the alpha update channel for hands-on testing; not a stable release.
-- Code checkpoint: 3d4e73474ace7da72c8986764cf8bbc1e5ab4789 on alpha and development/v0.15.0-alpha before documentation-only commits.
-- Previous version: development/v0.14.3-alpha at 584b7b4ccae8e60e7b9da03070d9d027735da44d.
-- GitHub Actions Alpha smoke tests runs 365 and 366 succeeded at the code checkpoint.
-- No independent local test run or user confirmation of installation/hands-on testing yet.
+- Version: 0.16.0-alpha, promoted to the alpha update channel for hands-on testing; not a stable release.
+- Tested code checkpoint: 5e4d97149ee7ef8e5b584439e5adfcfc6291bd11 on development/v0.16.0-alpha and promoted to alpha before documentation-only closeout.
+- All 14 test suites passed in [GitHub Actions run 374](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48792007269).
+- Previous fallback: development/v0.15.0-alpha at 3d4e73474ace7da72c8986764cf8bbc1e5ab4789. Its standalone sort copy smoke test succeeded; physical layout defects were reported.
+- 0.16.0-alpha installation and physical GUI validation are not yet confirmed.
+
+## Completed in 0.16.0-alpha
+- Optional extension subfolders in sorting profiles; uppercase names, NO_EXTENSION bucket, legacy profiles unchanged by default.
+- Offline searchable multi-select rule library, optional Unsorted catch-all, import ordering and overlap/shadow warnings.
+- Compact setup spacing and bounded source list sizing.
+- Pending guided setup prompts allow navigation after safe rejection and worker exit; actual workload remains protected.
+- Advanced console collapse returns available space to the guided page.
+- Regression tests and version documentation updated; all CI suites passed.
 
 ## Completed in 0.15.0-alpha
 - Standalone Super Sort (SuperSort), sharing the verified Super Copy engine; original Sort/Organize rules and 29 workshop utilities remain intact.
@@ -24,9 +32,9 @@ Updated: 2026-12-11 (AWST)
 - Previous SMB/GVFS unsupported-permission warning fix retained; verification, sync and deletion safeguards unchanged.
 
 ## Next session
-1. User runs ToolsUpdate and confirms ToolsVersion reports 0.15.0-alpha.
+1. User runs ToolsUpdate and confirms ToolsVersion reports 0.16.0-alpha.
 2. Test default startup sizing of all three desktop applications on actual GNOME displays; all key actions must be visible without manual expansion. Current sizing uses the smallest connected monitor, which may be conservative on mixed-resolution setups.
-3. Test Super Sort with disposable copies: profile editing, preview, duplicate names, unmatched files, exclusions, copy and verified move; inspect logs.
+3. Test Super Sort with disposable copies: extension toggle, rule library, catch-all, profile editing, preview, duplicate names, exclusions, copy and verified move; inspect logs. Test setup navigation and repeated console expand/collapse.
 4. Check Super Copy regression on SMB/GVFS, including permission warnings vs genuine failures. Do not use failing original drives.
 5. Record feedback and agree the next release scope before changing version or promoting code.
 
@@ -37,5 +45,3 @@ Updated: 2026-12-11 (AWST)
 - Package-managed installation (.deb) is planned for release candidates; current installer is per-user alpha.
 - No confirmed roadmap beyond current testing and the documented packaging intention. Do not invent commitments.
 
-## 0.16.0-alpha development checkpoint
-- Agreed release scope in RELEASES.md is implemented on the version-specific development branch. CI and physical GUI validation are outstanding. Do not advertise through alpha until checks pass. Preserve 0.15.0-alpha as the fallback.

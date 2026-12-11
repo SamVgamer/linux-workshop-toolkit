@@ -1,12 +1,13 @@
 # Development workflow and standing decisions
 
 ## Project identity
-Personal independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+), not an organisational Sam's Spares product. Public repository: SamVgamer/linux-workshop-toolkit. Keep private information, customer data, local paths containing personal identifiers, secrets and real recovery logs out of the public repository.
+Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+). Public repository: SamVgamer/linux-workshop-toolkit. Keep private information, customer data, local paths containing personal identifiers, secrets and real recovery logs out of the public repository.
 
 ## Branches and release workflow
 - main: preserve stable/default branch; do not promote alpha work without agreement.
 - development/vX.Y.Z-alpha: version-specific development branch; preserve previous checkpoints.
 - alpha: advertised pre-release channel used by ToolsUpdate.
+- Approval of a release scope authorizes implementation, regression testing, in-scope fixes, promotion of validated alpha code and handover closeout without intermediate approval requests. Stop only for material unresolved scope, safety issues or unavailable validation.
 - Start from the latest verified alpha code and inspect current branch heads before editing. Keep changes scoped; preserve prior behavior unless explicitly approved.
 - Maintain VERSION, README.md, CHANGELOG.md and regression tests together for software releases. Documentation-only changes do not need a version bump.
 - Review diffs and run syntax/unit/integration tests. Check GitHub Actions on the exact release commit. Only promote tested release code to alpha; do not claim tests passed before results exist.
