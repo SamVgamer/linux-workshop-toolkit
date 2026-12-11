@@ -216,6 +216,185 @@ def memory_result(code, output, reason, requested):
     return "PASS", "No errors reported in the tested allocated memory."
 
 
+MEMORY_STAGES = (
+    "Stuck Address", "Random Value", "Compare XOR", "Compare SUB",
+    "Compare MUL", "Compare DIV", "Compare OR", "Compare AND",
+    "Sequential Increment", "Solid Bits", "Block Sequential",
+    "Checkerboard", "Bit Spread", "Bit Flip", "Walking Ones",
+    "Walking Zeroes", "8-bit Writes", "16-bit Writes",
+)
+STAGE_PATTERN = re.compile(r"(?m)^[ \t]*(" + "|".join(map(re.escape, MEMORY_STAGES)) + r")\s*:")
+
+
+def memory_log_tail(path):
+    # A faulty RAM module can produce enormous logs. Never load the whole
+    # file on every GUI refresh, and don't render terminal control characters.
+    with path.open("rb") as stream:
+        stream.seek(0, os.SEEK_END)
+        stream.seek(max(0, stream.tell() - 16384))
+        raw = stream.read().decode("utf-8", errors="replace")
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", raw)
+
+
+def reported_memory_stage(output, previous="Preparing / allocating memory"):
+    matches = list(STAGE_PATTERN.finditer(output))
+    if matches:
+        return matches[-1].group(1)
+    if "Loop 1/1:" in output:
+        return "Running memory patterns"
+    return previous
+
+
+class MemoryMonitor:
+    """Monitor the existing foreground sudo/timeout command without killing
+    the sudo supervisor. The privileged watchdog remains the hard time bound."""
+    def __init__(self, process, logpath):
+        self.process = process
+        self.logpath = logpath
+        self.started = time.monotonic()
+        self.stage = "Preparing / allocating memory"
+        self.output = ""
+        self.reason = None
+        self.cancel_at = None
+        self.term_sent = False
+        self.last_print = -10
+        self.last_stage = None
+
+    def request_cancel(self, *_):
+        if self.process.poll() is None and self.reason is None:
+            self.reason = "Cancelled by technician."
+
+    def send(self, signum):
+        try:
+            self.process.send_signal(signum)
+        except (ProcessLookupError, PermissionError) as error:
+            print("Could not relay cancellation: " + str(error) +
+                  ". Waiting for the command or its watchdog to finish.", flush=True)
+
+    def tick(self):
+        now = time.monotonic()
+        if self.reason and self.process.poll() is None:
+            if self.cancel_at is None:
+                self.cancel_at = now
+                self.send(signal.SIGINT)
+            elif now - self.cancel_at >= 5 and not self.term_sent:
+                self.term_sent = True
+                self.send(signal.SIGTERM)
+        try:
+            self.output = memory_log_tail(self.logpath)
+            self.stage = reported_memory_stage(self.output, self.stage)
+        except OSError as error:
+            self.output = "Log read unavailable: " + str(error)
+        elapsed = int(now - self.started)
+        if self.stage != self.last_stage or elapsed - self.last_print >= 10:
+            print(f"Memory Test | {elapsed // 60:02d}:{elapsed % 60:02d} | "
+                  + ("Stopping..." if self.reason else self.stage), flush=True)
+            self.last_stage, self.last_print = self.stage, elapsed
+        return self.process.poll() is None
+
+
+def memory_progress_window(monitor, requested):
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk, GLib
+    if not Gtk.init_check():
+        raise RuntimeError("GTK could not connect to the display.")
+    app = Gtk.Application(application_id="io.github.samvgamer.WorkshopMemoryTest")
+
+    def activate(application):
+        window = Gtk.ApplicationWindow(application=application)
+        window.set_title("Linux Workshop Toolkit — Memory Test")
+        window.set_default_size(640, 420)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        for setter in (outer.set_margin_top, outer.set_margin_bottom,
+                       outer.set_margin_start, outer.set_margin_end):
+            setter(20)
+        title = Gtk.Label(label="Testing allocated memory", xalign=0)
+        title.add_css_class("title-2")
+        outer.append(title)
+        outer.append(Gtk.Label(label=f"{requested} MiB • One pass • 20-minute time limit", xalign=0))
+        elapsed = Gtk.Label(label="Elapsed: 00:00", xalign=0)
+        outer.append(elapsed)
+        stage = Gtk.Label(label="Last reported stage: Preparing / allocating memory",
+                          xalign=0, wrap=True)
+        outer.append(stage)
+        bar = Gtk.ProgressBar()
+        bar.set_pulse_step(.08)
+        outer.append(bar)
+        explanation = Gtk.Label(label="Test patterns take different amounts of time. "
+                                "The activity bar does not represent a completion percentage.",
+                                xalign=0, wrap=True)
+        explanation.add_css_class("dim-label")
+        outer.append(explanation)
+        scroll = Gtk.ScrolledWindow(vexpand=True)
+        scroll.set_min_content_height(140)
+        output = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
+                              wrap_mode=Gtk.WrapMode.CHAR)
+        scroll.set_child(output)
+        outer.append(scroll)
+        cancel = Gtk.Button(label="Cancel test")
+        outer.append(cancel)
+        cancel.connect("clicked", monitor.request_cancel)
+
+        def close_requested(_window):
+            # Do not close the monitor while a privileged command is running.
+            monitor.request_cancel()
+            return True
+
+        window.connect("close-request", close_requested)
+        window.set_child(outer)
+
+        def tick():
+            running = monitor.tick()
+            seconds = int(time.monotonic() - monitor.started)
+            elapsed.set_text(f"Elapsed: {seconds // 60:02d}:{seconds % 60:02d}")
+            stage.set_text("Stopping — waiting for memory tester to exit..." if monitor.reason
+                           else "Last reported stage: " + monitor.stage)
+            cancel.set_sensitive(not monitor.reason)
+            bar.pulse()
+            lines = "\n".join(monitor.output.splitlines()[-10:])
+            buffer = output.get_buffer()
+            buffer.set_text(lines)
+            output.scroll_to_iter(buffer.get_end_iter(), 0.0, False, 0.0, 0.0)
+            if not running:
+                application.quit()
+            return running
+
+        window.present()
+        GLib.timeout_add(250, tick)
+
+    app.connect("activate", activate)
+    app.run([])
+
+
+def run_memory_monitored(command, logpath, requested):
+    """Use GTK when available, falling back to live terminal status."""
+    with logpath.open("wb") as log:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log,
+                                   stderr=subprocess.STDOUT)
+        monitor = MemoryMonitor(process, logpath)
+        previous = {}
+        try:
+            for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                previous[signum] = signal.signal(signum, monitor.request_cancel)
+            if graphical():
+                try:
+                    memory_progress_window(monitor, requested)
+                except (ImportError, RuntimeError, ValueError, OSError) as error:
+                    print("Progress window unavailable; showing terminal status: " + str(error),
+                          flush=True)
+            while monitor.tick():
+                time.sleep(.25)
+        finally:
+            if process.poll() is None:
+                monitor.request_cancel()
+                while monitor.tick():
+                    time.sleep(.25)
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
+        return process.wait(), monitor.reason
+
+
 def memory_test():
     budget = memory_budget(available_mib())
     options = [(n, f"One pass over {n} MiB of available memory")
@@ -230,7 +409,7 @@ def memory_test():
                   "Save your work and close other applications. This tests only an allocated region, "
                   "not all physical RAM. A bootable memory test is still needed for full coverage. "
                   "Administrator authentication is required to lock the memory. "
-                  "The test has a 20-minute time limit. Ctrl+C cancels."):
+                  "The test has a 20-minute time limit. Use Cancel in the progress window or Ctrl+C."):
         return 0
     if subprocess.run(["sudo", "-v"]).returncode:
         raise RuntimeError("Administrator authentication was cancelled or failed.")
@@ -238,17 +417,11 @@ def memory_test():
         raise RuntimeError("Available memory has decreased. Choose a smaller amount.")
     logpath = make_log("memory-test")
     print(f"Testing {requested} MiB. See live results with: tail -f {str(logpath)!r}", flush=True)
-    # Keep sudo in the terminal foreground so Ctrl+C can be relayed to
-    # the root-owned test. The independent timeout also bounds its lifetime.
-    reason = None
+    # Keep the privileged watchdog and existing allocation checks.
     command = ["sudo", "-n", "--", "/usr/bin/env", "-u", "MEMTESTER_TEST_MASK", "LC_ALL=C",
                "/usr/bin/timeout", "--foreground", "-s", "INT", "-k", "5s", "1200s",
                "/usr/sbin/memtester", str(requested) + "M", "1"]
-    with logpath.open("wb") as log:
-        try:
-            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode
-        except KeyboardInterrupt:
-            code, reason = -1, "Cancelled; sudo forwards the terminal interrupt."
+    code, reason = run_memory_monitored(command, logpath, requested)
     output = logpath.read_text(errors="replace")
     if code == 124 or code == 137:
         reason = "Time limit reached or test was killed."
