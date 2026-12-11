@@ -32,9 +32,10 @@ class Session:
         self.pending = None
         session = self
         try:
-            shim = self.directory/"zenity"
-            shutil.copyfile(root/"assets/gui-bin/zenity",shim)
-            shim.chmod(0o700)
+            for name in ("zenity","sudo","askpass"):
+                shim=self.directory/name
+                shutil.copyfile(root/"assets/gui-bin"/name,shim)
+                shim.chmod(0o700)
             class Handler(socketserver.StreamRequestHandler):
                 def handle(self):
                     try:
@@ -84,6 +85,7 @@ class Session:
     def command(self, argv):
         return ["/usr/bin/env",bridge.ENV_SOCKET+"="+str(self.socket),
                 bridge.ENV_TOKEN+"="+self.token,"LWT_UI_SHIM="+str(self.root/"support/gui_bridge.py"),
+                "SUDO_ASKPASS="+str(self.directory/"askpass"),
                 "PATH="+str(self.directory)+":"+os.environ.get("PATH","/usr/bin:/bin"),*argv]
 
     def cancel(self):
@@ -107,9 +109,10 @@ class Session:
 
 class Workflow:
     """Retained prompts and reports; the console remains a real PTY for sudo."""
-    def __init__(self,Gtk,GLib,window,box,console,notify):
+    def __init__(self,Gtk,GLib,window,box,console,notify,actions,scroll):
         self.Gtk,self.GLib,self.window=Gtk,GLib,window
         self.box,self.console,self.notify=box,console,notify
+        self.actions,self.scroll=actions,scroll
         self.session=None
         self.prompt_count=0
         self.mode=None
@@ -145,9 +148,17 @@ class Workflow:
 
     def clear(self):
         views.clear(self.box)
+        views.clear(self.actions)
+        self.actions.set_visible(False)
+        self.scroll.get_vadjustment().set_value(0)
+        self.GLib.idle_add(self.reset_scroll)
         self.refreshers={}
         self.frames=[]
         self.controls={}
+
+    def reset_scroll(self):
+        self.scroll.get_vadjustment().set_value(0)
+        return False
 
     def running(self,message):
         self.clear()
@@ -155,8 +166,7 @@ class Workflow:
         self.box.append(views.label(self.Gtk,message,"title-3"))
         spinner=self.Gtk.Spinner(spinning=True,halign=self.Gtk.Align.START)
         self.box.append(spinner)
-        self.box.append(views.label(self.Gtk,"The command may request administrator authentication or typed confirmation in the console below.",dim=True))
-        self.console.set_expanded(True)
+        self.box.append(views.label(self.Gtk,"Administrator authentication appears in a password dialog when needed. Expand command output to inspect detailed logs.",dim=True))
 
     def cancel(self):
         if self.session is None:
@@ -178,7 +188,7 @@ class Workflow:
             self.box.append(views.label(self.Gtk,
                 "Command finished. Review its output below." if code==0 else
                 f"Command exited with status {code}. Review its output below.","heading"))
-            self.console.set_expanded(True)
+            # Output remains available on demand, including unsuccessful commands.
 
     def receive(self,session,payload,reply):
         if session is not self.session or session.closed.is_set():
@@ -222,35 +232,40 @@ class Workflow:
             self.box.append(views.label(Gtk,message))
         value=lambda:""
         entry=None
-        controls=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=10)
+        controls=self.actions
         accept=Gtk.Button(label=dialog.get("ok-label") or ("Continue" if kind not in ("question","info","warning","error","text-info") else "Confirm" if kind=="question" else "Close report"))
         accept.add_css_class("suggested-action")
         cancel=Gtk.Button(label=dialog.get("cancel-label") or "Cancel")
         if kind=="list":
             rows=dialog["rows"]
             widget=Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
-            widget.add_css_class("boxed-list")
+            widget.set_activate_on_single_click(False)
+            widget.add_css_class("lwt-choice-list")
             for fields in rows:
                 row=Gtk.ListBoxRow()
-                text=views.label(Gtk," • ".join(fields))
-                text.set_selectable(False)
-                for setter in (text.set_margin_top,text.set_margin_bottom,text.set_margin_start,text.set_margin_end):
-                    setter(8)
-                row.set_child(text)
+                content=views.vertical(Gtk,4)
+                for setter in (content.set_margin_top,content.set_margin_bottom,content.set_margin_start,content.set_margin_end):
+                    setter(10)
+                primary=views.label(Gtk,fields[0],"heading")
+                primary.set_selectable(False)
+                content.append(primary)
+                if len(fields)>1:
+                    detail=fields[1] if len(fields)==2 else "  •  ".join(
+                        f"{key}: {text}" for key,text in zip(dialog["columns"][1:],fields[1:]))
+                    secondary=views.label(Gtk,detail,dim=True)
+                    secondary.set_selectable(False)
+                    content.append(secondary)
+                row.set_child(content)
                 widget.append(row)
-            scroll=Gtk.ScrolledWindow()
-            scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
-            scroll.set_max_content_height(300)
-            scroll.set_propagate_natural_height(True)
-            scroll.set_child(widget)
-            self.box.append(scroll)
-            selected=views.label(Gtk,"Select an item to continue.",dim=True)
+            self.box.append(widget)
+            widget.unselect_all()
+            selected=views.label(Gtk,"Choose an item, then continue.",dim=True)
             self.box.append(selected)
             accept.set_sensitive(False)
             def change(_widget,row):
                 index=row.get_index() if row is not None else -1
                 accept.set_sensitive(0<=index<len(rows))
-                selected.set_text("\n".join(f"{k}: {v}" for k,v in zip(dialog["columns"],rows[index])) if 0<=index<len(rows) else "Select an item to continue.")
+                selected.set_text("Selected: "+rows[index][0] if 0<=index<len(rows) else "Choose an item, then continue.")
             widget.connect("row-selected",change)
             value=lambda:rows[widget.get_selected_row().get_index()][0]
             self.controls["selection"]=widget
@@ -304,7 +319,7 @@ class Workflow:
         done=False
         def answer(accepted):
             nonlocal done
-            if done:
+            if done or self.session is None or self.session.pending is not reply or (accepted and not accept.get_sensitive()):
                 return
             done=True
             self.session.pending=None
@@ -320,7 +335,7 @@ class Workflow:
         controls.append(accept)
         if kind not in ("info","warning","error","text-info"):
             controls.append(cancel)
-        self.box.append(controls)
+        controls.set_visible(True)
         self.controls.update(accept=accept,cancel=cancel,kind=kind)
 
     def metrics(self,container,items):
