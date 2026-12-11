@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Description: Repair toolkit files and dependencies from the installed local package.
+set -euo pipefail
+[[ $EUID -ne 0 ]] || { echo "Run as your normal user." >&2; exit 1; }
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+if [[ ! -f $root/source/install.sh || ! -f $root/source/VERSION ]]; then
+    echo "Local installation package missing. Use ToolsUpdate --reinstall or download the alpha ZIP." >&2
+    exit 1
+fi
+printf "Repair Linux Workshop Toolkit %s from the local installation package?\n" "$(cat "$root/source/VERSION")"
+printf "Configuration and recovery data will be retained. Dependency installation may require internet access and sudo.\n"
+read -r -p "Type REPAIR to continue: " answer || exit 0
+[[ $answer == REPAIR ]] || exit 0
+exec bash "$root/source/install.sh"
