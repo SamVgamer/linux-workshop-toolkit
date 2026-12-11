@@ -16,7 +16,7 @@ for directory in tools config support assets source .venv; do
     [[ ! -L $root/$directory ]] || die "Refusing symbolic-link installation subdirectory: $root/$directory"
 done
 [[ $src != "$root" ]] || die "Run the installer from an extracted repository or separate git checkout."
-for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Recover tools/Mount tools/DriveHealth tools/BatteryHealth tools/SystemInfo tools/MemoryInfo tools/DisplayInfo tools/USBInfo tools/SensorInfo tools/Clone tools/DataTransfer tools/Verify tools/Unmount tools/DriveTest tools/StressTest tools/CPUStressTest tools/GPUStressTest tools/CPUBenchmark tools/GPUBenchmark tools/StorageBenchmark tools/MemoryBenchmark tools/MemoryTest tools/KeyboardTest tools/ScreenTest tools/AudioTest tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py support/hardware_info.py support/file_transfer.py support/disk_clone.py support/image_unmount.py support/load_tests.py support/drive_test.py support/interactive_tests.py support/audio_test.py support/sensor_info.py support/benchmark_tests.py support/storage_benchmark.py support/memory_benchmark.py support/image_recover.py support/launcher.py support/integrated_views.py support/gui_bridge.py support/workflow_view.py support/desktop_entry.py assets/gui-bin/zenity assets/io.github.samvgamer.WorkshopToolkit.svg uninstall.sh; do
+for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Recover tools/Mount tools/DriveHealth tools/BatteryHealth tools/SystemInfo tools/MemoryInfo tools/DisplayInfo tools/USBInfo tools/SensorInfo tools/Clone tools/DataTransfer tools/Verify tools/Unmount tools/DriveTest tools/StressTest tools/CPUStressTest tools/GPUStressTest tools/CPUBenchmark tools/GPUBenchmark tools/StorageBenchmark tools/MemoryBenchmark tools/MemoryTest tools/KeyboardTest tools/ScreenTest tools/AudioTest tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py support/hardware_info.py support/file_transfer.py support/disk_clone.py support/image_unmount.py support/load_tests.py support/drive_test.py support/interactive_tests.py support/audio_test.py support/sensor_info.py support/benchmark_tests.py support/storage_benchmark.py support/memory_benchmark.py support/image_recover.py support/launcher.py support/integrated_views.py support/gui_bridge.py support/workflow_view.py support/desktop_entry.py assets/gui-bin/zenity assets/gui-bin/sudo assets/gui-bin/askpass assets/io.github.samvgamer.WorkshopToolkit.svg uninstall.sh; do
     [[ -f $src/$file ]] || die "Repository file missing: $file"
 done
 printf "\nLinux Workshop Toolkit %s - user installation\n\n" "$(cat "$src/VERSION")"
@@ -76,7 +76,7 @@ for module in "$src/support/"*.py; do
     install -m 644 -- "$module" "$root/support/${module##*/}"
 done
 install -m 644 -- "$src/assets/io.github.samvgamer.WorkshopToolkit.svg" "$root/assets/io.github.samvgamer.WorkshopToolkit.svg"
-install -m 755 -- "$src/assets/gui-bin/zenity" "$root/assets/gui-bin/zenity"
+for helper in zenity sudo askpass; do install -m 755 -- "$src/assets/gui-bin/$helper" "$root/assets/gui-bin/$helper"; done
 install -m 644 -- "$src/VERSION" "$root/VERSION"
 install -m 755 -- "$src/uninstall.sh" "$root/uninstall.sh"
 
@@ -104,7 +104,7 @@ if [[ $(realpath -e -- "$src") != "$(realpath -m -- "$root/source")" ]]; then
     mkdir -p -- "$cache/tools" "$cache/config" "$cache/support" "$cache/assets/gui-bin"
     install -m 644 -- "$src/VERSION" "$cache/VERSION"
     install -m 644 -- "$src/assets/io.github.samvgamer.WorkshopToolkit.svg" "$cache/assets/io.github.samvgamer.WorkshopToolkit.svg"
-    install -m 755 -- "$src/assets/gui-bin/zenity" "$cache/assets/gui-bin/zenity"
+    for helper in zenity sudo askpass; do install -m 755 -- "$src/assets/gui-bin/$helper" "$cache/assets/gui-bin/$helper"; done
     install -m 755 -- "$src/install.sh" "$cache/install.sh"
     install -m 755 -- "$src/uninstall.sh" "$cache/uninstall.sh"
     install -m 644 -- "$src/config/organize.yaml" "$cache/config/organize.yaml"
