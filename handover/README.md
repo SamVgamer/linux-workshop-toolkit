@@ -8,7 +8,12 @@ Updated: 2026-12-11 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Current checkpoint
+## Published channel checkpoint — 2026-12-11
+- Stable 1.0.1 published on main at 50165d26739bbb566a862d6207b46ee0d838fb5d; [run 388](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48812732981) passed. Includes channel selector only, retains stable sequential transfer engine.
+- Development 1.1.0-alpha published on alpha at 63be08bd56d2a8d3aa3ea20d716a127df73cbb28; [run 387](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48811743544) passed. Includes bounded parallel engine and selector.
+- Upgrade from 1.0.0 normally, restart, select Development, confirm update, restart. Beta unpublished. Real hardware performance and channel switching on installed systems remain to be verified. Default worker count remains 1; Ask and identical-file skipping force sequential processing. Do not update while other toolkit applications are active.
+
+## Previous checkpoint
 - Version 1.0.0 published on main, based on tested 0.16.0-alpha code with stable updater and documentation changes only.
 - Validated code checkpoint: e71b24fabdee1b918fa37e4c4ec9043aa62baf98; all 14 automated suites passed in [run 379](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48795631513). Physical hardware coverage remains limited.
 - Existing alpha copy smoke test succeeded on a larger workload; extension folders and catch-all output were observed working. No private logs or screenshots retained.
