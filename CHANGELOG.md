@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1-alpha (hotfix)
+
+- Correct smartctl JSON option to `--json=o` so SMART queries are accepted.
+- Preserve command output, stderr and exit status in the full SMART report; failed non-JSON invocations remain Unknown rather than being mistaken for SMART failures.
+- Add mocked command invocation regression tests.
+
 ## 0.2.0-alpha (development)
 
 - Drive Health: Zenity disk picker and GTK 4 SMART dashboard with Good, Caution, Bad and Unknown ratings, temperature, available metrics and raw report. Recognized SATA, NVMe and SCSI data; USB passthrough attempted where appropriate.
