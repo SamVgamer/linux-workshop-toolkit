@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import time
+import threading
 
 from file_transfer import dialog, graphical, make_log
 
@@ -138,59 +139,258 @@ def run_bounded(args, log, duration, monitor=None, env=None):
     return process.returncode if process else -1, reason
 
 
+STRESS_LIMIT = 90.0
+
+
+def stress_command(workers, seconds, load):
+    if load not in (25, 50, 75, 100) or seconds not in (60, 300, 600) or not 1 <= workers <= 256:
+        raise ValueError("Invalid CPU test settings.")
+    return ["stress-ng", "--cpu", str(workers), "--cpu-load", str(load),
+            "--cpu-method", "all", "--verify", "--timeout", str(seconds) + "s",
+            "--metrics-brief"]
+
+
+def thermal_stop(readings):
+    if not readings:
+        return "CPU temperature sensor became unavailable."
+    if max(readings) >= STRESS_LIMIT:
+        return f"Reported CPU temperature reached {STRESS_LIMIT:g}°C."
+    return None
+
+
+class StressMonitor:
+    """Independent worker owns the process and temperature checks.
+    GTK only reads snapshots, so slow drawing cannot delay the watchdog."""
+    def __init__(self, command, logpath, seconds, load, workers, initial):
+        self.command = command
+        self.logpath = logpath
+        self.seconds = seconds
+        self.load = load
+        self.workers = workers
+        self.cancel = threading.Event()
+        self.finished = threading.Event()
+        self.thread = None
+        self.code = -1
+        self.reason = None
+        self.snapshot = (0., initial, initial)
+
+    def request_cancel(self, *_):
+        self.cancel.set()
+
+    def start(self):
+        if self.thread is None:
+            self.thread = threading.Thread(target=self.run, name="lwt-stress-monitor")
+            self.thread.start()
+
+    def run(self):
+        process = None
+        start = None
+        peak = self.snapshot[2]
+        last_print = -5
+        try:
+            if self.cancel.is_set():
+                self.reason = "Cancelled before starting."
+                return
+            readings = cpu_temperatures()
+            self.reason = thermal_stop(readings)
+            if readings:
+                self.snapshot = (0., max(readings), max(peak, max(readings)))
+                peak = self.snapshot[2]
+            if self.reason:
+                return
+            with self.logpath.open("wb") as log:
+                start = time.monotonic()
+                process = subprocess.Popen(self.command, stdout=log, stderr=subprocess.STDOUT,
+                                           start_new_session=True,
+                                           env={**os.environ, "LC_ALL": "C"})
+                while True:
+                    elapsed = time.monotonic() - start
+                    readings = cpu_temperatures()
+                    current = max(readings) if readings else None
+                    if current is not None:
+                        peak = max(peak, current)
+                    self.snapshot = (elapsed, current, peak)
+                    if elapsed - last_print >= 5:
+                        print(f"CPU: {current:.1f}°C | Peak: {peak:.1f}°C | "
+                              f"{elapsed:.0f}/{self.seconds}s" if current is not None else
+                              "CPU temperature unavailable.", flush=True)
+                        last_print = elapsed
+                    self.reason = thermal_stop(readings)
+                    if self.reason:
+                        break
+                    code = process.poll()
+                    if code is not None:
+                        self.code = code
+                        if code == 0 and elapsed < self.seconds - 2:
+                            self.reason = "Stress tool exited before the requested duration."
+                        break
+                    if self.cancel.is_set():
+                        self.reason = "Cancelled by technician."
+                        break
+                    if elapsed >= self.seconds + 30:
+                        self.reason = "Time limit reached."
+                        break
+                    self.cancel.wait(.25)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            self.reason = "Stress test error: " + str(error)
+        finally:
+            try:
+                if process is not None:
+                    stop_group(process)
+                    self.code = process.wait()
+            except (OSError, subprocess.SubprocessError) as error:
+                self.reason = "Could not confirm stress process termination: " + str(error)
+            finally:
+                self.finished.set()
+
+
+def stress_progress_window(monitor):
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk, GLib, Gio
+    if not Gtk.init_check():
+        raise RuntimeError("GTK could not connect to the display.")
+    app = Gtk.Application(application_id="io.github.samvgamer.WorkshopStressTest",
+                          flags=Gio.ApplicationFlags.NON_UNIQUE)
+
+    def activate(application):
+        window = Gtk.ApplicationWindow(application=application)
+        window.set_title("Linux Workshop Toolkit — Stress Test")
+        window.set_default_size(540, 340)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=15)
+        for setter in (outer.set_margin_top, outer.set_margin_bottom,
+                       outer.set_margin_start, outer.set_margin_end):
+            setter(20)
+        title = Gtk.Label(label="CPU stress test", xalign=0)
+        title.add_css_class("title-2")
+        outer.append(title)
+        outer.append(Gtk.Label(label=f"{monitor.workers} workers • {monitor.load}% target load "
+                                     f"• {monitor.seconds // 60} minute(s)", xalign=0, wrap=True))
+        metrics = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True, spacing=12)
+        values = []
+        for label in ("CPU temperature", "Peak temperature", "Stop threshold"):
+            panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            caption = Gtk.Label(label=label, wrap=True)
+            caption.add_css_class("dim-label")
+            value = Gtk.Label(label="—")
+            value.add_css_class("title-1")
+            panel.append(caption)
+            panel.append(value)
+            metrics.append(panel)
+            values.append(value)
+        values[2].set_text(f"{STRESS_LIMIT:g}°C")
+        outer.append(metrics)
+        elapsed = Gtk.Label(label="Elapsed: 00:00", xalign=0)
+        outer.append(elapsed)
+        bar = Gtk.ProgressBar()
+        outer.append(bar)
+        status = Gtk.Label(label="Starting...", xalign=0, wrap=True)
+        outer.append(status)
+        cancel = Gtk.Button(label="Cancel test")
+        cancel.connect("clicked", monitor.request_cancel)
+        outer.append(cancel)
+
+        def close_requested(_window):
+            monitor.request_cancel()
+            return True
+
+        def tick():
+            duration, current, peak = monitor.snapshot
+            values[0].set_text("Unavailable" if current is None else f"{current:.1f}°C")
+            values[1].set_text(f"{peak:.1f}°C")
+            values[0].remove_css_class("error")
+            if current is not None and current >= STRESS_LIMIT:
+                values[0].add_css_class("error")
+            seconds = int(duration)
+            elapsed.set_text(f"Elapsed: {seconds // 60:02d}:{seconds % 60:02d} / "
+                             f"{monitor.seconds // 60:02d}:00")
+            bar.set_fraction(min(1., duration / monitor.seconds))
+            stopping = monitor.cancel.is_set() or bool(monitor.reason)
+            cancel.set_sensitive(not stopping)
+            status.set_text(monitor.reason or ("Stopping — waiting for stress-ng to exit..."
+                            if stopping else "Running — monitoring CPU temperature"))
+            if monitor.finished.is_set():
+                application.quit()
+                return False
+            return True
+
+        window.connect("close-request", close_requested)
+        window.set_child(outer)
+        window.present()
+        # Let the window be shown before starting the workload.
+        def begin():
+            monitor.start()
+            return False
+        GLib.idle_add(begin)
+        GLib.timeout_add(250, tick)
+
+    app.connect("activate", activate)
+    app.run([])
+
+
+def run_stress_monitored(command, logpath, seconds, load, workers, initial):
+    monitor = StressMonitor(command, logpath, seconds, load, workers, initial)
+    previous = {}
+    try:
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            previous[signum] = signal.signal(signum, monitor.request_cancel)
+        if graphical():
+            try:
+                stress_progress_window(monitor)
+            except (ImportError, RuntimeError, ValueError, OSError) as error:
+                print("Progress window unavailable; showing terminal status: " + str(error),
+                      flush=True)
+        monitor.start()
+        while not monitor.finished.wait(.25):
+            pass
+    finally:
+        if monitor.thread is not None:
+            if not monitor.finished.is_set():
+                monitor.request_cancel()
+            monitor.thread.join()
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+    return monitor.code, monitor.reason, monitor.snapshot[0], monitor.snapshot[2]
+
+
 def stress_test():
     temperatures = cpu_temperatures()
     if not temperatures:
         raise RuntimeError("No supported CPU temperature sensor is readable. CPU stress test refused.")
     initial = max(temperatures)
-    if initial >= 90:
-        raise RuntimeError("CPU temperature is already at or above the 90°C stop threshold.")
+    if initial >= STRESS_LIMIT:
+        raise RuntimeError(f"CPU temperature is already at or above the {STRESS_LIMIT:g}°C stop threshold.")
     seconds = choose("Stress Test", "Choose a CPU-only stress test duration.",
                      [(60, "Quick (1 minute)"), (300, "Standard (5 minutes)"),
                       (600, "Extended (10 minutes)")])
     if seconds is None:
         return 0
+    load = choose("CPU Load", "Choose the target CPU-worker load. Start low on laptops.",
+                  [(25, "Light"), (50, "Moderate"), (75, "Heavy"), (100, "Maximum")])
+    if load is None:
+        return 0
     count = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
     workers = max(1, min(count, 256))
     if not dialog("question", "Stress Test — confirm",
-                  f"Load {workers} CPU workers for {seconds} seconds?\n\n"
+                  f"Load {workers} CPU workers at a {load}% target for {seconds} seconds?\n\n"
                   "Save your work, connect AC power and keep ventilation clear. "
-                  "The test stops at a reported CPU temperature of 90°C or if CPU sensors disappear. "
-                  "Monitoring is best effort, not a hardware safety guarantee. Press Ctrl+C in the terminal to cancel."):
+                  f"The test stops at a sampled CPU temperature of {STRESS_LIMIT:g}°C or if CPU sensors disappear. "
+                  "Monitoring is best effort, not a hardware safety guarantee. "
+                  "The actual CPU load may differ from the target. Use Cancel or Ctrl+C to stop."):
         return 0
     fresh = cpu_temperatures()
-    if not fresh or max(fresh) >= 90:
+    if thermal_stop(fresh):
         raise RuntimeError("CPU temperature is unavailable or already too high.")
     logpath = make_log("cpu-test")
-    peak = max(initial, max(fresh))
-    last_print = -5
-    def monitor(elapsed):
-        nonlocal peak, last_print
-        readings = cpu_temperatures()
-        if not readings:
-            return "CPU temperature sensor became unavailable."
-        peak = max(peak, max(readings))
-        if elapsed - last_print >= 5:
-            print(f"CPU: {max(readings):.1f}°C | Peak: {peak:.1f}°C | {int(elapsed)}/{seconds}s", flush=True)
-            last_print = elapsed
-        if max(readings) >= 90:
-            return "Reported CPU temperature reached 90°C."
-        return None
-    print("CPU stress test started. Ctrl+C to stop. Log: " + str(logpath), flush=True)
-    started = time.monotonic()
-    with logpath.open("wb") as log:
-        code, reason = run_bounded(["stress-ng", "--cpu", str(workers), "--cpu-method", "all",
-                                   "--verify", "--timeout", str(seconds) + "s", "--metrics-brief"],
-                                  log, seconds + 30, monitor,
-                                  env={**os.environ, "LC_ALL": "C"})
-    elapsed = time.monotonic() - started
-    if not reason and code == 0 and elapsed < seconds - 2:
-        reason = "Stress tool exited before the requested duration."
+    print("CPU stress test. Log: " + str(logpath), flush=True)
+    code, reason, elapsed, peak = run_stress_monitored(
+        stress_command(workers, seconds, load), logpath, seconds, load, workers, max(fresh))
     status = "INCOMPLETE" if reason else ("PASS" if code == 0 else "FAIL / TOOL ERROR")
-    summary = (f"{status}\n\nCPU workers: {workers}\nRequested: {seconds}s\n"
+    summary = (f"{status}\n\nCPU workers: {workers}\nTarget load: {load}%\nRequested: {seconds}s\n"
                f"Elapsed: {elapsed:.0f}s\nPeak sampled CPU temperature: {peak:.1f}°C\n"
-               f"Exit status: {code}\n" + (f"Stopped: {reason}\n" if reason else "") +
-               f"\nLog: {logpath}\nA pass applies only to this test interval.")
+               f"Stop threshold: {STRESS_LIMIT:g}°C\nExit status: {code}\n"
+               + (f"Stopped: {reason}\n" if reason else "") +
+               f"\nLog: {logpath}\nA pass applies only to this test interval and selected load.")
     print(summary)
     if graphical():
         dialog("info" if status == "PASS" else "warning", "Stress Test — result", summary)
