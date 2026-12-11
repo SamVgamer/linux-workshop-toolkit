@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0-alpha (development)
+
+- Keep a persistent sidebar while browsing, running integrated pages or using the existing terminal fallback. Replace arbitrary quick links with a system overview, category cards and real session history; compact cards and use safe icon fallbacks.
+- Add native pages for SystemInfo, MemoryInfo, DisplayInfo, USBInfo, BatteryHealth, SensorInfo, CPUStressTest, CPUBenchmark and ToolsVersion. Share CPU workload commands, watchdog, classification and result/report functions with standalone tools.
+- Retain all standalone commands and CLI menu. Mark the 20 not-yet-integrated utilities explicitly; privileged SMBIOS reads still use the existing console workflow. Add GTK integration tests for configuration, cancellation and report display without exercising physical hardware.
+- This is the first GUI-integration stage, not the final unified or packaged release.
+
 ## 0.11.0-alpha (development)
 
 - Add a unified native GTK4 launcher with six-category navigation, overview shortcuts, global search and a real embedded VTE terminal for the existing tools.
