@@ -220,6 +220,8 @@ def publish(fd,temp,name):
 class Destination:
     def __init__(self,path,forbidden):
         self.path=Path(path).resolve(strict=True)
+        if self.path==Path("/"):
+            raise ValueError("Destination cannot be the filesystem root.")
         self.fd=os.open(self.path,DIR_FLAGS)
         try:
             self.ident=identity(os.fstat(self.fd))
@@ -389,7 +391,7 @@ class Transfer:
             else:
                 self.rate=0.
                 self.eta=None
-            if self.paused or result["conflict"] or result["phase"] in ("Scanning","Cancelled","Incomplete","Completed","Completed with warnings"):
+            if self.cancel.is_set() or self.paused or result["conflict"] or result["phase"] in ("Scanning","Cancelled","Incomplete","Completed","Completed with warnings"):
                 result["rate"]=0.
                 result["eta"]=None
             else:
@@ -595,12 +597,16 @@ class Transfer:
                             destination=str(self.destination),policy=self.policy,verify=self.verify,
                             skip_identical=self.skip_identical)
                 try:
+                    dest=Destination(self.destination,set())
                     plan=build_plan(self.sources,self.destination,self.checkpoint,
                                     lambda n,b:self.update(scanned=n,total=b))
                     self.update(total=plan.total,files=len(plan.files),excluded=len(plan.excluded),phase="Preparing folders")
                     for path,reason in plan.excluded:
                         self.record(handle,"excluded",source=path,reason=reason)
-                    dest=Destination(self.destination,plan.source_dirs)
+                    dest.check_root()
+                    dest.forbidden=plan.source_dirs
+                    if dest.ident in dest.forbidden:
+                        raise ValueError("Destination aliases a source folder.")
                     for parts in plan.dirs:
                         self.checkpoint()
                         fd=dest.directory(parts)
