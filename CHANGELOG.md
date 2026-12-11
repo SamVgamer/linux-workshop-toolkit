@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2-alpha (hotfix)
+
+- Move CPU and GPU benchmark scores and key result details above the sensor graphs, with expandable full reports and log paths below. Use a matching result banner for GPU results.
+- Hide unsupported GPU sensor graphs and reflow the remaining panels. Retain zero-valued readings and show other reported fans separately, including shared system fans where the driver exposes RPM.
+- Add a regression test for missing, zero and newly available sensor groups. Desktop layout still requires hands-on validation.
+
 ## 0.8.1-alpha (hotfix)
 
 - Fix Vulkan GPU selection: vkmark uses pipelineCacheUUID, not vulkaninfo's deviceUUID. Resolve the identifier through vkmark's device list, uniquely match vendor/device/name, reject ambiguous UUIDs, and confirm the renderer identity in results.
