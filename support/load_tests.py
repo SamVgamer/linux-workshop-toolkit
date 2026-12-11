@@ -243,7 +243,7 @@ def memory_test():
     reason = None
     command = ["sudo", "-n", "--", "/usr/bin/env", "-u", "MEMTESTER_TEST_MASK", "LC_ALL=C",
                "/usr/bin/timeout", "--foreground", "-s", "INT", "-k", "5s", "1200s",
-               "/usr/bin/memtester", str(requested) + "M", "1"]
+               "/usr/sbin/memtester", str(requested) + "M", "1"]
     with logpath.open("wb") as log:
         try:
             code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode
