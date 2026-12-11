@@ -19,6 +19,8 @@ jobs:
         run: |
           python3 tests/test_drive_health.py
           python3 tests/test_battery_health.py
+      - name: Test periodic update checks without network
+        run: python3 tests/test_update_check.py
       - name: Test bundled Organize rules and menu
         run: |
           python3 -m venv /tmp/lwt-ci
