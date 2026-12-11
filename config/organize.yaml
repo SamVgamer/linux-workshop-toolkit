@@ -1,0 +1,91 @@
+# Recovery file sorting. Copy only; never move, delete, or overwrite originals.
+# Windows system locations are excluded. Unmatched files are left alone.
+rules:
+  - name: "Copy Documents"
+    locations:
+      - path: "{env.RECOVERY_SOURCE}"
+        max_depth: null
+        exclude_dirs: ["AppData", "Windows", "Program Files*", "ProgramData", "$RECYCLE.BIN", "System Volume Information"]
+    filters:
+      - extension: ["pdf", "doc", "docx", "docm", "odt", "rtf", "txt", "wps", "wpd", "pages", "md", "xps", "epub"]
+    actions:
+      - copy:
+          dest: "{env.RECOVERY_OUTPUT}/Documents/"
+          on_conflict: rename_new
+  - name: "Copy Spreadsheets"
+    locations:
+      - path: "{env.RECOVERY_SOURCE}"
+        max_depth: null
+        exclude_dirs: ["AppData", "Windows", "Program Files*", "ProgramData", "$RECYCLE.BIN", "System Volume Information"]
+    filters:
+      - extension: ["xls", "xlsx", "xlsm", "xlsb", "ods", "csv", "tsv", "numbers"]
+    actions:
+      - copy:
+          dest: "{env.RECOVERY_OUTPUT}/Spreadsheets/"
+          on_conflict: rename_new
+  - name: "Copy Presentations"
+    locations:
+      - path: "{env.RECOVERY_SOURCE}"
+        max_depth: null
+        exclude_dirs: ["AppData", "Windows", "Program Files*", "ProgramData", "$RECYCLE.BIN", "System Volume Information"]
+    filters:
+      - extension: ["ppt", "pptx", "pptm", "pps", "ppsx", "odp", "key"]
+    actions:
+      - copy:
+          dest: "{env.RECOVERY_OUTPUT}/Presentations/"
+          on_conflict: rename_new
+  - name: "Copy Pictures"
+    locations:
+      - path: "{env.RECOVERY_SOURCE}"
+        max_depth: null
+        exclude_dirs: ["AppData", "Windows", "Program Files*", "ProgramData", "$RECYCLE.BIN", "System Volume Information"]
+    filters:
+      - extension: ["jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "raw", "cr2", "cr3", "nef", "arw", "dng", "svg", "ico", "psd"]
+    actions:
+      - copy:
+          dest: "{env.RECOVERY_OUTPUT}/Pictures/"
+          on_conflict: rename_new
+  - name: "Copy Videos"
+    locations:
+      - path: "{env.RECOVERY_SOURCE}"
+        max_depth: null
+        exclude_dirs: ["AppData", "Windows", "Program Files*", "ProgramData", "$RECYCLE.BIN", "System Volume Information"]
+    filters:
+      - extension: ["mp4", "mov", "m4v", "avi", "mkv", "wmv", "mpeg", "mpg", "mts", "m2ts", "webm", "3gp", "flv"]
+    actions:
+      - copy:
+          dest: "{env.RECOVERY_OUTPUT}/Videos/"
+          on_conflict: rename_new
+  - name: "Copy Audio"
+    locations:
+      - path: "{env.RECOVERY_SOURCE}"
+        max_depth: null
+        exclude_dirs: ["AppData", "Windows", "Program Files*", "ProgramData", "$RECYCLE.BIN", "System Volume Information"]
+    filters:
+      - extension: ["mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "aiff", "alac"]
+    actions:
+      - copy:
+          dest: "{env.RECOVERY_OUTPUT}/Audio/"
+          on_conflict: rename_new
+  - name: "Copy Archives"
+    locations:
+      - path: "{env.RECOVERY_SOURCE}"
+        max_depth: null
+        exclude_dirs: ["AppData", "Windows", "Program Files*", "ProgramData", "$RECYCLE.BIN", "System Volume Information"]
+    filters:
+      - extension: ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz"]
+    actions:
+      - copy:
+          dest: "{env.RECOVERY_OUTPUT}/Archives/"
+          on_conflict: rename_new
+  - name: "Copy Email"
+    locations:
+      - path: "{env.RECOVERY_SOURCE}"
+        max_depth: null
+        exclude_dirs: ["AppData", "Windows", "Program Files*", "ProgramData", "$RECYCLE.BIN", "System Volume Information"]
+    filters:
+      - extension: ["pst", "ost", "eml", "msg", "mbox"]
+    actions:
+      - copy:
+          dest: "{env.RECOVERY_OUTPUT}/Email/"
+          on_conflict: rename_new
