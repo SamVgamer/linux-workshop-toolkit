@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.8.1-alpha (development; not a stable release).**
+**Current version: 0.8.2-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.8.1-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.8.2-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -137,7 +137,7 @@ Use a normal graphical desktop session with existing working graphics drivers. G
 - **GPUBenchmark:** runs one normal vkmark Vulkan suite (windowed, mailbox requested) or glmark2 OpenGL suite (GLX offscreen), with a 10-minute watchdog, identical selected-GPU thermal monitoring and a reported native score. Scores are withheld if renderer identity, completed rendering or successful completion cannot be confirmed. A score is backend-specific, not a universal graphics rating.
 - **CPUBenchmark:** runs a 30-second Sysbench CPU test with a prime limit of 20000, at full load on the selected logical CPU set. Supports single logical CPU, all logical CPUs, physical-core representatives or custom set. Uses the CPU stress monitor, thermal reference, configurable cutoff and cancellation. Reports completed events per second, selected CPU count, hardware identity, backend version and sensor history. Compare matching settings; a benchmark score is not a stability certification.
 
-The test result windows retain graphs and logs; CSV history is saved locally. Failed graphics runs show the actual renderer diagnostic before the graphs. Readings depend on the kernel and graphics driver. AMD hwmon and accessible NVIDIA SMI sensors are supported where available; some Intel and other GPUs lack temperature or activity readings. Driver error reporting is limited to renderer output, not all kernel events. GPU rendering and GUI paths require real hardware validation, even when the synthetic regression tests pass. No GPU tests run automatically.
+The CPU and GPU result windows put the benchmark score and essential test details above the graphs; the full report, settings and log paths are expandable below. GPU graphs only display groups with actual readings, and other reported fans (including shared system cooling on laptops) are identified separately from selected-GPU fans. Missing readings are not treated as zero. CSV history and full logs are saved locally. Failed graphics runs show the actual renderer diagnostic before the graphs. Readings depend on the kernel and graphics driver. AMD hwmon and accessible NVIDIA SMI sensors are supported where available; some Intel and other GPUs lack temperature or activity readings. Driver error reporting is limited to renderer output, not all kernel events. GPU rendering and GUI paths require real hardware validation, even when the synthetic regression tests pass. No GPU tests run automatically.
 
 ### Updates and repair
 
