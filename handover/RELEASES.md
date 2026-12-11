@@ -34,12 +34,12 @@ Code checkpoint: `3d4e73474ace7da72c8986764cf8bbc1e5ab4789`. Automated checks pa
 | Optional extension subfolders in sorting profiles | Agreed | Category/extension/file layout; preserve flat category layout by default; persist setting and show paths in preview. Uppercase folder naming is a proposed implementation detail. |
 | Built-in rule library | Agreed | Import predefined rules into editable profiles without replacing existing rules; local/offline library. Search and multi-select are planned UI details. |
 | Optional Unsorted catch-all library rule | Agreed | Existing first-match semantics route remaining eligible files to a configurable destination; respect exclusions. |
-| Catch-all ordering safeguards | Proposed | Append imported catch-all at bottom and warn when earlier catch-all shadows subsequent rules. |
-| Super Sort configuration sizing | Proposed fix (reported defect) | Adding a small number of sources should not unnecessarily force the entire setup page to scroll; constrain source list growth and use available space. |
-| Guided utility setup versus running state | Proposed fix (reported defect) | Memory Benchmark currently reports Running during CPU selection and requires cancellation before navigation. Distinguish setup from actual workload; safely dismiss pending prompts on navigation while retaining active-workload locks and destructive-operation safeguards. Review shared guided utilities. |
-| Advanced command output collapse and layout | Proposed fix (reported defect) | Collapsing the console should reclaim its vertical allocation and restore the original configuration layout; repeat expand/collapse without cramped selection lists. Keep primary controls accessible. |
+| Catch-all ordering safeguards | In development | Append imported catch-all at bottom and warn when earlier catch-all shadows subsequent rules. |
+| Super Sort configuration sizing | In development | Adding a small number of sources should not unnecessarily force the entire setup page to scroll; constrain source list growth and use available space. |
+| Guided utility setup versus running state | In development | Memory Benchmark currently reports Running during CPU selection and requires cancellation before navigation. Distinguish setup from actual workload; safely dismiss pending prompts on navigation while retaining active-workload locks and destructive-operation safeguards. Review shared guided utilities. |
+| Advanced command output collapse and layout | In development | Collapsing the console should reclaim its vertical allocation and restore the original configuration layout; repeat expand/collapse without cramped selection lists. Keep primary controls accessible. |
 
-Scope remains open pending further review. No implementation or release promotion yet.
+Scope approved for implementation. Development code committed; CI and hands-on validation pending. No release promotion yet.
 
 ### 0.15.0-alpha hands-on feedback
 

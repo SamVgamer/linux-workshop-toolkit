@@ -125,6 +125,7 @@ class Workflow:
         self.bar=None
         self.timer=None
         self.controls={}
+        self.on_state_change=lambda:None
 
     def dispose(self):
         if self.chooser is not None:
@@ -167,6 +168,7 @@ class Workflow:
         spinner=self.Gtk.Spinner(spinning=True,halign=self.Gtk.Align.START)
         self.box.append(spinner)
         self.box.append(views.label(self.Gtk,"Working on the selected operation.",dim=True))
+        self.on_state_change()
 
     def cancel(self):
         if self.session is None:
@@ -342,6 +344,7 @@ class Workflow:
             controls.append(cancel)
         controls.set_visible(True)
         self.controls.update(accept=accept,cancel=cancel,kind=kind)
+        self.on_state_change()
         if entry is not None:
             entry.connect("activate",lambda _:answer(True) if accept.get_sensitive() else None)
 
@@ -448,6 +451,7 @@ class Workflow:
         self.metrics(self.metric_box,payload.get("metrics",[]))
         self.table(self.table_box,payload.get("table",[]))
         self.update_charts(payload)
+        self.on_state_change()
 
     def show_report(self,payload):
         Gtk=self.Gtk
@@ -479,3 +483,4 @@ class Workflow:
                 self.box.append(expander)
             else:
                 self.box.append(views.label(Gtk,summary))
+        self.on_state_change()

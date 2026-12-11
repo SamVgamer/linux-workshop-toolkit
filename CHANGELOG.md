@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0-alpha (development)
+
+- Add optional extension subfolders to Super Sort profiles, searchable offline rule library with multi-select import, optional Unsorted catch-all and ordering/overlap warnings. Preserve existing profile defaults and transfer safeguards.
+- Compact standalone configuration spacing and bound source-list growth.
+- Distinguish pending guided setup from active execution; allow safe navigation away from pending prompts after worker exit. Restore configuration space when command output is collapsed.
+- Add sorting and guided UI regression coverage.
+
 ## 0.15.0-alpha (development)
 
 - Add standalone Super Sort with graphical named profiles, ordered rules, JSON import/export, optional recursive scanning and read-only preview followed by a revalidated sort plan. Reuse Super Copy's verified Copy/Move, conflict handling, progress and logging. Leave unmatched files and source folders alone; keep Workshop Sort and all 29 workshop utilities unchanged.

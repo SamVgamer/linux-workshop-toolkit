@@ -137,7 +137,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     state={"category":"Overview","active":False,"tool":None,"checking":False,
            "restart":False,"returncode":None,"spawn_error":None,"native_page":None,
            "recent":[],"last_query":None,"close_after":False,"close_dialog":None,
-           "spawn_ready":False,"cancel_pending":False}
+           "spawn_ready":False,"cancel_pending":False,"after_setup":None}
     window=Gtk.ApplicationWindow(application=app)
     window.set_title("Linux Workshop Toolkit")
     suite_layout.size_window(window,Gdk,(1280,900))
@@ -279,7 +279,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     console_help=Gtk.Label(label="Follow the steps below. Administrator authentication appears only when required.",xalign=0,wrap=True)
     console_help.add_css_class("dim-label")
     console.append(console_help)
-    terminal=Vte.Terminal(hexpand=True,vexpand=True)
+    terminal=Vte.Terminal(hexpand=True,vexpand=False)
     terminal.set_scrollback_lines(10000)
     terminal.set_size(60,10)
     terminal.set_allow_hyperlink(False)
@@ -300,6 +300,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     terminal_scroll.set_child(terminal)
     terminal_expander=Gtk.Expander(label="Advanced: command output")
     terminal_expander.set_child(terminal_scroll)
+    terminal_expander.set_vexpand(False)
+    terminal_scroll.set_vexpand(False)
     console.append(terminal_expander)
     controls=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=8)
     back=Gtk.Button(label="Back to tools")
@@ -328,6 +330,41 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         status.set_text(message)
 
     workflow=workflow_ui.Workflow(Gtk,GLib,window,workflow_box,terminal_expander,notify,workflow_actions,workflow_scroll)
+
+    def pending_setup():
+        return (state["active"] and not state["close_after"] and
+                state["after_setup"] is None and workflow.session is not None and
+                not workflow.session.cancelled and workflow.session.pending is not None and
+                workflow.mode=="prompt")
+
+    def sync_setup_state():
+        if not state["active"] or stack.get_visible_child_name()!="console":
+            return
+        setup=pending_setup()
+        sidebar.set_sensitive(setup)
+        search.set_sensitive(setup)
+        back.set_sensitive(setup)
+        if setup:
+            console_status.set_text("Configuring")
+            notify(state["tool"].label+" — configuring")
+        elif state["after_setup"] is not None or (workflow.session and workflow.session.cancelled):
+            console_status.set_text("Cancelling — waiting for safe exit")
+        elif workflow.mode=="progress":
+            console_status.set_text("Running")
+        elif workflow.mode=="report":
+            console_status.set_text("Finishing")
+        else:
+            console_status.set_text("Working…")
+
+    workflow.on_state_change=sync_setup_state
+
+    def leave_setup(action):
+        if not pending_setup():
+            return False
+        state["after_setup"]=action
+        sync_setup_state()
+        cancel_command(None)
+        return True
 
     def close_if_ready():
         if state["close_after"] and not state["active"]:
@@ -380,6 +417,10 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             notify("Toolkit files changed — restart before launching another utility.")
         else:
             notify(message)
+        action=state.pop("after_setup",None)
+        state["after_setup"]=None
+        if action is not None and not state["close_after"] and not state["restart"]:
+            GLib.idle_add(lambda:(action(),False)[1])
 
     def child_exited(_terminal,status_code):
         if state["active"] and stack.get_visible_child_name()=="console":
@@ -392,7 +433,10 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     terminal.connect("child-exited",child_exited)
 
     def launch(tool,force_console=False):
-        if state["active"] or state["restart"] or state["close_after"]:
+        if state["active"]:
+            leave_setup(lambda:launch(tool,force_console))
+            return
+        if state["restart"] or state["close_after"]:
             return
         if state["checking"] and tool.name=="ToolsUpdate":
             notify("An automatic update check is running.")
@@ -446,13 +490,16 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         update.set_sensitive(False)
         logs.set_sensitive(False)
         stack.set_visible_child_name("console")
-        notify(tool.label+" — running")
+        notify(tool.label+(" — preparing" if tool.name in GUIDED else " — running"))
         def spawned(_term,pid,error,_data=None):
             if error is not None or pid<0:
                 finish(1,"Could not start tool: "+str(error))
             elif state["active"]:
                 state["spawn_ready"]=True
-                console_status.set_text("Running")
+                if tool.name in GUIDED:
+                    sync_setup_state()
+                else:
+                    console_status.set_text("Running")
                 interrupt.set_sensitive(True)
                 if state["cancel_pending"]:
                     state["cancel_pending"]=False
@@ -552,6 +599,9 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
                 recent_flow.append(card(tool))
 
     def category_selected(_sidebar,row):
+        if row is not None and state["active"]:
+            leave_setup(lambda:category_selected(_sidebar,row))
+            return
         if row is not None and not state["active"]:
             if state["restart"]:
                 restart_launcher()
@@ -563,6 +613,10 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             render()
 
     def search_changed(*_):
+        if state["active"]:
+            if search.get_text().strip()!=state["last_query"]:
+                leave_setup(lambda:search_changed())
+            return
         if not state["active"] and search.get_text().strip()!=state["last_query"]:
             if state["restart"]:
                 restart_launcher()
@@ -573,6 +627,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
 
     def go_back(_button):
         if state["active"]:
+            leave_setup(lambda:go_back(None))
             return
         if state["restart"]:
             restart_launcher()
@@ -673,7 +728,21 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     native_back.connect("clicked",go_back)
     interrupt.connect("clicked",cancel_command)
     workflow_actions.connect("notify::visible",lambda w,*_:interrupt.set_visible(not w.get_visible()))
-    terminal_expander.connect("notify::expanded",lambda w,*_:terminal.grab_focus() if w.get_expanded() and state["active"] else None)
+    def resize_console(widget,*_):
+        expanded=widget.get_expanded()
+        guided=workflow_scroll.get_visible()
+        # Explicitly suppress expansion from the hidden VTE subtree.
+        terminal.set_vexpand(expanded and not guided)
+        terminal_scroll.set_vexpand(expanded and not guided)
+        terminal_scroll.set_visible(expanded)
+        widget.set_vexpand(expanded and not guided)
+        workflow_scroll.set_vexpand(guided)
+        console.queue_resize()
+        if expanded and state["active"]:
+            terminal.grab_focus()
+    terminal_expander.connect("notify::expanded",resize_console)
+    workflow_scroll.connect("notify::visible",lambda *_:resize_console(terminal_expander))
+    resize_console(terminal_expander)
     logs.connect("clicked",open_logs)
     update.connect("clicked",request_update)
     sidebar.connect("row-selected",category_selected)

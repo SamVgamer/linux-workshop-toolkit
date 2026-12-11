@@ -36,3 +36,6 @@ Updated: 2026-12-11 (AWST)
 - Preview displays up to 200 matching files before conflict renaming; full totals are shown.
 - Package-managed installation (.deb) is planned for release candidates; current installer is per-user alpha.
 - No confirmed roadmap beyond current testing and the documented packaging intention. Do not invent commitments.
+
+## 0.16.0-alpha development checkpoint
+- Agreed release scope in RELEASES.md is implemented on the version-specific development branch. CI and physical GUI validation are outstanding. Do not advertise through alpha until checks pass. Preserve 0.15.0-alpha as the fallback.

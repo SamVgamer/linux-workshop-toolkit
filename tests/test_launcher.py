@@ -291,6 +291,12 @@ printf forbidden > "$(dirname "$0")/forbidden"
                                     self.assertIs(controls["accept"].get_parent(),controller["workflow_actions"])
                                     self.assertFalse(controller["terminal_expander"].get_expanded())
                                     if kind=="list":
+                                        self.assertTrue(controller["sidebar"].get_sensitive())
+                                        self.assertTrue(controller["back"].get_sensitive())
+                                        controller["terminal_expander"].set_expanded(True)
+                                        controller["terminal_expander"].set_expanded(False)
+                                        self.assertFalse(controller["terminal_expander"].get_vexpand())
+                                        self.assertTrue(controller["workflow_scroll"].get_vexpand())
                                         self.assertFalse(controls["accept"].get_sensitive())
                                         self.assertIs(controls["selection"].get_parent(),workflow.box)
                                         controls["selection"].select_row(controls["selection"].get_row_at_index(1))
@@ -308,7 +314,7 @@ printf forbidden > "$(dirname "$0")/forbidden"
                                 application.quit()
                                 return False
                             elif workflow.controls.get("kind")=="entry":
-                                controller["interrupt"].emit("clicked")
+                                controller["back"].emit("clicked")
                             return True
                         except Exception as error:
                             failures.append(repr(error))
