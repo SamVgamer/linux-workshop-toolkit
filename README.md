@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.14.0-alpha (development; not a stable release).**
+**Current version: 0.14.1-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.14.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.14.1-alpha`. If the repository is private, GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -28,7 +28,9 @@ export PATH="$HOME/.local/bin:$PATH"
 
 **Super Copy** is installed alongside Workshop Toolkit. Open it in the desktop application menu or run `SuperCopy`. The original `DataTransfer`, `Verify`, `Sort` and all 29 workshop menu utilities are unchanged. Super Copy shares the installation, update channel, settings root and log directory.
 
-Select multiple files and/or folders, then an existing destination. Selected folders retain their top-level names and internal structure; existing directories merge. Keep All (default) automatically chooses the next available `filename (1).ext`, `filename (2).ext`, etc. Ask provides Keep both, Keep All, Skip and Skip All for the rest of the current job. An optional SHA-256 duplicate comparison skips byte-identical name conflicts. Keep All otherwise retains identical files too. No overwrite/replace policy is offered in this first release. Directory/file structure collisions stop the job safely rather than replacing a directory. The last chosen policy, verification option, duplicate option and destination are saved when a transfer starts.
+Select multiple files and/or folders, then an existing destination. Selected folders retain their top-level names and internal structure; existing directories merge. Keep All (default) automatically chooses the next available `filename (1).ext`, `filename (2).ext`, etc. Ask provides Keep both, Keep All, Skip and Skip All for the rest of the current job. An optional SHA-256 duplicate comparison skips byte-identical name conflicts. Keep All otherwise retains identical files too. No overwrite/replace policy is offered. Directory/file structure collisions stop the job safely rather than replacing a directory. The last chosen policy, verification option, duplicate option and destination are saved when a transfer starts.
+
+Choose Copy or Move before starting. Copy is the default on each launch. Move requires explicit confirmation and SHA-256 destination verification even if verification is disabled for Copy. It publishes and syncs each verified file before removing its original; skipped files, failed files and unmoved originals remain. Only scanned, empty, non-mounted source folders are removed after successful completion. If the destination filesystem cannot sync files or directories, or source metadata or identity checks fail, the job stops with the affected originals retained. Network shares may not support the required sync operations. Do not edit source or destination files during a move. A move is not an atomic multi-filesystem transaction, and is not intended to preserve filesystem-level metadata or archival attributes.
 
 Progress is based on bytes transferred, with skipped bytes accounted for separately in the processed progress bar. Live figures include transfer rate, remaining time (rolling estimate that includes verification work), files processed, renamed conflicts, verified bytes and skipped files. Pause/resume is in-session only; cancel preserves published files and cleans the current temporary file. No resume across app restart.
 
