@@ -400,7 +400,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             notify(tool.label)
             try:
                 page=views.build_page(Gtk,GLib,tool.name,root,set_busy,notify,
-                                      lambda:launch(tool,True))
+                                      lambda:launch(tool,True),window,Gdk,app,lambda:go_back(None))
                 state["native_page"]=page
                 native_host.append(page.widget)
             except (OSError,ValueError,RuntimeError,GLib.Error) as error:
@@ -585,6 +585,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
                 terminal.feed_child(b"\x03")
             console_status.set_text("Cancellation requested; waiting for safe exit")
     interrupt.connect("clicked",cancel_command)
+    terminal_expander.connect("notify::expanded",lambda w,*_:terminal.grab_focus() if w.get_expanded() and state["active"] else None)
     logs.connect("clicked",open_logs)
     update.connect("clicked",request_update)
     sidebar.connect("row-selected",category_selected)
