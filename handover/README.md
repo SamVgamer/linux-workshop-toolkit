@@ -8,6 +8,11 @@ Updated: 2026-12-11 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Current stable release
+
+- Stable 1.1.0 published on main after successful CI run 403 (48828093061); code checkpoint 744c8e133cc98ec3eaa12663a90484567e424884. Four workers default for new settings; existing preferences preserved. Select Stable in the channel selector and confirm the update. Alpha remains 1.1.0-alpha pending the next development milestone. Next feature: Super Compress (v1.2), then Super Recovery (v1.3).
+- Live concurrency adjustment, adaptive concurrency, filename caching and SMB offloading deferred. Super Duplicate remains exploratory.
+
 ## Published channel checkpoint — 2026-12-11
 - Stable 1.0.1 published on main at 50165d26739bbb566a862d6207b46ee0d838fb5d; [run 388](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48812732981) passed. Includes channel selector only, retains stable sequential transfer engine.
 - Development 1.1.0-alpha published on alpha at 63be08bd56d2a8d3aa3ea20d716a127df73cbb28; [run 387](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48811743544) passed. Includes bounded parallel engine and selector.
