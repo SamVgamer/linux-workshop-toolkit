@@ -79,6 +79,18 @@ Status: Proposed; approved for exploration only. Candidate for v1.1 or later; no
 Design, naming, scope and acceptance criteria require further discussion before development.
 
 
+### Super Compress — standalone archive management
+
+Status: Proposed; approved for exploration only. No release assignment or implementation commitment.
+
+- Compress selected files and directories into one archive, or batch-compress separate archives concurrently.
+- Extract individual archives or batch-extract into separate named folders or a shared destination.
+- Explore archive browsing, selective extraction and integrity checks.
+- Use established compression backends; evaluate ZIP, 7z, tar.gz, tar.zst, tar.xz and tar.lz4 for compatibility and parallel capability.
+- Explore configurable compression levels, thread budgets and concurrent jobs, progress, throughput, compression ratios, elapsed time and safe cancellation.
+- Preserve original files and archives by default. Explore verified archive creation and safe conflict policies without overwrites. Extraction must guard against path traversal, unsafe links and special files, and excessive resource consumption.
+- Follow the Super application naming and shared interface conventions.
+
 ### Next performance iteration
 
 - Live worker adjustment during active transfers: agreed for next development session. Safely drain excess workers when reducing concurrency; preserve pause, cancel, verification and no-clobber guarantees. Do not interrupt individual file commits merely to resize the pool.
