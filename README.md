@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.6.1-alpha (development; not a stable release).**
+**Current version: 0.6.2-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.6.1-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.6.2-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -111,7 +111,7 @@ Select a read-only loop attachment created by your own user through UDisks. It u
 These tools are intended for workshop checks, not certification. Save work before load tests and use known-safe test hardware during alpha validation.
 
 - **DriveTest:** select a physical disk, start a short or extended firmware SMART self-test, inspect current status/history, or request an abort. Sudo is required. Keep the device powered and connected; firmware tests may continue after closing the tool. Return to Status for the actual result. Do not stress a failing recovery drive before making an image. SMART passthrough and device firmware support vary. No force or captive test mode is used.
-- **StressTest:** CPU-only stress-ng test for 1, 5 or 10 minutes, with result log and live CPU temperature samples in the terminal. Requires a supported CPU sensor. Refuses to start at 90°C or above and stops if a sampled CPU temperature reaches 90°C or all supported sensors disappear. This threshold is a conservative default, not an assurance of safe temperature for every processor. Ctrl+C cancels. Save work and maintain cooling. A pass does not certify stability.
+- **StressTest:** CPU-only stress-ng test for 1, 5 or 10 minutes, at a selectable target CPU-worker load of 25%, 50%, 75% or 100%. Actual utilization may differ from the target. A live GTK dashboard shows current and peak CPU temperature, the stop threshold, elapsed time and timed progress, with terminal status as a fallback. The temperature watchdog runs independently of GUI rendering and samples approximately four times per second. A result log is retained. Requires a supported CPU sensor. Refuses to start at 90°C or above and stops if a sampled CPU temperature reaches 90°C or all supported sensors disappear. This threshold is a conservative default, not an assurance of safe temperature for every processor. Cancel, close the progress window or press Ctrl+C to request termination. Save work and maintain cooling. Thermal stops are incomplete tests, not automatic CPU failures; a pass does not certify stability.
 - **MemoryTest:** choose 128 MiB to 4 GiB, subject to available RAM. Retains at least 1 GiB and never requests more than half of available memory. One memtester pass, with sudo to lock pages, a 20-minute watchdog, live GTK activity window and a report. The window shows elapsed time, the last reported test stage and recent log output; the activity indicator is not a measured completion percentage. The command checks for successful allocation and locking; interrupted or unconfirmed tests are incomplete. Cancel or Ctrl+C requests termination through sudo, and the monitor remains active until the process exits. Terminal-only status is used if the GUI is unavailable. This cannot test every physical RAM address; use a bootable memory test for more complete coverage.
 - **KeyboardTest:** a GTK reference keyboard highlights pressed and released physical key events delivered to its focused window. Includes optional ISO and numeric keypad keys. No global key capture, storage or automatic full-keyboard pass. Fn and desktop-reserved combinations may be invisible. Hardware keycodes follow common Linux X11/Wayland conventions; layouts may vary.
 - **ScreenTest:** choose a monitor and cycle white, black, red, green, blue and grey fullscreen. Click or Space/Right advances; Left goes back; Escape/right-click closes fullscreen. Visual inspection only, no automatic grading.
