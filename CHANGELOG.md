@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2-alpha (hotfix)
+
+- Restore the previously working native Zenity chooser arguments after a reported chooser launch failure in 0.5.1. Retain short Source, Destination and Disk image titles and terminal instructions.
+- Remove requested chooser dimensions and custom confirmation labels; leave Zenity error output visible instead of silently capturing it. Treat unexpected chooser exit statuses as errors.
+- Add regression tests for minimal picker arguments, cancellation and failure reporting.
+
 ## 0.5.1-alpha (development)
 
 - Shorten recovery and transfer chooser titles to Source, Destination or Disk image, with action-specific confirmation labels.
