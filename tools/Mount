@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Description: Select and mount a raw disk image safely in read-only mode.
+# Menu: Mount
+set -euo pipefail
+gui=0
+[[ $EUID -ne 0 ]] || { echo "Run Mount as your normal user, not with sudo." >&2; exit 1; }
+if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+    command -v zenity >/dev/null || { echo "Install Zenity: sudo apt install zenity" >&2; exit 1; }
+    gui=1
+fi
+die() {
+    printf "Mount: %s\n" "$*" >&2
+    if (( gui )); then zenity --error --title="Mount" --no-markup --text="$*" --width=500 || true; fi
+    exit 1
+}
+for cmd in udisksctl lsblk findmnt realpath udevadm; do command -v "$cmd" >/dev/null || die "Missing dependency: $cmd"; done
+if (( gui )); then
+    image=$(zenity --file-selection --title="Mount - Select raw recovery image" --file-filter="Disk images | *.img *.dd *.raw *.bin" --file-filter="All files | *") || exit 0
+else
+    read -er -p "Raw disk image file: " image || exit 0
+fi
+[[ -n $image ]] || exit 0
+image=$(realpath -e -- "$image") || die "Image does not exist."
+[[ -f $image && -r $image && -s $image ]] || die "Select a readable, nonempty regular image file."
+printf -v summary "Image: %s\n\nCreate a read-only loop device and choose a filesystem to mount? The image will not be modified." "$image"
+if (( gui )); then
+    zenity --question --title="Mount - Read-only image" --no-markup --text="$summary" --ok-label="Continue" --width=520 || exit 0
+else
+    printf "%s\n" "$summary"
+    read -r -p "Type MOUNT to continue: " answer || exit 0
+    [[ $answer == MOUNT ]] || exit 0
+fi
+loop=""
+keep=0
+cleanup() {
+    local rc=$?
+    trap - EXIT
+    if [[ -n $loop && $keep == 0 ]]; then
+        # Delete only the loop device created by this invocation. UDisks
+        # refuses deletion of an active/busy device; never force it.
+        LC_ALL=C udisksctl loop-delete --block-device "$loop" || printf "Loop remains attached: %s\n" "$loop" >&2
+    fi
+    exit "$rc"
+}
+trap cleanup EXIT
+trap "exit 130" INT
+trap "exit 143" TERM
+result=$(LC_ALL=C udisksctl loop-setup --read-only --file "$image") || die "Could not attach the image using UDisks."
+printf "%s\n" "$result"
+# Expected UDisks output: Mapped file ... as /dev/loopN.
+if [[ $result =~ as[[:space:]](/dev/loop[0-9]+)\.?$ ]]; then
+    loop=${BASH_REMATCH[1]}
+else
+    die "Could not identify the created loop device. Review the terminal output and detach it manually if necessary."
+fi
+[[ -b $loop && $(lsblk -dnro RO "$loop") == 1 ]] || die "Loop device is not confirmed read-only. Refusing to mount."
+udevadm settle --timeout=15 || true
+devices=() rows=()
+# Poll briefly for filesystem discovery after partition scanning.
+for attempt in {1..10}; do
+    detected=$(lsblk -nrpo NAME,TYPE,FSTYPE "$loop") || die "Cannot inspect image partitions."
+    devices=() rows=()
+    while read -r dev type fs; do
+        [[ $type == loop || $type == part ]] || continue
+        [[ -n ${fs:-} ]] || continue
+        case "$fs" in
+            ntfs|ntfs3|vfat|exfat|ext2|ext3|ext4|btrfs|xfs|iso9660|udf|hfs|hfsplus|f2fs) ;;
+            *) continue ;;
+        esac
+        [[ $(lsblk -dnro RO "$dev") == 1 ]] || continue
+        size=$(lsblk -dno SIZE "$dev") || continue
+        devices+=("$dev") rows+=("$dev" "$size" "$fs")
+    done <<< "$detected"
+    (( ${#devices[@]} )) && break
+    sleep 0.5
+done
+(( ${#devices[@]} )) || die "No supported, readable filesystem was detected. Encrypted volumes, LVM, RAID and unsupported filesystems require a separate recovery workflow."
+if (( gui )); then
+    selected=$(zenity --list --title="Mount - Select filesystem" --text="Choose the filesystem to mount read-only." --width=650 --height=360 --print-column=1 --column=Device --column=Capacity --column=Filesystem -- "${rows[@]}") || exit 0
+else
+    for i in "${!devices[@]}"; do printf "%d. %s\n" "$((i+1))" "${devices[i]}"; done
+    read -r -p "Select filesystem (0 to cancel): " choice || exit 0
+    [[ $choice =~ ^[1-9][0-9]{0,5}$ ]] && (( choice <= ${#devices[@]} )) || exit 0
+    selected=${devices[choice-1]}
+fi
+valid=0
+for dev in "${devices[@]}"; do [[ $selected != "$dev" ]] || valid=1; done
+(( valid )) || die "Invalid filesystem selection."
+[[ $(lsblk -dnro RO "$loop") == 1 && $(lsblk -dnro RO "$selected") == 1 ]] || die "Read-only protection was lost."
+mounted=$(LC_ALL=C udisksctl mount --block-device "$selected" --options ro) || die "Mount failed. Some filesystems need repair or journal recovery; the toolkit will not make the image writable."
+keep=1
+printf "%s\n" "$mounted"
+options=$(findmnt -rn -o OPTIONS --source "$selected") || die "Could not verify mount options. Eject the image before continuing."
+if [[ ,$options, != *,ro,* || ,$options, == *,rw,* ]]; then
+    udisksctl unmount --block-device "$selected" && keep=0
+    die "Read-only filesystem mount could not be confirmed."
+fi
+mountpoint=$(lsblk -dno MOUNTPOINT "$selected") || mountpoint=""
+printf "\nMounted read-only: %s\n" "$mountpoint"
+printf "When finished:\n  udisksctl unmount --block-device %q\n  udisksctl loop-delete --block-device %q\n" "$selected" "$loop"
+if (( gui )); then
+    printf -v summary "Mounted read-only:\n%s\n\nEject the volume in Files when finished. The terminal also shows commands to detach the image." "${mountpoint:-$mounted}"
+    if [[ -n $mountpoint && -d $mountpoint ]] && command -v xdg-open >/dev/null; then
+        if zenity --question --title="Mount complete" --no-markup --text="$summary" --ok-label="Open folder" --cancel-label="Close" --width=520; then
+            xdg-open "$mountpoint" >/dev/null 2>&1 &
+        fi
+    else
+        zenity --info --title="Mount complete" --no-markup --text="$summary" --width=520 || true
+    fi
+fi
