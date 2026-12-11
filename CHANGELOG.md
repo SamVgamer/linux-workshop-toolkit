@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0-alpha (development)
+
+- Add SystemInfo, MemoryInfo, DisplayInfo and USBInfo with graphical reports and text-only output.
+- Introduce a dynamically populated category menu with Back navigation; direct commands and flat Tools --list remain available.
+- Change automatic update checks from 30 to 7 days; preserve 24-hour failure backoff and installation confirmation.
+- Highlight reported endurance remaining and temperature at the top of Drive Health. Do not infer a percentage if unavailable.
+- Install inventory dependencies and add parser and category-navigation regression tests.
+
 ## 0.3.1-alpha (development)
 
 - Check for updates when opening Tools interactively if the last successful check was at least 30 days ago.
