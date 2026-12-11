@@ -230,6 +230,22 @@ class MemoryRun:
 
 
 def window(run, summary=None):
+    import gui_bridge as bridge
+    if bridge.active():
+        charts=[("Memory bandwidth (MiB/s)","memory_bw","MiB/s"),
+                ("CPU temperature (°C)","cpu_temp","°C",run.limit,run.reference)]
+        def metrics():
+            return [(title, "—" if key not in run.scores else f"{run.scores[key]:,.2f} {unit}")
+                    for key,title,unit in (("read","Read","MiB/s"),("write","Write","MiB/s"),("latency","Dependent-access latency","ns"))]
+        def snapshot():
+            return {"detail":f"{run.phase.capitalize()} • {run.elapsed:.1f}s • Peak CPU: "
+                    +sensors.value_text(run.peak,"°C")+f" • Cutoff: {run.limit:g}°C"
+                    +("\n"+run.reason if run.reason else ""),"metrics":metrics(),
+                    "charts":charts,"frames":run.recorder.history(),"fraction":len(run.scores)/3}
+        if summary is None:
+            return bridge.monitor(run,"Memory benchmark",snapshot)
+        return bridge.report("Memory Benchmark",summary,status=summary.splitlines()[0],
+                             metrics=metrics(),charts=charts,frames=run.frames)
     import gi
     gi.require_version("Gtk","4.0")
     from gi.repository import Gtk,Gio,GLib,Gdk
