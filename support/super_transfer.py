@@ -343,7 +343,7 @@ class Transfer:
         self.answer=None
         self.paused=False
         self.stats=dict(phase="Scanning",total=0,scanned=0,files=0,done=0,copied=0,
-                        inflight=0,verified=0,skipped=0,skipped_bytes=0,renamed=0,
+                        inflight=0,verified=0,verify_inflight=0,skipped=0,skipped_bytes=0,renamed=0,
                         errors=0,excluded=0,current="",conflict=None,reason=None,
                         warnings=0)
         self.history=deque()
@@ -370,11 +370,13 @@ class Transfer:
             result["elapsed"]=elapsed
             processed=result["copied"]+result["inflight"]+result["skipped_bytes"]
             result["processed"]=min(result["total"],processed)
+            work=result["processed"]+(result["verified"]+result["verify_inflight"]+result["skipped_bytes"] if self.verify else 0)
+            total_work=result["total"]*(2 if self.verify else 1)
             now=time.monotonic()
             # Sample wall-clock progress, including verification, so the ETA
             # includes real overhead rather than optimistic raw I/O speed.
             if not self.history or now-self.history[-1][0]>=.4:
-                self.history.append((now,result["processed"],result["copied"]+result["inflight"]))
+                self.history.append((now,work,result["copied"]+result["inflight"]))
                 while len(self.history)>2 and now-self.history[0][0]>12:
                     self.history.popleft()
             if len(self.history)>1:
@@ -383,8 +385,11 @@ class Transfer:
                 span=t1-t0
                 effective=max(0.,(p1-p0)/span) if span>=.5 else 0.
                 self.rate=max(0.,(c1-c0)/span) if span>=.5 else 0.
-                self.eta=(max(0,result["total"]-result["processed"])/effective if effective>0 else None)
-            if self.paused or result["conflict"] or result["phase"] in ("Scanning","Cancelled","Incomplete","Completed"):
+                self.eta=(max(0,total_work-work)/effective if effective>0 else None)
+            else:
+                self.rate=0.
+                self.eta=None
+            if self.paused or result["conflict"] or result["phase"] in ("Scanning","Cancelled","Incomplete","Completed","Completed with warnings"):
                 result["rate"]=0.
                 result["eta"]=None
             else:
@@ -453,7 +458,7 @@ class Transfer:
 
     def copy_one(self,item,dest,handle):
         self.checkpoint()
-        self.update(current=readable(item.source),phase="Copying",inflight=0)
+        self.update(current=readable(item.source),phase="Copying",inflight=0,verify_inflight=0)
         fd=dest.directory(item.parts[:-1])
         source=tempfd=None
         temp=None
@@ -482,8 +487,9 @@ class Transfer:
             space=os.fstatvfs(fd)
             if space.f_bavail*space.f_frsize<item.size:
                 raise OSError(errno.ENOSPC,"Insufficient destination free space.")
-            temp=".lwt-copy-"+secrets.token_hex(16)+".part"
-            tempfd=os.open(temp,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600,dir_fd=fd)
+            candidate=".lwt-copy-"+secrets.token_hex(16)+".part"
+            tempfd=os.open(candidate,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600,dir_fd=fd)
+            temp=candidate
             temp_identity=identity(os.fstat(tempfd))
             digest=hashlib.sha256() if self.verify else None
             os.lseek(source,0,os.SEEK_SET)
@@ -520,7 +526,7 @@ class Transfer:
             verified=False
             if digest:
                 self.update(phase="Verifying destination")
-                check=digest_fd(tempfd,self.checkpoint)
+                check=digest_fd(tempfd,self.checkpoint,lambda n:self.increment(verify_inflight=n))
                 if check!=digest.hexdigest() or os.fstat(tempfd).st_size!=item.size:
                     raise ValueError("Destination SHA-256 verification failed.")
                 verified=True
@@ -554,9 +560,12 @@ class Transfer:
             except OSError as exc:
                 self.increment(warnings=1)
                 self.record(handle,"directory_sync_warning",reason=str(exc))
-            self.increment(copied=item.size,verified=item.size if verified else 0,done=1,
-                           renamed=int(name!=item.parts[-1]))
-            self.update(inflight=0)
+            with self.condition:
+                self.stats["copied"]+=item.size
+                self.stats["verified"]+=item.size if verified else 0
+                self.stats["done"]+=1
+                self.stats["renamed"]+=int(name!=item.parts[-1])
+                self.stats["inflight"]=self.stats["verify_inflight"]=0
             self.record(handle,"copied",source=str(item.source),
                         destination=str(self.destination.joinpath(*item.parts[:-1],name)),
                         bytes=item.size,sha256=digest.hexdigest() if digest else None,
@@ -575,7 +584,7 @@ class Transfer:
             if source is not None:
                 os.close(source)
             os.close(fd)
-            self.update(inflight=0)
+            self.update(inflight=0,verify_inflight=0)
 
     def run(self):
         self.started=time.monotonic()
