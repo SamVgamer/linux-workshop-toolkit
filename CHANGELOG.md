@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0-alpha (development)
+
+- Add standalone Super Sort with graphical named profiles, ordered rules, JSON import/export, optional recursive scanning and read-only preview followed by a revalidated sort plan. Reuse Super Copy's verified Copy/Move, conflict handling, progress and logging. Leave unmatched files and source folders alone; keep Workshop Sort and all 29 workshop utilities unchanged.
+- Use monitor-aware initial window sizing for the three apps. Compact standalone setup and result pages and pin main action controls outside the page scroller.
+- Add standalone sort registration and real-file, profile-editor, preview and GTK regression tests.
+
 ## 0.14.3-alpha (development)
 
 - Distinguish unsupported Unix permission changes on SMB/GVFS from actual transfer failures. Display a successful completion when this is the only warning, while retaining affected-file counts, errno, and detailed metadata warning records. Keep timestamps, other errors, omissions and retained move originals visible as warnings or incomplete results. No changes to copy, verification, sync or source-deletion safeguards.
