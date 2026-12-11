@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Non-destructive smoke test: temporary sample files only, never physical drives.
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+for script in "$root/install.sh" "$root/uninstall.sh" "$root/tools/"*; do bash -n "$script"; done
+echo "Bash syntax passed."
+listing=$(bash "$root/tools/Tools" --list)
+grep -q "^Rescue " <<< "$listing"
+grep -q "^Sort " <<< "$listing"
+printf "0\n" | bash "$root/tools/Tools" >/dev/null
+echo "Menu discovery and exit passed."
+installed="${XDG_DATA_HOME:-$HOME/.local/share}/linux-workshop-toolkit/.venv/bin/organize"
+if [[ -x $installed ]]; then organize="$installed"; elif command -v organize >/dev/null; then organize=$(command -v organize); else
+    echo "Organize not available; run install.sh and repeat the smoke test." >&2; exit 1
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export RECOVERY_SOURCE="$tmp/source" RECOVERY_OUTPUT="$tmp/output"
+mkdir -p "$RECOVERY_SOURCE"/{A,B,AppData} "$RECOVERY_OUTPUT"
+printf "first document\n" > "$RECOVERY_SOURCE/A/test.pdf"
+printf "second document\n" > "$RECOVERY_SOURCE/B/test.pdf"
+printf "image\n" > "$RECOVERY_SOURCE/A/photo.jpg"
+printf "sheet\n" > "$RECOVERY_SOURCE/A/sheet.xlsx"
+printf "excluded\n" > "$RECOVERY_SOURCE/AppData/excluded.pdf"
+config="$root/config/organize.yaml"
+"$organize" check "$config"
+"$organize" sim "$config"
+[[ -z $(find "$RECOVERY_OUTPUT" -mindepth 1 -print -quit) ]]
+"$organize" run "$config"
+[[ -f $RECOVERY_SOURCE/A/test.pdf && -f $RECOVERY_SOURCE/B/test.pdf ]]
+[[ -f $RECOVERY_OUTPUT/Pictures/photo.jpg && -f $RECOVERY_OUTPUT/Spreadsheets/sheet.xlsx ]]
+[[ ! -e $RECOVERY_OUTPUT/Documents/excluded.pdf ]]
+[[ $(find "$RECOVERY_OUTPUT/Documents" -maxdepth 1 -type f -name "*.pdf" | wc -l) -eq 2 ]]
+grep -qx "first document" "$RECOVERY_OUTPUT/Documents/"*.pdf
+grep -qx "second document" "$RECOVERY_OUTPUT/Documents/"*.pdf
+echo "Sort simulation, copying, conflict renaming, exclusions and source preservation passed."
+echo "Rescue still requires a separate spare-drive test; no block devices were accessed."
