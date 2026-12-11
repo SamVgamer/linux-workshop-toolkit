@@ -585,6 +585,35 @@ def result_lines(results):
 
 
 def result_window(run, summary=None):
+    import gui_bridge as bridge
+    if bridge.active():
+        charts=[("Throughput (MB/s)","storage_bw","MB/s"),("IOPS","storage_iops","IOPS"),
+                ("Mean I/O latency (ms)","storage_latency","ms"),("Drive temperature (°C)","drive_temp","°C")]
+        def data():
+            frames,results=run.snapshot()
+            table=[["Workload","Read MB/s","Write MB/s","Read IOPS","Write IOPS","Mean R/W ms","P99 clat R/W ms"]]
+            for row in ROWS:
+                r,w=results.get((row,"read")),results.get((row,"write"))
+                def pair(key,digits):
+                    return " / ".join(fmt(getattr(v,key) if v else None,digits) for v in (r,w))
+                table.append([row,fmt(r.mbps if r else None),fmt(w.mbps if w else None),
+                              fmt(r.iops if r else None,0),fmt(w.iops if w else None,0),
+                              pair("latency_ms",3),pair("p99_ms",3)])
+            peak=max((r.value for _,readings in frames for r in readings.values()
+                      if r.group=="drive_temp" and r.value is not None),default=None)
+            metrics=[("Peak sampled drive temperature",sensors.value_text(peak,"°C")),
+                     ("Completed workloads",f"{len(results)}/8"),("Elapsed",f"{run.elapsed:.1f}s")]
+            return frames,table,metrics,len(results)
+        def snapshot():
+            frames,table,metrics,count=data()
+            return {"detail":(run.phase.label if run.phase else "Preparing")+" • "+run.target.description()
+                    +("\n"+run.reason if run.reason else ""), "frames":frames,"charts":charts,
+                    "metrics":metrics,"table":table,"fraction":count/8}
+        if summary is None:
+            return bridge.monitor(run,"Storage benchmark",snapshot)
+        frames,table,metrics,_=data()
+        return bridge.report("Storage Benchmark",summary,status=summary.splitlines()[0],
+                             charts=charts,frames=frames,metrics=metrics,table=table)
     import gi
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, GLib, Gio, Gdk
