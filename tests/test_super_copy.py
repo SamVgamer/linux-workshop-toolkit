@@ -67,6 +67,101 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(copied["verified"])
         self.assertEqual(copied["sha256"],hashlib.sha256(content).hexdigest())
 
+    def test_move_forces_verification_and_removes_only_verified_originals(self):
+        source=self.source/"Report.pdf"
+        source.write_bytes(b"new")
+        (self.source/"empty").mkdir()
+        folder=self.dest/"source"
+        folder.mkdir()
+        (folder/"Report.pdf").write_bytes(b"old")
+        result=self.run_job(move=True,verify=False)
+        self.assertEqual(result["phase"],"Completed",result)
+        self.assertEqual(result["verified"],3)
+        self.assertEqual(result["moved"],3)
+        self.assertEqual(result["moved_files"],1)
+        self.assertFalse(self.source.exists())
+        self.assertEqual(result["removed_dirs"],2)
+        self.assertEqual((folder/"Report.pdf").read_bytes(),b"old")
+        self.assertEqual((folder/"Report (1).pdf").read_bytes(),b"new")
+        self.assertTrue((folder/"empty").is_dir())
+        events=[r["event"] for r in self.records()]
+        self.assertLess(events.index("copied"),events.index("move_pending"))
+        self.assertLess(events.index("move_pending"),events.index("moved"))
+
+    def test_move_skip_identical_retains_original(self):
+        source=self.source/"a"
+        source.write_bytes(b"same")
+        folder=self.dest/"source"
+        folder.mkdir()
+        (folder/"a").write_bytes(b"same")
+        result=self.run_job(move=True,skip_identical=True)
+        self.assertEqual(result["phase"],"Completed with warnings",result)
+        self.assertEqual(result["skipped"],1)
+        self.assertEqual(result["moved_files"],0)
+        self.assertEqual(source.read_bytes(),b"same")
+
+    def test_move_failed_verification_keeps_original(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        with patch.object(engine,"digest_fd",return_value="bad-digest"):
+            result=self.run_job([source],move=True)
+        self.assertEqual(result["phase"],"Incomplete",result)
+        self.assertEqual(source.read_bytes(),b"safe")
+        self.assertEqual(result["moved_files"],0)
+        self.assertFalse(list(self.dest.iterdir()))
+
+    def test_move_failed_destination_sync_preserves_original(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        original=os.fsync
+        def fail_directory(fd):
+            if engine.stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError("simulated unsupported directory sync")
+            return original(fd)
+        with patch.object(engine.os,"fsync",side_effect=fail_directory):
+            result=self.run_job([source],move=True)
+        self.assertEqual(result["phase"],"Incomplete",result)
+        self.assertEqual(result["moved_files"],0)
+        self.assertEqual(source.read_bytes(),b"safe")
+        self.assertEqual((self.dest/"a").read_bytes(),b"safe")
+
+    def test_move_cancellation_before_unlink_preserves_original(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        run=engine.Transfer([source],self.dest,self.log,move=True)
+        original=engine.remove_verified_source
+        def cancel_before_remove(*args):
+            run.request_cancel()
+            return original(*args)
+        with patch.object(engine,"remove_verified_source",side_effect=cancel_before_remove):
+            run.run()
+        self.assertEqual(run.snapshot()["phase"],"Cancelled")
+        self.assertEqual(run.snapshot()["moved_files"],0)
+        self.assertEqual(source.read_bytes(),b"safe")
+        self.assertEqual((self.dest/"a").read_bytes(),b"safe")
+
+    def test_move_changed_published_destination_retains_original(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        original=engine.remove_verified_source
+        def change_before_remove(*args):
+            (self.dest/"a").write_bytes(b"changed")
+            return original(*args)
+        with patch.object(engine,"remove_verified_source",side_effect=change_before_remove):
+            result=self.run_job([source],move=True)
+        self.assertEqual(result["phase"],"Incomplete",result)
+        self.assertIn("destination changed",result["reason"].lower())
+        self.assertEqual(source.read_bytes(),b"safe")
+        self.assertEqual(result["moved_files"],0)
+
+    def test_move_into_own_tree_rejected(self):
+        source=self.dest/"a"
+        source.write_bytes(b"original")
+        result=self.run_job([source],move=True)
+        self.assertEqual(result["phase"],"Incomplete")
+        self.assertEqual(source.read_bytes(),b"original")
+        self.assertEqual(list(self.dest.iterdir()),[source])
+
     def test_multi_source_collision_and_identical_policy(self):
         a=self.source/"report.txt"
         a.write_text("same")
@@ -263,6 +358,19 @@ class EngineTests(unittest.TestCase):
                     controller["add_paths"]([str(source)])
                     controller["destination"].set_text(str(self.dest))
                     self.assertTrue(controller["start"].get_sensitive())
+                    controller["verify"].set_active(False)
+                    controller["operation"].set_selected(1)
+                    self.assertTrue(controller["verify"].get_active())
+                    self.assertFalse(controller["verify"].get_sensitive())
+                    self.assertEqual(controller["start"].get_label(),"Start move")
+                    controller["start"].emit("clicked")
+                    self.assertIsNotNone(controller["state"]["dialog"])
+                    controller["state"]["dialog"].response(Gtk.ResponseType.CANCEL)
+                    self.assertIsNone(controller["state"]["run"])
+                    self.assertTrue(source.exists())
+                    controller["operation"].set_selected(0)
+                    self.assertFalse(controller["verify"].get_active())
+                    controller["verify"].set_active(True)
                     controller["start"].emit("clicked")
                     deadline=time.monotonic()+10
                     def tick():
