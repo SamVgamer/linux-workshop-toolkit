@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.14.2-alpha (development; not a stable release).**
+**Current version: 0.14.3-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.14.2-alpha`. If the repository is private, GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.14.3-alpha`. If the repository is private, GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -35,6 +35,8 @@ Choose Copy or Move before starting. Copy is the default on each launch. Move re
 Progress is based on bytes transferred, with skipped bytes accounted for separately in the processed progress bar. Live figures include transfer rate, remaining time (rolling estimate that includes verification work), files processed, renamed conflicts, verified bytes and skipped files. Pause/resume is in-session only; cancel preserves published files and cleans the current temporary file. No resume across app restart.
 
 The shared Python transfer engine scans first, refuses overlapping folder trees, nested mounts, destination symlinks and special-file writes, and checks source identity/metadata before and after copying. Symbolic links and special source files inside folders are excluded and logged. Each regular file is written to an exclusive temporary file, synced, optionally reread and SHA-256-verified (default), then atomically published with no-clobber rename or hardlink fallback. The destination filesystem must support one of those operations. Failures stop the job and preserve completed files. Directory creation is not transactional; empty directories can remain after cancellation. Normal file mode and modification time are attempted independently. Explicit unsupported-operation errors (such as SMB/GVFS rejecting Unix permissions) become logged warnings even in Move mode; other metadata errors still stop a move. Unsupported metadata does not relax checksum verification or file/directory sync requirements. Basic permissions or timestamps may be lost on such filesystems; ACLs, ownership, xattrs, symlink/hardlink relationships and sparse allocation are not preserved. Verification checks file contents through the filesystem, not independent physical-media readback. Never use it on a failing original recovery drive.
+
+The result screen reports unsupported Unix permission changes separately from other warnings and transfer errors. A completed job with only this filesystem limitation displays Completed; affected-file counts and full warning records remain visible. Timestamp loss, other warnings, skipped move originals and excluded entries retain the warning result.
 
 JSONL transfer logs include source/destination filenames, byte counts, SHA-256 digests when enabled, skipped/excluded entries and warnings. Settings and logs remain after uninstall. Super Sort is planned for the next alpha.
 
