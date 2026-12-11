@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0-alpha (development)
+
+- Drive Health: Zenity disk picker and GTK 4 SMART dashboard with Good, Caution, Bad and Unknown ratings, temperature, available metrics and raw report. Recognized SATA, NVMe and SCSI data; USB passthrough attempted where appropriate.
+- Mount: select raw image and filesystem graphically; require read-only loop device and read-only mount. Print detach commands.
+- ToolsUpdate: fetch the private repository's alpha channel using authenticated Git, show version and commit, and request confirmation before installation.
+- ToolsRepair: reinstall the local cached payload and dependencies, preserving user configuration.
+- ToolsVersion: display installed version and path. Tools menu supports friendly labels while retaining direct command names.
+- Installer adds SMART, GTK and Git dependencies and caches a repair package. Existing Rescue and Sort scripts and default sorting rules are unchanged.
+- Synthetic SMART classifier tests added; hardware and GUI validation remains necessary.
+
 ## 0.1.0-alpha (development)
 
 - Rescue: graphical drive, output directory, image name and confirmation dialogs; DDrescue direct access, three retries, logical sector sizing and ownership cleanup.
