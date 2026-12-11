@@ -1,0 +1,24 @@
+name: Alpha smoke tests
+on:
+  push:
+    branches: ['development/**', alpha]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Bash and Python syntax
+        run: |
+          for f in install.sh uninstall.sh tools/* tests/smoke.sh; do bash -n "$f" || exit 1; done
+          python3 -m py_compile support/drive_health.py tests/test_drive_health.py
+      - name: Test SMART classifications
+        run: python3 tests/test_drive_health.py
+      - name: Test bundled Organize rules and menu
+        run: |
+          python3 -m venv /tmp/lwt-ci
+          /tmp/lwt-ci/bin/python -m pip install organize-tool==3.4.0
+          PATH="/tmp/lwt-ci/bin:$PATH" bash tests/smoke.sh
