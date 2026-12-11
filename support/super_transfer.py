@@ -1,7 +1,8 @@
 """Verified, non-overwriting file operations shared by the standalone suite apps.
 
 All data writes use an exclusive temporary file in the destination directory.
-Publishing never overwrites an existing name. Source files are never modified.
+Publishing never overwrites an existing name. Copy does not modify source files.
+Move removes a source only after verified, synced destination publication.
 """
 from dataclasses import dataclass
 import ctypes
@@ -69,6 +70,7 @@ class Item:
     size: int
     mode: int
     mtime_ns: int
+    parent_identity: tuple
 
 
 @dataclass
@@ -78,9 +80,10 @@ class Plan:
     source_dirs: set
     total: int
     excluded: list
+    source_folders: list
 
 
-def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:None):
+def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:None, move=False):
     if not sources:
         raise ValueError("Select at least one source file or folder.")
     dest=Path(destination).resolve(strict=True)
@@ -109,14 +112,16 @@ def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:
         if stat.S_ISDIR(st.st_mode):
             if identity(st) in dest_ancestors or dest==path or dest in path.parents:
                 raise ValueError("Source and destination folder trees must not overlap.")
-    plan=Plan([],[],set(),0,[])
+        elif move and any(identity(parent.stat())==identity(dest.stat()) for parent in path.parents):
+            raise ValueError("Cannot move a selected file into its own destination tree.")
+    plan=Plan([],[],set(),0,[],[])
     seen_dirs=set()
     for root,initial in roots:
         checkpoint()
         if stat.S_ISREG(initial.st_mode):
             if fingerprint(root.lstat())!=fingerprint(initial):
                 raise ValueError("Source changed during scanning: "+readable(root))
-            plan.files.append(Item(root,(root.name,),fingerprint(initial),initial.st_size,initial.st_mode,initial.st_mtime_ns))
+            plan.files.append(Item(root,(root.name,),fingerprint(initial),initial.st_size,initial.st_mode,initial.st_mtime_ns,identity(root.parent.stat())))
             plan.total+=initial.st_size
             on_scan(len(plan.files),plan.total)
             continue
@@ -145,6 +150,7 @@ def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:
                 seen_dirs.add(current)
                 plan.source_dirs.add(current)
                 plan.dirs.append(validate_relative(parts))
+                plan.source_folders.append((path,current,identity(path.parent.stat()),source_mount))
                 with os.scandir(fd) as entries:
                     for entry in entries:
                         checkpoint()
@@ -154,7 +160,7 @@ def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:
                         if stat.S_ISDIR(st.st_mode):
                             pending.append((child,rel,identity(st)))
                         elif stat.S_ISREG(st.st_mode):
-                            plan.files.append(Item(child,rel,fingerprint(st),st.st_size,st.st_mode,st.st_mtime_ns))
+                            plan.files.append(Item(child,rel,fingerprint(st),st.st_size,st.st_mode,st.st_mtime_ns,current))
                             plan.total+=st.st_size
                             on_scan(len(plan.files),plan.total)
                         else:
@@ -241,7 +247,7 @@ class Destination:
         finally:
             os.close(current)
 
-    def directory(self,parts):
+    def directory(self,parts,sync=False):
         self.check_root()
         fd=os.dup(self.fd)
         try:
@@ -258,6 +264,12 @@ class Destination:
                 except BaseException:
                     os.close(child)
                     raise
+                if sync:
+                    try:
+                        os.fsync(fd)
+                    except BaseException:
+                        os.close(child)
+                        raise
                 os.close(fd)
                 fd=child
             return fd
@@ -298,6 +310,67 @@ def source_unchanged(item,fd):
         raise ValueError("Source changed during transfer: "+readable(item.source))
 
 
+def remove_verified_source(item,sourcefd,dest,fd,name,published,checkpoint):
+    """Only unlink the original regular file after rechecking both names.
+
+    This is not a transaction spanning two filesystems; other programs must
+    not change the selected files/directories while a move is in progress.
+    """
+    checkpoint()
+    visible=dest.directory(item.parts[:-1])
+    parent=None
+    try:
+        if identity(os.fstat(visible))!=identity(os.fstat(fd)):
+            raise ValueError("Destination directory changed; source retained.")
+        current=present(visible,name)
+        if current is None or fingerprint(current)!=fingerprint(published):
+            raise ValueError("Verified destination changed; source retained.")
+        parent=os.open(item.source.parent,DIR_FLAGS)
+        if identity(os.fstat(parent))!=item.parent_identity:
+            raise ValueError("Source parent changed; source retained.")
+        source_unchanged(item,sourcefd)
+        current=present(parent,item.source.name)
+        if current is None or fingerprint(current)!=item.expected:
+            raise ValueError("Source changed; source retained.")
+        checkpoint()
+        os.unlink(item.source.name,dir_fd=parent)
+    finally:
+        if parent is not None:
+            os.close(parent)
+        os.close(visible)
+
+
+def remove_empty_source_folder(path,expected,parent_expected,expected_mount):
+    """Remove an original scanned directory only if still empty."""
+    parent=os.open(path.parent,DIR_FLAGS)
+    child=None
+    try:
+        if identity(os.fstat(parent))!=parent_expected:
+            raise ValueError("Source directory parent changed.")
+        current=present(parent,path.name)
+        if current is None:
+            return False
+        if identity(current)!=expected or not stat.S_ISDIR(current.st_mode):
+            raise ValueError("Source directory changed.")
+        child=os.open(path.name,DIR_FLAGS,dir_fd=parent)
+        if identity(os.fstat(child))!=expected or mount_id(child)!=expected_mount:
+            raise ValueError("Source directory identity or mount changed.")
+        # Never remove a mounted filesystem root.
+        if mount_id(parent)!=expected_mount:
+            return False
+        try:
+            os.rmdir(path.name,dir_fd=parent)
+        except OSError as exc:
+            if exc.errno in (errno.ENOTEMPTY,errno.EEXIST):
+                return False
+            raise
+        return True
+    finally:
+        if child is not None:
+            os.close(child)
+        os.close(parent)
+
+
 def identical(item,sourcefd,fd,name,existing,checkpoint):
     if not stat.S_ISREG(existing.st_mode) or existing.st_size!=item.size:
         return False
@@ -329,14 +402,15 @@ def log_path(sources,destination):
 
 class Transfer:
     """Threaded controller; snapshots and conflict answers are GUI-neutral."""
-    def __init__(self,sources,destination,log,policy="keep_all",verify=True,skip_identical=False):
+    def __init__(self,sources,destination,log,policy="keep_all",verify=True,skip_identical=False,move=False):
         if policy not in POLICIES:
             raise ValueError("Unknown conflict policy.")
         self.sources=tuple(Path(p) for p in sources)
         self.destination=Path(destination)
         self.log=Path(log)
         self.policy=policy
-        self.verify=bool(verify)
+        self.move=bool(move)
+        self.verify=bool(verify) or self.move
         self.skip_identical=bool(skip_identical)
         self.cancel=threading.Event()
         self.finished=threading.Event()
@@ -347,7 +421,7 @@ class Transfer:
         self.stats=dict(phase="Scanning",total=0,scanned=0,files=0,done=0,copied=0,
                         inflight=0,verified=0,verify_inflight=0,skipped=0,skipped_bytes=0,renamed=0,
                         errors=0,excluded=0,current="",conflict=None,reason=None,
-                        warnings=0)
+                        warnings=0,moved=0,moved_files=0,removed_dirs=0,retained_dirs=0)
         self.history=deque()
         self.started=0.
         self.last_snapshot=0.
@@ -461,7 +535,7 @@ class Transfer:
     def copy_one(self,item,dest,handle):
         self.checkpoint()
         self.update(current=readable(item.source),phase="Copying",inflight=0,verify_inflight=0)
-        fd=dest.directory(item.parts[:-1])
+        fd=dest.directory(item.parts[:-1],sync=self.move)
         source=tempfd=None
         temp=None
         try:
@@ -522,6 +596,8 @@ class Transfer:
                 os.fchmod(tempfd,stat.S_IMODE(item.mode)&0o777)
                 os.utime(tempfd,ns=(item.mtime_ns,item.mtime_ns))
             except OSError as exc:
+                if self.move:
+                    raise ValueError("Cannot preserve basic file metadata; source retained: "+str(exc)) from exc
                 self.increment(warnings=1)
                 self.record(handle,"metadata_warning",source=str(item.source),reason=str(exc))
             os.fsync(tempfd)
@@ -557,9 +633,11 @@ class Transfer:
             published=present(fd,name)
             if published is None or identity(published)!=temp_identity:
                 raise ValueError("Published destination identity changed.")
+            sync_error=None
             try:
                 os.fsync(fd)
             except OSError as exc:
+                sync_error=exc
                 self.increment(warnings=1)
                 self.record(handle,"directory_sync_warning",reason=str(exc))
             with self.condition:
@@ -572,6 +650,21 @@ class Transfer:
                         destination=str(self.destination.joinpath(*item.parts[:-1],name)),
                         bytes=item.size,sha256=digest.hexdigest() if digest else None,
                         verified=verified,renamed=name!=item.parts[-1])
+            if self.move:
+                if not verified or sync_error is not None:
+                    raise ValueError("Destination could not be verified and synced; original retained.")
+                self.update(phase="Removing verified original")
+                # Preserve a durable record before changing the source. If
+                # logging fails, the source remains and the job stops.
+                self.record(handle,"move_pending",source=str(item.source),
+                            destination=str(self.destination.joinpath(*item.parts[:-1],name)),
+                            sha256=digest.hexdigest())
+                os.fsync(handle.fileno())
+                remove_verified_source(item,source,dest,fd,name,published,self.checkpoint)
+                self.increment(moved=item.size,moved_files=1)
+                self.record(handle,"moved",source=str(item.source),
+                            destination=str(self.destination.joinpath(*item.parts[:-1],name)),
+                            bytes=item.size,sha256=digest.hexdigest())
         finally:
             if tempfd is not None:
                 os.close(tempfd)
@@ -595,11 +688,11 @@ class Transfer:
             with self.log.open("a",encoding="utf-8") as handle:
                 self.record(handle,"started",sources=[str(p) for p in self.sources],
                             destination=str(self.destination),policy=self.policy,verify=self.verify,
-                            skip_identical=self.skip_identical)
+                            skip_identical=self.skip_identical,move=self.move)
                 try:
                     dest=Destination(self.destination,set())
                     plan=build_plan(self.sources,self.destination,self.checkpoint,
-                                    lambda n,b:self.update(scanned=n,total=b))
+                                    lambda n,b:self.update(scanned=n,total=b),move=self.move)
                     self.update(total=plan.total,files=len(plan.files),excluded=len(plan.excluded),phase="Preparing folders")
                     for path,reason in plan.excluded:
                         self.record(handle,"excluded",source=path,reason=reason)
@@ -609,16 +702,39 @@ class Transfer:
                         raise ValueError("Destination aliases a source folder.")
                     for parts in plan.dirs:
                         self.checkpoint()
-                        fd=dest.directory(parts)
-                        os.close(fd)
+                        fd=dest.directory(parts,sync=self.move)
+                        try:
+                            if self.move:
+                                os.fsync(fd)
+                        finally:
+                            os.close(fd)
                     for item in plan.files:
                         self.checkpoint()
                         # Fail closed on a changed path, write or verification
                         # error. Previously completed files stay in place.
                         self.copy_one(item,dest,handle)
-                    self.update(phase="Completed" if not plan.excluded and not self.stats["warnings"] else "Completed with warnings")
+                    if self.move:
+                        self.update(phase="Cleaning empty source folders")
+                        # A cancelled or failed move leaves the directory
+                        # tree alone. Skipped and excluded files keep their
+                        # original folders. Only scanned empty directories
+                        # can be removed, deepest first.
+                        for path,expected,parent_expected,expected_mount in reversed(plan.source_folders):
+                            self.checkpoint()
+                            try:
+                                if remove_empty_source_folder(path,expected,parent_expected,expected_mount):
+                                    self.increment(removed_dirs=1)
+                                    self.record(handle,"removed_empty_folder",source=str(path))
+                                else:
+                                    self.increment(retained_dirs=1)
+                            except (OSError,ValueError) as exc:
+                                self.increment(warnings=1,retained_dirs=1)
+                                self.record(handle,"source_folder_retained",source=str(path),reason=str(exc))
+                    self.update(phase="Completed" if not plan.excluded and not self.stats["warnings"]
+                                and not (self.move and (self.stats["skipped"] or self.stats["retained_dirs"]))
+                                else "Completed with warnings")
                 except Cancelled:
-                    self.update(phase="Cancelled",reason="Cancelled; completed files retained.")
+                    self.update(phase="Cancelled",reason="Cancelled; completed destination files retained. Unmoved originals remain.")
                 except (OSError,ValueError,RuntimeError) as exc:
                     self.increment(errors=1)
                     self.update(phase="Incomplete",reason=str(exc))
