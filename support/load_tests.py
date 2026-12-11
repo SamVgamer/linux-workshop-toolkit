@@ -609,17 +609,17 @@ def stress_progress_window(monitor):
 
     def activate(application):
         window = Gtk.ApplicationWindow(application=application)
-        window.set_title("Linux Workshop Toolkit — Stress Test")
+        window.set_title("Linux Workshop Toolkit — " + getattr(monitor.telemetry, "title", "CPU Stress Test"))
         window.set_default_size(1030, 820)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=15)
         for setter in (outer.set_margin_top, outer.set_margin_bottom,
                        outer.set_margin_start, outer.set_margin_end):
             setter(20)
-        title = Gtk.Label(label="CPU stress test", xalign=0)
+        title = Gtk.Label(label=getattr(monitor.telemetry, "title", "CPU stress test"), xalign=0)
         title.add_css_class("title-2")
         outer.append(title)
         outer.append(Gtk.Label(label=f"{monitor.workers} workers • {monitor.load}% target per worker "
-                                     f"• {monitor.seconds // 60} minute(s)", xalign=0, wrap=True))
+                                     f"• {monitor.seconds}s", xalign=0, wrap=True))
         if monitor.telemetry.cpus is not None:
             outer.append(Gtk.Label(label="Pinned logical CPUs: " + ", ".join(map(str, monitor.telemetry.cpus)),
                                    xalign=0, wrap=True))
@@ -648,7 +648,7 @@ def stress_progress_window(monitor):
         outer.append(telemetry)
         graph_refresh = None
         if monitor.telemetry.recorder is not None:
-            charts, graph_refresh = sensors.stress_graphs(Gtk, monitor.limit)
+            charts, graph_refresh = sensors.stress_graphs(Gtk, monitor.limit, reference)
             scroll = Gtk.ScrolledWindow(vexpand=True)
             scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
             scroll.set_child(charts)
@@ -689,7 +689,7 @@ def stress_progress_window(monitor):
                 graph_refresh(monitor.telemetry.recorder.history())
                 last_graph = seconds
             elapsed.set_text(f"Elapsed: {seconds // 60:02d}:{seconds % 60:02d} / "
-                             f"{monitor.seconds // 60:02d}:00")
+                             f"{monitor.seconds // 60:02d}:{monitor.seconds % 60:02d}")
             bar.set_fraction(min(1., duration / monitor.seconds))
             stopping = monitor.cancel.is_set() or bool(monitor.reason)
             cancel.set_sensitive(not stopping)
@@ -697,9 +697,10 @@ def stress_progress_window(monitor):
             status.remove_css_class("warning")
             if warning and not stopping:
                 status.add_css_class("warning")
-            status.set_text(monitor.reason or ("Stopping — waiting for stress-ng to exit..."
+            status.set_text(monitor.reason or ("Stopping — waiting for workload to exit..."
                             if stopping else warning or "Running — monitoring CPU temperature"))
             if monitor.finished.is_set():
+                window.destroy()
                 application.quit()
                 return False
             return True
@@ -836,14 +837,14 @@ def stress_test():
     print(summary)
     if graphical():
         try:
-            stress_result_window(status, summary, frames, limit)
+            stress_result_window(status, summary, frames, limit, reference)
         except (ImportError, RuntimeError, ValueError, OSError) as error:
             print("Result window unavailable: " + str(error))
             dialog("info" if status == "PASS" else "warning", "Stress Test — result", summary)
     return 0 if status.startswith("PASS") else 1
 
 
-def stress_result_window(status, summary, frames, limit):
+def stress_result_window(status, summary, frames, limit, reference=None, title="Stress Test Result"):
     import gi
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, Gio, Gdk
@@ -853,15 +854,15 @@ def stress_result_window(status, summary, frames, limit):
                           flags=Gio.ApplicationFlags.NON_UNIQUE)
     def activate(application):
         window = Gtk.ApplicationWindow(application=application)
-        window.set_title("Linux Workshop Toolkit — Stress Test Result")
+        window.set_title("Linux Workshop Toolkit — " + title)
         window.set_default_size(1030, 820)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         for setter in (outer.set_margin_top, outer.set_margin_bottom,
                        outer.set_margin_start, outer.set_margin_end):
             setter(20)
         css = Gtk.CssProvider()
-        color = "#1672bd" if status == "PASS" else "#c92b35" if status.startswith("FAIL") else "#e4b526"
-        fg = "#ffffff" if status == "PASS" or status.startswith("FAIL") else "#191919"
+        color = "#1672bd" if status in ("PASS", "COMPLETED") else "#c92b35" if status.startswith("FAIL") else "#e4b526"
+        fg = "#ffffff" if status in ("PASS", "COMPLETED") or status.startswith("FAIL") else "#191919"
         css.load_from_data((".stress-result { background-color: " + color +
                             "; color: " + fg + "; border-radius: 10px; padding: 14px;"
                             " font-weight: bold; font-size: 24px; }").encode())
@@ -872,7 +873,7 @@ def stress_result_window(status, summary, frames, limit):
         outer.append(banner)
         scroll = Gtk.ScrolledWindow(vexpand=True)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        charts, refresh = sensors.stress_graphs(Gtk, limit)
+        charts, refresh = sensors.stress_graphs(Gtk, limit, reference)
         body.append(charts)
         refresh(frames)
         detail = Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True)
