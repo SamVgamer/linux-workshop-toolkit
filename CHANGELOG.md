@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1-alpha (development)
+
+- Add explicit Copy/Move selection to Super Copy. Move requires confirmation and destination SHA-256 verification and sync before removing the original. Skips and failed files retain originals; only scanned empty source folders are cleaned up after a completed move.
+- Report verified bytes, moved files, and retained/removed folders. Keep Copy as the default and preserve its separate verification setting. Add regression tests for sync failure, destination changes, cancellation and move confirmation.
+
 ## 0.14.0-alpha (development)
 
 - Add standalone Super Copy with dedicated desktop registration and icon; keep the 29 Workshop Toolkit utilities and their existing frontends unchanged.
