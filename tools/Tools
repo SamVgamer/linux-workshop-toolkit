@@ -25,7 +25,7 @@ list_tools() {
         paths+=("$path") names+=("$name") labels+=("${label:-$name}") descriptions+=("$desc") categories+=("$category")
     done
     # Stable ordering for built-in categories; discover future categories too.
-    for candidate in "Hardware & Diagnostics" "Data Recovery & File Management" "Toolkit Management" "${categories[@]}"; do
+    for candidate in "Hardware & Diagnostics" "Hardware Testing" "Stress Testing" "Benchmarks" "Data Recovery & File Management" "Toolkit Management" "${categories[@]}"; do
         found=0
         for category in "${categories[@]}"; do
             [[ $category != "$candidate" ]] || found=1
