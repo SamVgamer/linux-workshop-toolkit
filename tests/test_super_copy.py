@@ -436,6 +436,7 @@ class EngineTests(unittest.TestCase):
                 try:
                     window,controller=app.create_window(gtk_app,Gtk,GLib,Gio,Gdk,Pango,ROOT)
                     window.present()
+                    self.assertIs(controller["start"].get_parent(),controller["page_actions"]["config"])
                     controller["add_paths"]([str(source)])
                     controller["destination"].set_text(str(self.dest))
                     self.assertTrue(controller["start"].get_sensitive())
@@ -465,6 +466,7 @@ class EngineTests(unittest.TestCase):
                                 self.assertEqual(result["verified"],len("new content"))
                                 self.assertEqual((self.dest/"Example (1).txt").read_text(),"new content")
                                 self.assertEqual((self.dest/"Example.txt").read_text(),"existing")
+                                self.assertIsNotNone(controller["page_actions"]["result"].get_first_child())
                                 seen.append("completed")
                                 window.close()
                                 gtk_app.quit()
