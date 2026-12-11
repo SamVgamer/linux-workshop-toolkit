@@ -61,6 +61,21 @@ def validate_folders(source, target, copy=False):
                              ". Select a folder without additional mounted filesystems.")
     if not os.access(source, os.R_OK | os.X_OK) or not os.access(target, os.R_OK | os.X_OK):
         raise ValueError("Both folders must be readable and accessible.")
+    # A bind-mounted alias can refer to a descendant even when canonical
+    # path strings do not overlap. Compare directory identities as well.
+    if source.stat().st_dev == target.stat().st_dev:
+        for a, b in ((source, target), (target, source)):
+            wanted = b.stat()
+            for parent, dirs, _ in os.walk(a, followlinks=False):
+                for name in dirs:
+                    child = Path(parent) / name
+                    try:
+                        current = child.lstat()
+                    except OSError:
+                        continue
+                    if (stat.S_ISDIR(current.st_mode) and
+                            (current.st_dev, current.st_ino) == (wanted.st_dev, wanted.st_ino)):
+                        raise ValueError("Source and destination refer to overlapping directory trees.")
     if copy:
         if not os.access(target, os.W_OK | os.X_OK):
             raise ValueError("Destination must be writable.")
@@ -69,13 +84,19 @@ def validate_folders(source, target, copy=False):
     return source, target
 
 
-def make_log(prefix):
+def make_log(prefix, source=None, target=None):
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    directory = state / "linux-workshop-toolkit" / "logs"
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd, path = tempfile.mkstemp(prefix=prefix + "-", suffix=".log", dir=directory)
-    os.close(fd)
-    return Path(path)
+    candidates = [state / "linux-workshop-toolkit" / "logs", Path("/var/tmp"), Path("/tmp")]
+    for directory in candidates:
+        resolved = directory.resolve()
+        if any(root is not None and (root == resolved or root in resolved.parents)
+               for root in (source, target)):
+            continue
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd, path = tempfile.mkstemp(prefix="lwt-" + prefix + "-", suffix=".log", dir=directory)
+        os.close(fd)
+        return Path(path)
+    raise ValueError("No suitable log location outside the selected directories.")
 
 
 def snapshot(st):
@@ -173,7 +194,7 @@ def verify_tree(source, target, report, progress=False):
 
 def run_verify(source, target):
     source, target = validate_folders(source, target)
-    path = make_log("verify")
+    path = make_log("verify", source, target)
     print("Verification report: " + str(path), flush=True)
     with path.open("w", encoding="utf-8", errors="backslashreplace") as report:
         report.write(f"SHA-256 verification\nSource: {str(source)!r}\nDestination: {str(target)!r}\n\n")
@@ -199,7 +220,7 @@ def run_transfer(source, target):
                   "special files are not copied. Close programs that could change either folder."):
         return 0
     source, target = validate_folders(source, target, copy=True)
-    log = make_log("transfer")
+    log = make_log("transfer", source, target)
     print("Transfer log: " + str(log), flush=True)
     result = subprocess.run([
         "rsync", "--recursive", "--times", "--links", "--safe-links",
