@@ -376,6 +376,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
                             ("Conflicts renamed",str(data["renamed"])),
                             ("Files skipped",str(data["skipped"])),
                             ("Unsupported entries excluded",str(data["excluded"])),
+                            ("Metadata warnings",str(data["metadata_warnings"])),
                             ("Errors / warnings",f'{data["errors"]} / {data["warnings"]}'),
                             ("Elapsed",duration_text(data["elapsed"]))]
         if state["run"].move:
@@ -390,6 +391,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
             line.append(text(value,"heading"))
             summary.append(line)
         result_body.append(summary)
+        if data["metadata_warnings"]:
+            result_body.append(text("Some permissions or timestamps could not be preserved. See the transfer log for the affected files.",dim=True))
         if data["reason"]:
             reason=text(transfer.readable(data["reason"]))
             reason.set_selectable(True)
@@ -456,7 +459,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         if operation.get_selected()==1:
             dialog=Gtk.MessageDialog(transient_for=win,modal=True,message_type=Gtk.MessageType.QUESTION,
                                      buttons=Gtk.ButtonsType.NONE,text="Move selected files?")
-            dialog.set_property("secondary-text","Verified originals will be removed after successful destination writes. Skipped and failed files remain at the source. Do not edit the selected files during transfer. Ownership, ACLs, extended attributes and hardlink relationships are not preserved.")
+            dialog.set_property("secondary-text","Verified originals will be removed after successful destination writes. Skipped and failed files remain at the source. Do not edit the selected files during transfer. Ownership, ACLs, extended attributes and hardlink relationships are not preserved. Permissions or timestamps unsupported by the destination may be lost and will be logged as warnings.")
             dialog.add_button("Cancel",Gtk.ResponseType.CANCEL)
             dialog.add_button("Start move",Gtk.ResponseType.ACCEPT)
             dialog.set_default_response(Gtk.ResponseType.CANCEL)
