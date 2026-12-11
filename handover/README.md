@@ -3,7 +3,7 @@
 Updated: 2026-12-11 (AWST)
 
 ## Start here in every new development chat
-- Read this file, WORKFLOW.md, README.md and CHANGELOG.md from the current alpha branch.
+- Read this file, WORKFLOW.md, RELEASES.md, README.md and CHANGELOG.md from the current alpha branch.
 - Inspect actual branch heads, VERSION, source and CI results before claiming work is complete. GitHub is the source of truth, not chat history.
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
