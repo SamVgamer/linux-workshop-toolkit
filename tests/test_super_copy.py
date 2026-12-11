@@ -38,6 +38,47 @@ class EngineTests(unittest.TestCase):
     def records(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
+    def test_parallel_copy_and_move_collisions(self):
+        import json
+        roots=[]
+        for i in range(12):
+            folder=self.root/("parallel-"+str(i))
+            folder.mkdir()
+            path=folder/"same.bin"
+            path.write_bytes(bytes([i])*65536)
+            roots.append(path)
+        result=self.run_job(sources=roots,workers=4,move=True)
+        self.assertEqual(result["phase"],"Completed",result)
+        self.assertEqual(result["done"],12)
+        self.assertEqual(result["verified"],12*65536)
+        self.assertEqual(result["moved_files"],12)
+        self.assertEqual(result["inflight"],0)
+        self.assertEqual(result["verify_inflight"],0)
+        self.assertEqual(result["active_workers"],0)
+        self.assertEqual(result["renamed"],11)
+        self.assertEqual({p.read_bytes()[0] for p in self.dest.iterdir()},set(range(12)))
+        self.assertFalse(any(p.exists() for p in roots))
+        for line in self.log.read_text().splitlines():
+            json.loads(line)
+
+    def test_parallel_failure_retains_unverified_sources(self):
+        roots=[]
+        for i in range(8):
+            p=self.source/("file-"+str(i))
+            p.write_bytes(b"test")
+            roots.append(p)
+        with patch.object(engine,"digest_fd",return_value="bad-digest"):
+            result=self.run_job(sources=roots,workers=4,move=True)
+        self.assertEqual(result["phase"],"Incomplete",result)
+        self.assertTrue(all(p.exists() for p in roots))
+        self.assertEqual(list(self.dest.iterdir()),[])
+        self.assertEqual(result["active_workers"],0)
+
+    def test_parallel_policy_fallback(self):
+        for options in ({"policy":"ask"},{"skip_identical":True}):
+            run=engine.Transfer([self.source],self.dest,self.log,workers=8,**options)
+            self.assertEqual(run.workers,1)
+
     def test_real_copy_with_keep_all_and_sha256(self):
         content=b"new content"*100
         path=self.source/"Report.pdf"

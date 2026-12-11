@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 CHUNK = 1024 * 1024
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -407,9 +408,18 @@ def log_path(sources,destination,kind="copy"):
 
 class Transfer:
     """Threaded controller; snapshots and conflict answers are GUI-neutral."""
-    def __init__(self,sources,destination,log,policy="keep_all",verify=True,skip_identical=False,move=False,planner=None):
+    def __init__(self,sources,destination,log,policy="keep_all",verify=True,skip_identical=False,move=False,planner=None,workers=1):
         if policy not in POLICIES:
             raise ValueError("Unknown conflict policy.")
+        if type(workers) is not int or not 1<=workers<=32:
+            raise ValueError("Worker count must be between 1 and 32.")
+        self.requested_workers=workers
+        # Interactive and duplicate-sensitive policies preserve sequential
+        # ordering. Keep All uses atomic no-clobber publication with retries.
+        self.workers=workers if policy=="keep_all" and not skip_identical else 1
+        self.local=threading.local()
+        self.log_lock=threading.Lock()
+        self.failure=None
         self.sources=tuple(Path(p) for p in sources)
         self.destination=Path(destination)
         self.log=Path(log)
@@ -427,7 +437,7 @@ class Transfer:
         self.stats=dict(phase="Scanning",total=0,scanned=0,files=0,done=0,copied=0,
                         inflight=0,verified=0,verify_inflight=0,skipped=0,skipped_bytes=0,renamed=0,
                         errors=0,excluded=0,current="",conflict=None,reason=None,
-                        warnings=0,unmatched=0,metadata_warnings=0,unsupported_permissions=0,unsupported_timestamps=0,moved=0,moved_files=0,removed_dirs=0,retained_dirs=0)
+                        workers=self.workers,active_workers=0,warnings=0,unmatched=0,metadata_warnings=0,unsupported_permissions=0,unsupported_timestamps=0,moved=0,moved_files=0,removed_dirs=0,retained_dirs=0)
         self.history=deque()
         self.started=0.
         self.last_snapshot=0.
@@ -436,12 +446,19 @@ class Transfer:
 
     def update(self,**values):
         with self.condition:
+            for key in ("inflight","verify_inflight"):
+                if key in values and hasattr(self.local,"progress"):
+                    value=values.pop(key)
+                    self.stats[key]+=value-self.local.progress[key]
+                    self.local.progress[key]=value
             self.stats.update(values)
 
     def increment(self,**values):
         with self.condition:
             for key,value in values.items():
                 self.stats[key]+=value
+                if key in ("inflight","verify_inflight") and hasattr(self.local,"progress"):
+                    self.local.progress[key]+=value
 
     def snapshot(self):
         with self.condition:
@@ -534,9 +551,12 @@ class Transfer:
             self.thread.start()
 
     def record(self,handle,event,**fields):
-        handle.write(json.dumps({"time":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"event":event,**fields},
-                                ensure_ascii=True)+"\n")
-        handle.flush()
+        with self.log_lock:
+            handle.write(json.dumps({"time":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"event":event,**fields},
+                                    ensure_ascii=True)+"\n")
+            handle.flush()
+            if event=="move_pending":
+                os.fsync(handle.fileno())
 
     def copy_one(self,item,dest,handle):
         self.checkpoint()
@@ -666,7 +686,7 @@ class Transfer:
                 self.stats["verified"]+=item.size if verified else 0
                 self.stats["done"]+=1
                 self.stats["renamed"]+=int(name!=item.parts[-1])
-                self.stats["inflight"]=self.stats["verify_inflight"]=0
+                self.update(inflight=0,verify_inflight=0)
             self.record(handle,"copied",source=str(item.source),
                         destination=str(self.destination.joinpath(*item.parts[:-1],name)),
                         bytes=item.size,sha256=digest.hexdigest() if digest else None,
@@ -680,7 +700,6 @@ class Transfer:
                 self.record(handle,"move_pending",source=str(item.source),
                             destination=str(self.destination.joinpath(*item.parts[:-1],name)),
                             sha256=digest.hexdigest())
-                os.fsync(handle.fileno())
                 remove_verified_source(item,source,dest,fd,name,published,self.checkpoint)
                 self.increment(moved=item.size,moved_files=1)
                 self.record(handle,"moved",source=str(item.source),
@@ -702,6 +721,53 @@ class Transfer:
             os.close(fd)
             self.update(inflight=0,verify_inflight=0)
 
+    def process_item(self,item,dest,handle):
+        self.local.progress={"inflight":0,"verify_inflight":0}
+        self.increment(active_workers=1)
+        try:
+            self.copy_one(item,dest,handle)
+        except Cancelled:
+            raise
+        except Exception as exc:
+            with self.condition:
+                if self.failure is None:
+                    self.failure=(exc,str(item.source))
+                self.request_cancel()
+            raise
+        finally:
+            self.update(inflight=0,verify_inflight=0)
+            self.increment(active_workers=-1)
+            del self.local.progress
+
+    def process_files(self,files,dest,handle):
+        if self.workers==1:
+            for item in files:
+                self.checkpoint()
+                self.process_item(item,dest,handle)
+            return
+        iterator=iter(files)
+        with ThreadPoolExecutor(max_workers=self.workers,thread_name_prefix="lwt-transfer") as pool:
+            pending=set()
+            try:
+                def fill():
+                    while len(pending)<self.workers:
+                        self.checkpoint()
+                        item=next(iterator,None)
+                        if item is None:
+                            break
+                        pending.add(pool.submit(self.process_item,item,dest,handle))
+                fill()
+                while pending:
+                    done,pending=wait(pending,return_when=FIRST_COMPLETED)
+                    for future in done:
+                        future.result()
+                    fill()
+            except BaseException:
+                self.request_cancel()
+                for future in pending:
+                    future.cancel()
+                raise
+
     def run(self):
         self.started=time.monotonic()
         dest=None
@@ -709,7 +775,7 @@ class Transfer:
             with self.log.open("a",encoding="utf-8") as handle:
                 self.record(handle,"started",sources=[str(p) for p in self.sources],
                             destination=str(self.destination),policy=self.policy,verify=self.verify,
-                            skip_identical=self.skip_identical,move=self.move)
+                            skip_identical=self.skip_identical,move=self.move,workers=self.workers,requested_workers=self.requested_workers)
                 try:
                     dest=Destination(self.destination,set())
                     plan=self.planner(self.sources,self.destination,self.checkpoint,
@@ -731,11 +797,7 @@ class Transfer:
                                 os.fsync(fd)
                         finally:
                             os.close(fd)
-                    for item in plan.files:
-                        self.checkpoint()
-                        # Fail closed on a changed path, write or verification
-                        # error. Previously completed files stay in place.
-                        self.copy_one(item,dest,handle)
+                    self.process_files(plan.files,dest,handle)
                     if self.move:
                         self.update(phase="Cleaning empty source folders")
                         # A cancelled or failed move leaves the directory
@@ -764,12 +826,14 @@ class Transfer:
                     self.update(phase="Completed" if not plan.excluded and not self.stats["warnings"]
                                 and not (self.move and (self.stats["skipped"] or self.stats["retained_dirs"]))
                                 else "Completed with warnings")
-                except Cancelled:
-                    self.update(phase="Cancelled",reason="Cancelled; completed destination files retained. Unmoved originals remain.")
-                except (OSError,ValueError,RuntimeError) as exc:
-                    self.increment(errors=1)
-                    self.update(phase="Incomplete",reason=str(exc))
-                    self.record(handle,"error",reason=str(exc),source=self.stats["current"])
+                except Exception as exc:
+                    if isinstance(exc,Cancelled) and self.failure is None:
+                        self.update(phase="Cancelled",reason="Cancelled; completed destination files retained. Unmoved originals remain.")
+                    else:
+                        error,source=self.failure or (exc,self.stats["current"])
+                        self.increment(errors=1)
+                        self.update(phase="Incomplete",reason=str(error))
+                        self.record(handle,"error",reason=str(error),source=source)
                 finally:
                     if dest is not None:
                         dest.close()

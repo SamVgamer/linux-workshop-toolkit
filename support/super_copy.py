@@ -14,7 +14,7 @@ import suite_layout
 
 ROOT=Path(__file__).resolve().parent.parent
 APP_ID="io.github.samvgamer.SuperCopy"
-DEFAULTS={"policy":"keep_all","verify":True,"skip_identical":False,"destination":""}
+DEFAULTS={"policy":"keep_all","verify":True,"skip_identical":False,"destination":"","workers":1}
 
 
 def settings_path():
@@ -39,6 +39,8 @@ def load_settings(path=None):
                 result[key]=data[key]
         if isinstance(data.get("destination"),str) and "\0" not in data["destination"]:
             result["destination"]=data["destination"]
+        if type(data.get("workers")) is int and 1<=data["workers"]<=32:
+            result["workers"]=data["workers"]
         if isinstance(data.get("profile"),str):
             result["profile"]=data["profile"]
         if type(data.get("recursive")) is bool:
@@ -286,6 +288,13 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
     duplicates=Gtk.CheckButton(label="Skip byte-identical files when a name conflicts",active=settings["skip_identical"])
     config.append(verify)
     config.append(duplicates)
+    worker_row=row()
+    worker_row.append(text("Concurrent files"))
+    workers=Gtk.SpinButton.new_with_range(1,32,1)
+    workers.set_value(settings["workers"])
+    worker_row.append(workers)
+    worker_row.append(text("Ask and identical-file skipping use one worker.",dim=True))
+    config.append(worker_row)
     details=Gtk.Expander(label="Metadata and file handling")
     details.set_child(text("Symbolic links and special files are excluded and logged. Ownership, ACLs and extended attributes are not copied.",dim=True))
     config.append(details)
@@ -339,7 +348,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
                         column_spacing=10,row_spacing=10)
     values={}
     for key,caption in (("rate","Transfer speed"),("eta","Time remaining"),("files","Files processed"),
-                        ("renamed","Conflicts renamed"),("verified","Verified"),("skipped","Skipped"),("moved","Originals removed")):
+                        ("renamed","Conflicts renamed"),("verified","Verified"),("skipped","Skipped"),("moved","Originals removed"),("workers","Active workers")):
         panel=box(4)
         panel.add_css_class("sc-card")
         panel.append(text(caption,dim=True))
@@ -505,6 +514,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
         values["verified"].set_text(size_text(data["verified"]+data["verify_inflight"]) if run.verify else "Off")
         values["skipped"].set_text(str(data["skipped"]))
         moved_panel.get_parent().set_visible(run.move)
+        values["workers"].set_text(f'{data["active_workers"]} / {data["workers"]}')
         values["moved"].set_text(f'{data["moved_files"]:,} files')
         current.set_text("Current: "+data["current"] if data["current"] else "")
         note.set_text("Stopping after the current safe cleanup…" if data["cancelled"] and not run.finished.is_set() else
@@ -560,7 +570,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
             raise ValueError("Choose a specific existing destination folder.")
         paths=[str(Path(p).expanduser().absolute()) for p in sources]
         selected={"policy":policies[policy.get_selected()],"verify":copy_verify[0] if moving else verify.get_active(),
-                  "skip_identical":duplicates.get_active(),"destination":str(target)}
+                  "skip_identical":duplicates.get_active(),"destination":str(target),"workers":workers.get_value_as_int()}
         if sorter:
             selected.update(profile=get_profile().name,recursive=recursive.get_active())
         return paths,target,selected
@@ -589,7 +599,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
                     save_settings(selected,config_path)
             except (OSError,ValueError) as error:
                 print(app_name+" settings not saved: "+str(error),file=sys.stderr)
-            run=transfer.Transfer(paths,target,log,selected["policy"],selected["verify"],selected["skip_identical"],move=moving,planner=planner)
+            run=transfer.Transfer(paths,target,log,selected["policy"],selected["verify"],selected["skip_identical"],move=moving,planner=planner,workers=selected["workers"])
             state.update(run=run,shown_conflict=None,result=None,close_after=False)
             clear(conflict_box)
             conflict_box.set_visible(False)
@@ -737,7 +747,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
         refresh_sources()
     controls={"state":state,"add_paths":add_paths,"destination":destination,"policy":policy,
                 "verify":verify,"operation":operation,"duplicates":duplicates,"start":start,"stack":stack,"cancel":cancel,
-                "pause":pause,"totals":totals,"bar":bar,"values":values,"page_actions":page_actions}
+                "workers":workers,"pause":pause,"totals":totals,"bar":bar,"values":values,"page_actions":page_actions}
     if sorter:
         controls.update(preview_apply=preview_apply,preview_back=preview_back,recursive=recursive,profile=get_profile)
     return win,controls
