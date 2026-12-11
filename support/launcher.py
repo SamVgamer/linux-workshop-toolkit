@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import threading
+import integrated_views as views
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_ID = "io.github.samvgamer.WorkshopToolkit"
@@ -26,13 +27,13 @@ TOOL_ICONS = {
     "SensorInfo": "utilities-system-monitor-symbolic", "KeyboardTest": "input-keyboard-symbolic",
     "ScreenTest": "video-display-symbolic", "AudioTest": "audio-speakers-symbolic",
     "Rescue": "drive-harddisk-symbolic", "Recover": "folder-saved-search-symbolic",
-    "Sort": "folder-symbolic", "Mount": "media-mount-symbolic",
+    "Sort": "folder-symbolic", "Mount": "drive-harddisk-symbolic",
     "Unmount": "media-eject-symbolic", "Clone": "edit-copy-symbolic",
-    "DataTransfer": "folder-copy-symbolic", "Verify": "emblem-ok-symbolic",
+    "DataTransfer": "folder-symbolic", "Verify": "emblem-ok-symbolic",
     "ToolsUpdate": "software-update-available-symbolic",
     "ToolsRepair": "preferences-system-symbolic", "ToolsVersion": "help-about-symbolic",
 }
-QUICK_TOOLS = ("DriveHealth", "SystemInfo", "CPUStressTest", "StorageBenchmark", "Recover", "Rescue")
+
 
 
 @dataclass(frozen=True)
@@ -73,8 +74,7 @@ def filtered(tools, category, query):
         return [t for t in tools if all(w in
                 (t.name+" "+t.label+" "+t.description+" "+t.category).casefold() for w in words)]
     if category == "Overview":
-        by_name = {t.name:t for t in tools}
-        return [by_name[n] for n in QUICK_TOOLS if n in by_name] or tools
+        return []
     return [t for t in tools if t.category==category]
 
 
@@ -129,17 +129,23 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     Gtk,Vte,GLib,Gio,Gdk=gui
     installed_version=version(root)
     state={"category":"Overview","active":False,"tool":None,"checking":False,
-           "restart":False,"returncode":None,"spawn_error":None}
+           "restart":False,"returncode":None,"spawn_error":None,"native_page":None,
+           "recent":[]}
     window=Gtk.ApplicationWindow(application=app)
     window.set_title("Linux Workshop Toolkit")
-    window.set_default_size(1080,700)
+    window.set_default_size(1120,740)
     theme=Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
     theme.add_search_path(str(root/"assets"))
     window.set_icon_name(APP_ID)
+    def icon(name):
+        for candidate in (name,"applications-utilities-symbolic","system-run-symbolic","folder-symbolic"):
+            if theme.has_icon(candidate):
+                return Gtk.Image.new_from_icon_name(candidate)
+        return Gtk.Image()
     css=Gtk.CssProvider()
     css.load_from_data(b"""
         .lwt-sidebar { background-color: alpha(@theme_fg_color, 0.045); }
-        .lwt-card { padding: 14px; border-radius: 12px; }
+        .lwt-card { padding: 10px; border-radius: 10px; }
         .lwt-card label { padding: 0; }
         .lwt-footer { padding: 9px 14px; }
         .lwt-subtle { opacity: 0.70; }
@@ -160,8 +166,6 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
 
     outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     stack=Gtk.Stack(vexpand=True,hexpand=True)
-    outer.append(stack)
-
     browser=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=0)
     searchbar=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=12)
     for setter in (searchbar.set_margin_top,searchbar.set_margin_bottom,
@@ -190,8 +194,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         for setter in (box.set_margin_top,box.set_margin_bottom,
                        box.set_margin_start,box.set_margin_end):
             setter(9)
-        icon=Gtk.Image.new_from_icon_name(ICONS.get(category,"applications-utilities-symbolic"))
-        box.append(icon)
+        box.append(icon(ICONS.get(category,"applications-utilities-symbolic")))
         label=Gtk.Label(label=category,xalign=0,wrap=True,hexpand=True)
         box.append(label)
         if category!="Overview":
@@ -219,11 +222,37 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     flow=Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE,homogeneous=True,
                      column_spacing=12,row_spacing=12,min_children_per_line=1,max_children_per_line=2)
     flow.set_valign(Gtk.Align.START)
+    overview_details=views.label(Gtk,"",dim=True)
+    overview_details.set_visible(False)
+    body.append(overview_details)
     body.append(flow)
+    recent_title=views.label(Gtk,"Recently opened this session","title-3")
+    recent_flow=Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE,homogeneous=True,
+                            column_spacing=12,row_spacing=12,min_children_per_line=1,max_children_per_line=2)
+    recent_title.set_visible(False)
+    recent_flow.set_visible(False)
+    body.append(recent_title)
+    body.append(recent_flow)
     scroll.set_child(body)
-    navigation.append(scroll)
+    stack.add_named(scroll,"browse")
+    navigation.append(stack)
     browser.append(navigation)
-    stack.add_named(browser,"browse")
+    outer.append(browser)
+    native=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
+    native_header=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=8)
+    for setter in (native_header.set_margin_top,native_header.set_margin_bottom,
+                   native_header.set_margin_start,native_header.set_margin_end):
+        setter(10)
+    native_back=Gtk.Button(label="Back")
+    native_header.append(native_back)
+    native_title=views.label(Gtk,"","title-2")
+    native_title.set_hexpand(True)
+    native_header.append(native_title)
+    native.append(native_header)
+    native.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+    native_host=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,vexpand=True)
+    native.append(native_host)
+    stack.add_named(native,"native")
 
     console=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12)
     for setter in (console.set_margin_top,console.set_margin_bottom,
@@ -232,13 +261,13 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     console_heading=Gtk.Label(xalign=0,wrap=True)
     console_heading.add_css_class("title-1")
     console.append(console_heading)
-    console_help=Gtk.Label(label="Use the tool's dialogs or enter requested confirmations in the console below. "
+    console_help=Gtk.Label(label="This utility currently uses its standalone windows. Use those dialogs or enter confirmations below. "
                                  "Ctrl+C requests cancellation where supported.",xalign=0,wrap=True)
     console_help.add_css_class("dim-label")
     console.append(console_help)
     terminal=Vte.Terminal(hexpand=True,vexpand=True)
     terminal.set_scrollback_lines(10000)
-    terminal.set_size(80,18)
+    terminal.set_size(60,16)
     terminal.set_allow_hyperlink(False)
     terminal.set_input_enabled(False)
     terminal_scroll=Gtk.ScrolledWindow(vexpand=True,hexpand=True)
@@ -270,11 +299,26 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     def notify(message):
         status.set_text(message)
 
+    def set_busy(busy):
+        state["active"]=busy
+        sidebar.set_sensitive(not busy)
+        search.set_sensitive(not busy)
+        native_back.set_sensitive(not busy)
+        logs.set_sensitive(not busy)
+        update.set_sensitive(not busy and not state["checking"] and not state["restart"])
+
+    def clear_native():
+        page=state["native_page"]
+        if page is not None:
+            page.close()
+            native_host.remove(page.widget)
+            state["native_page"]=None
+
     def restart_launcher():
         os.execv("/usr/bin/bash",["/usr/bin/bash",str(root/"tools"/"Tools"),"--gui","--no-update-check"])
 
     def finish(code,error=None):
-        state["active"]=False
+        set_busy(False)
         state["returncode"]=code
         state["spawn_error"]=error
         terminal.set_input_enabled(False)
@@ -306,7 +350,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
 
     terminal.connect("child-exited",child_exited)
 
-    def launch(tool):
+    def launch(tool,force_console=False):
         if state["active"] or state["restart"]:
             return
         if state["checking"] and tool.name=="ToolsUpdate":
@@ -323,7 +367,29 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         except OSError:
             notify("Toolkit version file missing.")
             return
-        state.update(active=True,tool=tool,returncode=None,spawn_error=None)
+        clear_native()
+        state["tool"]=tool
+        recent=state["recent"]
+        if tool.name in recent:
+            recent.remove(tool.name)
+        recent.insert(0,tool.name)
+        del recent[6:]
+        if tool.name in views.INTEGRATED and not force_console:
+            native_title.set_text(tool.label)
+            stack.set_visible_child_name("native")
+            notify(tool.label)
+            try:
+                page=views.build_page(Gtk,GLib,tool.name,root,set_busy,notify,
+                                      lambda:launch(tool,True))
+                state["native_page"]=page
+                native_host.append(page.widget)
+            except (OSError,ValueError,RuntimeError,GLib.Error) as error:
+                set_busy(False)
+                stack.set_visible_child_name("browse")
+                notify("Could not open integrated view: "+str(error))
+            return
+        state.update(tool=tool,returncode=None,spawn_error=None)
+        set_busy(True)
         terminal.reset(True,True)
         terminal.set_input_enabled(True)
         console_heading.set_text(tool.label)
@@ -350,48 +416,101 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         button=Gtk.Button(hexpand=True)
         button.add_css_class("lwt-card")
         button.set_tooltip_text("Launch "+tool.name)
-        content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
+        content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
         content.set_hexpand(True)
         first=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=9)
-        image=Gtk.Image.new_from_icon_name(TOOL_ICONS.get(tool.name,ICONS.get(tool.category,"applications-utilities-symbolic")))
+        image=icon(TOOL_ICONS.get(tool.name,ICONS.get(tool.category,"applications-utilities-symbolic")))
         image.set_pixel_size(26)
         first.append(image)
         label=Gtk.Label(label=tool.label,xalign=0,wrap=True,hexpand=True)
         label.add_css_class("heading")
+        label.set_max_width_chars(24)
         first.append(label)
-        first.append(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        first.append(icon("go-next-symbolic"))
         content.append(first)
         caption=Gtk.Label(label=tool.description,xalign=0,wrap=True)
         caption.add_css_class("dim-label")
+        caption.set_max_width_chars(34)
         content.append(caption)
-        name=Gtk.Label(label=tool.name,xalign=0)
-        name.add_css_class("caption")
-        name.add_css_class("dim-label")
-        content.append(name)
+        if tool.name not in views.INTEGRATED:
+            name=Gtk.Label(label="Standalone window / console",xalign=0,wrap=True)
+            name.add_css_class("caption")
+            name.add_css_class("dim-label")
+            name.set_max_width_chars(28)
+            content.append(name)
         button.set_child(content)
         button.connect("clicked",lambda _:launch(tool))
+        return button
+
+    def category_card(category):
+        button=Gtk.Button(hexpand=True)
+        button.add_css_class("lwt-card")
+        content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+        image=icon(ICONS.get(category,"applications-utilities-symbolic"))
+        image.set_pixel_size(28)
+        image.set_halign(Gtk.Align.START)
+        content.append(image)
+        name=Gtk.Label(label=category,xalign=0,wrap=True)
+        name.add_css_class("heading")
+        name.set_max_width_chars(26)
+        content.append(name)
+        count=Gtk.Label(label=f"{sum(t.category==category for t in tools)} utilities",xalign=0)
+        count.add_css_class("dim-label")
+        content.append(count)
+        button.set_child(content)
+        button.connect("clicked",lambda _:sidebar.select_row(rows[category]))
         return button
 
     def render(*_):
         query=search.get_text().strip()
         category=state["category"]
         items=filtered(tools,category,query)
+        overview=not query and category=="Overview"
         heading.set_text("Search results" if query else
-                         "Welcome to Workshop Toolkit" if category=="Overview" else category)
+                         "Workshop overview" if overview else category)
         description.set_text(f"{len(items)} matching utilities" if query else
-                             f"{len(tools)} utilities • {len(categories(tools))} categories\nFrequently used tools" if category=="Overview" else
+                             f"{len(tools)} utilities • {len(categories(tools))} categories" if overview else
                              f"{len(items)} utilities")
-        while flow.get_first_child() is not None:
-            flow.remove(flow.get_first_child())
-        for tool in items:
-            flow.append(card(tool))
-        if not items:
-            description.set_text("No matching utilities. Try another search.")
+        overview_details.set_visible(overview)
+        if overview:
+            overview_details.set_text(" • ".join(views.system_overview()))
+        for box in (flow,recent_flow):
+            while box.get_first_child() is not None:
+                box.remove(box.get_first_child())
+        if overview:
+            for group in categories(tools):
+                flow.append(category_card(group))
+        else:
+            for tool in items:
+                flow.append(card(tool))
+            if not items:
+                description.set_text("No matching utilities. Try another search.")
+        by_name={t.name:t for t in tools}
+        recent=[by_name[n] for n in state["recent"] if n in by_name]
+        recent_title.set_visible(overview and bool(recent))
+        recent_flow.set_visible(overview and bool(recent))
+        if overview:
+            for tool in recent:
+                recent_flow.append(card(tool))
 
     def category_selected(_sidebar,row):
-        if row is not None:
+        if row is not None and not state["active"]:
+            if state["restart"]:
+                restart_launcher()
+                return
+            clear_native()
             state["category"]=row.category
+            stack.set_visible_child_name("browse")
             search.set_text("")
+            render()
+
+    def search_changed(*_):
+        if not state["active"]:
+            if state["restart"]:
+                restart_launcher()
+                return
+            clear_native()
+            stack.set_visible_child_name("browse")
             render()
 
     def go_back(_button):
@@ -399,6 +518,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             return
         if state["restart"]:
             restart_launcher()
+        clear_native()
         stack.set_visible_child_name("browse")
         render()
 
@@ -418,17 +538,21 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
 
     def close_requested(_window):
         if state["active"]:
-            console_status.set_text("A tool is still running. Finish or cancel it before closing the toolkit.")
-            stack.set_visible_child_name("console")
+            message="A tool is still running. Finish or cancel it before closing the toolkit."
+            if stack.get_visible_child_name()=="console":
+                console_status.set_text(message)
+            notify(message)
             return True
+        clear_native()
         return False
 
     back.connect("clicked",go_back)
+    native_back.connect("clicked",go_back)
     interrupt.connect("clicked",lambda _:terminal.feed_child(b"\x03") if state["active"] else None)
     logs.connect("clicked",open_logs)
     update.connect("clicked",request_update)
     sidebar.connect("row-selected",category_selected)
-    search.connect("search-changed",render)
+    search.connect("search-changed",search_changed)
     window.connect("close-request",close_requested)
     sidebar.select_row(rows["Overview"])
     stack.set_visible_child_name("browse")
@@ -452,7 +576,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     # is installed or callable from the public launcher.
     return window,{"state":state,"launch":launch,"terminal":terminal,"search":search,
                    "sidebar":sidebar,"rows":rows,"flow":flow,"stack":stack,
-                   "back":back,"update":update,"render":render}
+                   "back":back,"native_back":native_back,"update":update,"render":render}
 
 
 def main():
