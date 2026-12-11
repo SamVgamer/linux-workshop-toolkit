@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0-alpha (development)
+
+- Split the menu into six categories, rename StressTest to CPUStressTest, and retain the old command as a hidden compatibility alias.
+- Add GPUStressTest (timed Vulkan scene rendering), GPUBenchmark (Vulkan / verified Mesa GLX) and CPUBenchmark (30-second Sysbench throughput).
+- Add selected-GPU telemetry, bounded rendering workloads, thermal checks, cancellation, native backend scores, result graphs and local CSV/log records.
+- Add separate CPU thermal reference and software cutoff lines and tighter temperature graph scaling.
+- Add vkmark, vulkan-tools, glmark2-x11, mesa-utils and sysbench dependencies; add synthetic GPU and benchmark regression tests. Driver/desktop compatibility and physical GPU rendering still require hands-on validation.
+
 ## 0.7.1-alpha (hotfix)
 
 - Separate the automatic and model-rated thermal reference from the technician's custom software stop threshold. Preserve the 110°C software ceiling and a lower exposed CPU thermal-zone critical trip margin. Do not change hardware protections.
