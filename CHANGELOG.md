@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1-alpha (development)
+
+- Memory Test displays a live GTK window during the allocated RAM test, with elapsed time, last reported Memtester stage, recent log output and an activity indicator.
+- Add Cancel and window-close cancellation requests; retain the existing privileged watchdog, allocation bounds and result classification. Wait for the process to exit before showing results.
+- Provide live terminal status when GTK is unavailable, and test progress parsing, bounded log reads, cancellation and fallback.
+
 ## 0.6.0-alpha (development)
 
 - Add DriveTest, StressTest, MemoryTest, KeyboardTest, ScreenTest and AudioTest under Hardware & Diagnostics.
