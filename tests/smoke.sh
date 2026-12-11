@@ -19,10 +19,11 @@ done
 /usr/bin/python3 "$root/tests/test_benchmark_tests.py"
 /usr/bin/python3 "$root/tests/test_storage_benchmark.py"
 /usr/bin/python3 "$root/tests/test_memory_recover.py"
+/usr/bin/python3 "$root/tests/test_launcher.py"
 ! grep -q "^StressTest " <<< "$listing"
 [[ -f $root/tools/StressTest ]]
 [[ $(bash "$root/tools/Tools" --version) == "$(cat "$root/VERSION")" ]]
-printf "0\n" | bash "$root/tools/Tools" >/dev/null
+printf "0\n" | bash "$root/tools/Tools" --cli >/dev/null
 echo "Menu discovery and exit passed."
 installed="${XDG_DATA_HOME:-$HOME/.local/share}/linux-workshop-toolkit/.venv/bin/organize"
 if [[ -x $installed ]]; then organize="$installed"; elif command -v organize >/dev/null; then organize=$(command -v organize); else
