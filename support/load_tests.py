@@ -9,6 +9,7 @@ import time
 import threading
 
 from file_transfer import dialog, graphical, make_log
+import sensor_info as sensors
 
 
 def choose(title, message, options):
@@ -198,6 +199,103 @@ def reported_cpu_limit(hwmon=Path("/sys/class/hwmon"), thermal=Path("/sys/class/
     return None, "No supported CPU-specific limit exposed by Linux"
 
 
+def verified_cpu_model_limit(cpuinfo=Path("/proc/cpuinfo")):
+    # Exact models only; AMD's published TjMax for these SKUs is 100 C.
+    # https://www.amd.com/en/products/processors/laptop/ryzen/7000-series/amd-ryzen-5-7640u.html
+    # https://www.amd.com/en/products/processors/laptop/ryzen/7000-series/amd-ryzen-7-7840u.html
+    models = set(re.findall(r"^model name\s*:\s*(.+)$", read_value(cpuinfo), re.M))
+    if len(models) == 1:
+        match = re.search(r"\bAMD Ryzen (?:5 7640U|7 7840U)\b", next(iter(models)), re.I)
+        if match:
+            return 100., "AMD published TjMax: " + match.group()
+    return None, "No verified model-specific entry"
+
+
+def available_cpus():
+    return tuple(sorted(os.sched_getaffinity(0))) if hasattr(os, "sched_getaffinity") else tuple(range(os.cpu_count() or 1))
+
+
+def parse_cpu_set(raw, allowed):
+    """Parse comma-separated IDs or inclusive ranges, bounded by affinity."""
+    if not re.fullmatch(r"\s*\d{1,6}(?:\s*-\s*\d{1,6})?(?:\s*,\s*\d{1,6}(?:\s*-\s*\d{1,6})?)*\s*", raw):
+        raise ValueError("Use logical CPU IDs or comma-separated ranges, e.g. 0,2,4-7.")
+    allowed = set(allowed)
+    selected = set()
+    for item in raw.split(","):
+        parts = [int(x) for x in item.split("-")]
+        start, end = parts[0], parts[-1]
+        if end < start or end - start >= 256:
+            raise ValueError("Invalid CPU range or more than 256 CPUs.")
+        for cpu in range(start, end + 1):
+            if cpu not in allowed:
+                raise ValueError(f"Logical CPU {cpu} is not available to this process.")
+            selected.add(cpu)
+    if not selected or len(selected) > 256:
+        raise ValueError("Select between 1 and 256 available logical CPUs.")
+    return tuple(sorted(selected))
+
+
+def cpu_location(cpu, root=Path("/sys/devices/system/cpu")):
+    directory = root / f"cpu{cpu}" / "topology"
+    package = read_int(directory / "physical_package_id")
+    core = read_int(directory / "core_id")
+    die = read_int(directory / "die_id")
+    if package is None or core is None or package < 0 or core < 0:
+        return None
+    return package, die if die is not None and die >= 0 else 0, core
+
+
+def physical_cpu_set(allowed, root=Path("/sys/devices/system/cpu")):
+    chosen = {}
+    for cpu in allowed:
+        location = cpu_location(cpu, root)
+        if location is None:
+            return None
+        chosen.setdefault(location, cpu)
+    return tuple(sorted(chosen.values()))
+
+
+def choose_cpu_set():
+    allowed = available_cpus()
+    if not allowed:
+        raise RuntimeError("No logical CPUs available.")
+    physical = physical_cpu_set(allowed)
+    choices = [("All logical CPUs", f"{len(allowed)} available logical CPUs" if len(allowed) <= 256
+                else f"First 256 of {len(allowed)} available logical CPUs"),
+               ("Single logical CPU", "Pin the test to a specific logical CPU")]
+    if physical and len(physical) <= 256:
+        choices.append(("Physical cores", f"One logical CPU per reported physical core ({len(physical)})"))
+    choices.append(("Custom", "Choose specific logical CPU IDs and ranges"))
+    mode = choose("CPU Selection", "Choose which CPU threads to exercise. The test is pinned to this set.", choices)
+    if mode is None:
+        return None
+    if mode == "All logical CPUs":
+        return allowed[:256], mode
+    if mode == "Physical cores":
+        return physical, mode
+    if mode == "Single logical CPU":
+        options = []
+        for cpu in allowed:
+            loc = cpu_location(cpu)
+            detail = f"Package {loc[0]} · Core {loc[2]}" if loc else "Topology unavailable"
+            options.append((cpu, detail))
+        selected = choose("Logical CPU", "Select one logical CPU.", options)
+        return None if selected is None else ((selected,), mode)
+    message = ("Enter logical CPU IDs or ranges, e.g. 0,2,4-7.\nAvailable CPUs: "
+               + ", ".join(map(str, allowed)))
+    if graphical():
+        result = subprocess.run(["zenity", "--entry", "--title=Select logical CPUs",
+                                 "--text=" + message], stdout=subprocess.PIPE, text=True)
+        if result.returncode:
+            return None
+        raw = result.stdout.strip()
+    else:
+        raw = input(message + "\nCPUs: ").strip()
+        if not raw:
+            return None
+    return parse_cpu_set(raw, allowed), mode
+
+
 def choose_thermal_limit(detected, source):
     automatic = detected if detected is not None else STRESS_LIMIT
     mode = choose("Temperature Limit",
@@ -237,11 +335,19 @@ def choose_thermal_limit(detected, source):
     return limit, "Technician-selected cutoff"
 
 
-def cpu_clock_sample(root=Path("/sys/devices/system/cpu/cpufreq")):
+def cpu_clock_sample(root=Path("/sys/devices/system/cpu/cpufreq"), cpus=None):
     # scaling_cur_freq is often a requested P-state, not actual effective
     # clock speed. Sample each distinct policy once and label it accordingly.
     frequencies = []
     for policy in sorted(root.glob("policy*")):
+        if cpus is not None:
+            membership = read_value(policy / "affected_cpus") or read_value(policy / "related_cpus")
+            try:
+                policy_cpus = set(int(value) for value in membership.split())
+            except ValueError:
+                continue
+            if not policy_cpus.intersection(cpus):
+                continue
         value = read_int(policy / "scaling_cur_freq")
         if value is not None and 0 < value <= 20000000:
             frequencies.append(value / 1000)
@@ -273,7 +379,9 @@ def telemetry_text(value, unit):
 
 
 class StressTelemetry:
-    def __init__(self):
+    def __init__(self, cpus=None, recorder=None):
+        self.cpus = cpus
+        self.recorder = recorder
         self.temp_sum = 0.
         self.temp_count = 0
         self.clock_sum = 0.
@@ -293,7 +401,7 @@ class StressTelemetry:
         _, clock, mean_clock, throttle = self.snapshot
         if force or elapsed - self.last_poll >= 1:
             self.last_poll = elapsed
-            clock = cpu_clock_sample()
+            clock = cpu_clock_sample() if self.cpus is None else cpu_clock_sample(cpus=self.cpus)
             if clock is not None:
                 self.clock_sum += clock
                 self.clock_count += 1
@@ -310,12 +418,19 @@ def thermal_warning(current, limit):
 
 
 
-def stress_command(workers, seconds, load):
+def stress_command(workers, seconds, load, cpus=None):
     if load not in (25, 50, 75, 100) or seconds not in (60, 300, 600) or not 1 <= workers <= 256:
         raise ValueError("Invalid CPU test settings.")
-    return ["stress-ng", "--cpu", str(workers), "--cpu-load", str(load),
-            "--cpu-method", "all", "--verify", "--timeout", str(seconds) + "s",
-            "--metrics-brief"]
+    command = ["stress-ng", "--cpu", str(workers), "--cpu-load", str(load),
+               "--cpu-method", "all", "--verify", "--timeout", str(seconds) + "s",
+               "--metrics-brief"]
+    if cpus is not None:
+        if len(cpus) != workers or len(set(cpus)) != workers or any(type(cpu) is not int or cpu < 0 for cpu in cpus):
+            raise ValueError("CPU worker count must match the selected logical CPU set.")
+        if not set(cpus).issubset(available_cpus()):
+            raise ValueError("Selected CPUs are no longer available.")
+        command = ["taskset", "--cpu-list", ",".join(map(str, cpus))] + command
+    return command
 
 
 def thermal_stop(readings, limit=STRESS_LIMIT):
@@ -345,6 +460,9 @@ class StressMonitor:
         self.code = -1
         self.reason = None
         self.snapshot = (0., initial, initial)
+        if self.telemetry.recorder is not None:
+            self.telemetry.recorder.extras = lambda: sensors.summary_readings(
+                self.snapshot[1], self.telemetry.snapshot[1])
 
     def request_cancel(self, *_):
         self.cancel.set()
@@ -371,11 +489,16 @@ class StressMonitor:
             if self.reason:
                 return
             self.telemetry.begin()
+            if self.telemetry.cpus is not None and not set(self.telemetry.cpus).issubset(available_cpus()):
+                self.reason = "Selected logical CPUs are no longer available."
+                return
             with self.logpath.open("wb") as log:
                 start = time.monotonic()
                 process = subprocess.Popen(self.command, stdout=log, stderr=subprocess.STDOUT,
                                            start_new_session=True,
                                            env={**os.environ, "LC_ALL": "C"})
+                if self.telemetry.recorder is not None:
+                    self.telemetry.recorder.start()
                 while True:
                     elapsed = time.monotonic() - start
                     readings = cpu_temperatures()
@@ -428,6 +551,8 @@ class StressMonitor:
             except (OSError, subprocess.SubprocessError) as error:
                 self.reason = "Could not confirm stress process termination: " + str(error)
             finally:
+                if self.telemetry.recorder is not None:
+                    self.telemetry.recorder.stop()
                 self.finished.set()
 
 
@@ -443,7 +568,7 @@ def stress_progress_window(monitor):
     def activate(application):
         window = Gtk.ApplicationWindow(application=application)
         window.set_title("Linux Workshop Toolkit — Stress Test")
-        window.set_default_size(620, 470)
+        window.set_default_size(1030, 820)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=15)
         for setter in (outer.set_margin_top, outer.set_margin_bottom,
                        outer.set_margin_start, outer.set_margin_end):
@@ -451,8 +576,11 @@ def stress_progress_window(monitor):
         title = Gtk.Label(label="CPU stress test", xalign=0)
         title.add_css_class("title-2")
         outer.append(title)
-        outer.append(Gtk.Label(label=f"{monitor.workers} workers • {monitor.load}% target load "
+        outer.append(Gtk.Label(label=f"{monitor.workers} workers • {monitor.load}% target per worker "
                                      f"• {monitor.seconds // 60} minute(s)", xalign=0, wrap=True))
+        if monitor.telemetry.cpus is not None:
+            outer.append(Gtk.Label(label="Pinned logical CPUs: " + ", ".join(map(str, monitor.telemetry.cpus)),
+                                   xalign=0, wrap=True))
         metrics = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True, spacing=12)
         values = []
         for label in ("CPU temperature", "Peak temperature", "Stop threshold"):
@@ -473,6 +601,14 @@ def stress_progress_window(monitor):
         telemetry = Gtk.Label(label="Collecting temperature, clock and throttle samples...",
                               xalign=0, wrap=True)
         outer.append(telemetry)
+        graph_refresh = None
+        if monitor.telemetry.recorder is not None:
+            charts, graph_refresh = sensors.stress_graphs(Gtk, monitor.limit)
+            scroll = Gtk.ScrolledWindow(vexpand=True)
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            scroll.set_child(charts)
+            outer.append(scroll)
+        last_graph = -1
         elapsed = Gtk.Label(label="Elapsed: 00:00", xalign=0)
         outer.append(elapsed)
         bar = Gtk.ProgressBar()
@@ -488,6 +624,7 @@ def stress_progress_window(monitor):
             return True
 
         def tick():
+            nonlocal last_graph
             duration, current, peak = monitor.snapshot
             values[0].set_text("Unavailable" if current is None else f"{current:.1f}°C")
             values[1].set_text(f"{peak:.1f}°C")
@@ -500,6 +637,9 @@ def stress_progress_window(monitor):
                                "  |  Mean: " + telemetry_text(mean_clock, " MHz") +
                                "\nThermal throttling: " + throttle)
             seconds = int(duration)
+            if graph_refresh and seconds != last_graph:
+                graph_refresh(monitor.telemetry.recorder.history())
+                last_graph = seconds
             elapsed.set_text(f"Elapsed: {seconds // 60:02d}:{seconds % 60:02d} / "
                              f"{monitor.seconds // 60:02d}:00")
             bar.set_fraction(min(1., duration / monitor.seconds))
@@ -564,6 +704,9 @@ def stress_test():
         raise RuntimeError("No supported CPU temperature sensor is readable. CPU stress test refused.")
     initial = max(temperatures)
     detected, source = reported_cpu_limit()
+    model_limit, model_source = verified_cpu_model_limit()
+    if model_limit is not None and (detected is None or model_limit < detected):
+        detected, source = model_limit, model_source
     choice = choose_thermal_limit(detected, source)
     if choice is None:
         return 0
@@ -579,10 +722,14 @@ def stress_test():
                   [(25, "Light"), (50, "Moderate"), (75, "Heavy"), (100, "Maximum")])
     if load is None:
         return 0
-    count = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
-    workers = max(1, min(count, 256))
+    selected = choose_cpu_set()
+    if selected is None:
+        return 0
+    cpus, mode = selected
+    workers = len(cpus)
     if not dialog("question", "Stress Test — confirm",
-                  f"Load {workers} CPU workers at a {load}% target for {seconds} seconds?\n\n"
+                  f"{mode}: {workers} workers at {load}% target per worker for {seconds} seconds?\n"
+                  f"Logical CPUs: {', '.join(map(str, cpus))}\n\n"
                   "Save your work, connect AC power and keep ventilation clear. "
                   f"The test stops at a sampled CPU temperature of {limit:g}°C or if CPU sensors disappear. "
                   f"Limit source: {limit_source}. "
@@ -594,26 +741,92 @@ def stress_test():
         raise RuntimeError("CPU temperature is unavailable or already too high.")
     logpath = make_log("cpu-test")
     print("CPU stress test. Log: " + str(logpath), flush=True)
-    telemetry = StressTelemetry()
+    recorder = sensors.Recorder(cpus=cpus)
+    telemetry = StressTelemetry(cpus=cpus, recorder=recorder)
     code, reason, elapsed, peak = run_stress_monitored(
-        stress_command(workers, seconds, load), logpath, seconds, load, workers, max(fresh),
+        stress_command(workers, seconds, load, cpus), logpath, seconds, load, workers, max(fresh),
         limit, limit_source, telemetry)
     average, clock, mean_clock, throttle = telemetry.snapshot
     status = "INCOMPLETE" if reason else ("PASS" if code == 0 else "FAIL / TOOL ERROR")
-    summary = (f"{status}\n\nCPU workers: {workers}\nTarget load: {load}%\nRequested: {seconds}s\n"
+    frames = recorder.history()
+    csv_path = None
+    try:
+        csv_path = sensors.export_history(frames, "cpu-history")
+        export_status = str(csv_path)
+    except OSError as error:
+        export_status = "Export failed: " + str(error)
+    fan_series, total_fans = sensors.series_for(frames, "fan", maximum=256)
+    fan_lines = []
+    for fan in fan_series:
+        _, mean, maximum = sensors.stats(frames, fan.key)
+        fan_lines.append(f"{fan.label}: mean {sensors.value_text(mean, 'RPM')}, "
+                         f"peak {sensors.value_text(maximum, 'RPM')}")
+    fan_summary = "\n".join(fan_lines) or "Fan RPM unavailable"
+    summary = (f"{status}\n\nMode: {mode}\nCPU workers: {workers}\nLogical CPUs: {', '.join(map(str, cpus))}\n"
+               f"Target load per worker: {load}%\nRequested: {seconds}s\n"
                f"Elapsed: {elapsed:.0f}s\nPeak sampled CPU temperature: {peak:.1f}°C\n"
                f"Average hottest CPU sample: {telemetry_text(average, '°C')}\n"
                f"Mean reported policy clock: {telemetry_text(mean_clock, ' MHz')}\n"
                f"Thermal throttling: {throttle}\n"
                f"Stop threshold: {limit:g}°C ({limit_source})\nExit status: {code}\n"
                + (f"Stopped: {reason}\n" if reason else "") +
+               f"\nFan readings:\n{fan_summary}\n\nCSV sensor history: {export_status}"
                f"\nLog: {logpath}\nA pass applies only to this test interval and selected load.")
     with logpath.open("a", encoding="utf-8") as log:
         log.write("\n\nToolkit summary:\n" + summary + "\n")
     print(summary)
     if graphical():
-        dialog("info" if status == "PASS" else "warning", "Stress Test — result", summary)
+        try:
+            stress_result_window(status, summary, frames, limit)
+        except (ImportError, RuntimeError, ValueError, OSError) as error:
+            print("Result window unavailable: " + str(error))
+            dialog("info" if status == "PASS" else "warning", "Stress Test — result", summary)
     return 0 if status == "PASS" else 1
+
+
+def stress_result_window(status, summary, frames, limit):
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk, Gio, Gdk
+    if not Gtk.init_check():
+        raise RuntimeError("GTK could not connect to the display.")
+    app = Gtk.Application(application_id="io.github.samvgamer.WorkshopStressResult",
+                          flags=Gio.ApplicationFlags.NON_UNIQUE)
+    def activate(application):
+        window = Gtk.ApplicationWindow(application=application)
+        window.set_title("Linux Workshop Toolkit — Stress Test Result")
+        window.set_default_size(1030, 820)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for setter in (outer.set_margin_top, outer.set_margin_bottom,
+                       outer.set_margin_start, outer.set_margin_end):
+            setter(20)
+        css = Gtk.CssProvider()
+        color = "#1672bd" if status == "PASS" else "#c92b35" if status.startswith("FAIL") else "#e4b526"
+        fg = "#191919" if status == "INCOMPLETE" else "#ffffff"
+        css.load_from_data((".stress-result { background-color: " + color +
+                            "; color: " + fg + "; border-radius: 10px; padding: 14px;"
+                            " font-weight: bold; font-size: 24px; }").encode())
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        banner = Gtk.Label(label=status)
+        banner.add_css_class("stress-result")
+        outer.append(banner)
+        scroll = Gtk.ScrolledWindow(vexpand=True)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        charts, refresh = sensors.stress_graphs(Gtk, limit)
+        body.append(charts)
+        refresh(frames)
+        detail = Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True)
+        body.append(detail)
+        scroll.set_child(body)
+        outer.append(scroll)
+        close = Gtk.Button(label="Close")
+        close.connect("clicked", lambda _: window.close())
+        outer.append(close)
+        window.set_child(outer)
+        window.present()
+    app.connect("activate", activate)
+    app.run([])
 
 
 def memory_result(code, output, reason, requested):
