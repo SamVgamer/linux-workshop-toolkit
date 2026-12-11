@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0-alpha (development)
+
+- Add Recover: select a raw image and output folder; run whole-image PhotoRec carving in a unique output directory, with source-identity checks, space reserve, progress, cancellation and preserved partial files/logs.
+- Add MemoryBenchmark: selected-CPU Sysbench read/write transfer throughput and a native randomized dependent-access latency helper; allocation/thermal safeguards and CSV history.
+- Give storage results a matching status banner and prominent peak sampled drive temperature.
+- Add TestDisk, GCC and libc development headers; cover real synthetic-image recovery with a source hash check, and real Sysbench/native latency execution in CI.
+
 ## 0.9.0-alpha (development)
 
 - Add StorageBenchmark in Benchmarks, using fio direct file-backed sequential and random workloads at queue depths 1 and 32. Offer 1, 4 and 32 GiB presets, bounded writes, free-space checks, mount/file identity checks and descriptor-anchored cleanup.
