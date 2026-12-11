@@ -179,6 +179,23 @@ OpenGL renderer string: AMD Radeon Graphics
                          ("COMPLETED", 200))
         self.assertFalse(bench.output_identity("GL_RENDERER: llvmpipe", "OpenGL", "llvmpipe"))
 
+    def test_only_supported_gpu_graphs_are_shown(self):
+        reading = sensors.Reading
+        frames = ((0., {
+            "edge": reading("edge", "GPU edge", "gpu_temp", "°C", 55.),
+            "busy": reading("busy", "GPU activity", "gpu_usage", "%", 0.),
+            "gpu_fan": reading("gpu_fan", "GPU fan", "gpu_fan", "RPM", None),
+            "system_fan": reading("system_fan", "cros_ec fan1", "fan", "RPM", 2700.),
+            "duty": reading("duty", "GPU fan duty", "gpu_fan_pct", "%", None),
+            "cpu": reading("cpu", "CPU activity", "usage", "%", 50.),
+        }), (1., {
+            "edge": reading("edge", "GPU edge", "gpu_temp", "°C", None),
+            "clock": reading("clock", "GPU clock", "gpu_clock", "MHz", 800.),
+        }))
+        self.assertEqual(bench.available_gpu_charts(frames),
+                         ("gpu_temp", "gpu_usage", "gpu_clock", "fan"))
+        self.assertEqual(bench.available_gpu_charts(()), ())
+
     def test_cpu_score_is_explicit(self):
         self.assertEqual(bench.cpu_score("CPU speed:\n    events per second: 1234.56\n"), 1234.56)
         self.assertIsNone(bench.cpu_score("events per second: 0.00"))
