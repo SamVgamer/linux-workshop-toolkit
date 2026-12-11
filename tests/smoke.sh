@@ -10,6 +10,7 @@ for command in Rescue Sort Mount DriveHealth BatteryHealth ToolsUpdate ToolsRepa
 done
 /usr/bin/python3 "$root/tests/test_drive_health.py"
 /usr/bin/python3 "$root/tests/test_battery_health.py"
+/usr/bin/python3 "$root/tests/test_update_check.py"
 [[ $(bash "$root/tools/Tools" --version) == "$(cat "$root/VERSION")" ]]
 printf "0\n" | bash "$root/tools/Tools" >/dev/null
 echo "Menu discovery and exit passed."
