@@ -366,6 +366,8 @@ def interval_readings(phase, previous, row):
 
 
 def drive_temperatures(leaves, root=Path("/sys/class/hwmon")):
+    if not leaves:
+        return {}
     result = {}
     for chip in sorted(root.glob("hwmon*")):
         driver = sensors.text(chip / "name")
@@ -441,7 +443,8 @@ class StorageRun:
                         self.reason = "Cancelled"
                         break
                     scratch.verify()
-                    check_space(scratch.dir_fd, self.size, allocated=index != 0)
+                    check_space(scratch.dir_fd, self.size,
+                                allocated=index != 0 and self.target.fstype != "btrfs")
                     self.phase, self.index = phase, index
                     # Separate phases visually instead of connecting unlike workloads.
                     self.record(time.monotonic()-started, {})
@@ -470,9 +473,10 @@ class StorageRun:
         temp_limits = {}
         last_poll = -1.
         current = {}
+        last_rate = None
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             def drain():
-                nonlocal offset, previous, current
+                nonlocal offset, previous, current, last_rate
                 while True:
                     block = os.pread(stdout.fileno(), 262144, offset)
                     if not block:
@@ -483,10 +487,15 @@ class StorageRun:
                         values = interval_readings(phase, previous, row)
                         if values:
                             current = values
-                            self.record(time.monotonic()-started, {**values, **last_temp})
+                            last_rate = time.monotonic()
+                            self.record(last_rate-started, {**values, **last_temp})
                         previous = row
             try:
                 initial = drive_temperatures(self.target.leaves)
+                last_temp = {key: r for key, (r, _) in initial.items()}
+                self.temperature_available |= any(r.value is not None for r in last_temp.values())
+                if last_temp:
+                    self.record(time.monotonic()-started, last_temp)
                 temp_limits = {key: limit for key, (r, limit) in initial.items() if r.value is not None}
                 for key, (r, limit) in initial.items():
                     if r.value is not None and r.value >= limit:
@@ -521,7 +530,9 @@ class StorageRun:
                                     self.reason = f"Storage thermal cutoff: {r.label} {r.value:g}°C (limit {limit:g}°C)."
                                     break
                         self.latest = {**current, **last_temp}
-                        if last_temp:
+                        # Preserve temperature-only samples when I/O stalls,
+                        # without breaking each normal interval line.
+                        if last_temp and (self.reason or last_rate is None or now-last_rate > 2):
                             self.record(self.elapsed, dict(last_temp))
                         last_poll = now
                     if self.reason:
@@ -564,7 +575,7 @@ def fmt(value, digits=2):
 
 
 def result_lines(results):
-    lines = ["Workload | Read MB/s | Write MB/s | Read IOPS | Write IOPS | Mean read/write ms | P99 completion read/write ms"]
+    lines = ["Workload | Read / Write MB/s | Read / Write IOPS | Mean R/W ms | P99 completion R/W ms"]
     for row in ROWS:
         r, w = results.get((row, "read")), results.get((row, "write"))
         def pair(key, digits):
