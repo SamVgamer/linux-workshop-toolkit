@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0-alpha (development)
+
+- Add Clone: graphical whole-disk selection, typed destination confirmation, exclusive opens, post-authentication identity checks, source read-only protection and DDrescue mapfile retention.
+- Add DataTransfer: copy into an empty directory using Rsync with live progress, no overwrite/delete and optional verification.
+- Add Verify: SHA-256 comparison of regular file contents, directory entries and symbolic-link targets; report missing, extra, changed or unreadable entries.
+- Add Unmount: safely detach read-only UDisks loop attachments created by the current user, without force or image deletion.
+- Install rsync and add recovery-tool regression tests. Real-device cloning and loop detachment still require hands-on testing on disposable media.
+
 ## 0.4.0-alpha (development)
 
 - Add SystemInfo, MemoryInfo, DisplayInfo and USBInfo with graphical reports and text-only output.
