@@ -143,7 +143,7 @@ def nvidia_readings(gpu):
         ("°C", "%", "MiB", "MiB", "MHz", "W", "%")):
         try:
             value = float(raw.strip())
-            if not math.isfinite(value) or value < 0:
+            if not math.isfinite(value) or value < 0 or (group == "gpu_temp" and value > 150) or (unit == "%" and value > 100):
                 value = None
         except ValueError:
             value = None
@@ -158,7 +158,10 @@ def gpu_readings(gpu):
         group = {"temperature": "gpu_temp", "fan": "gpu_fan", "frequency": "gpu_clock",
                  "power": "gpu_power"}.get(r.group)
         if group:
-            result[key] = sensors.Reading(key, r.label, group, r.unit, r.value)
+            value = r.value
+            if group == "gpu_temp" and value is not None and not 0 <= value <= 150:
+                value = None
+            result[key] = sensors.Reading(key, r.label, group, r.unit, value)
     for name, label, group, unit, div in (
         ("gpu_busy_percent", "GPU activity", "gpu_usage", "%", 1),
         ("mem_info_vram_used", "VRAM used", "gpu_memory", "MiB", 1048576),
@@ -265,12 +268,12 @@ def cpu_score(output):
 def classify_gpu(output, api, expected, repeat, completed, code, reason):
     if reason:
         return "INCOMPLETE — " + reason, None
+    if RENDER_ERROR.search(output):
+        return "FAIL / RENDER ERROR", None
     if not completed or (not repeat and code != 0):
         return "INCOMPLETE — workload exited early or failed", None
     if not output_identity(output, api, expected):
         return "INCOMPLETE — renderer identity not confirmed", None
-    if RENDER_ERROR.search(output):
-        return "FAIL / RENDER ERROR", None
     if not re.search(r"(?i)\bFPS:\s*[1-9]\d*", output):
         return "INCOMPLETE — no completed rendering scene", None
     if repeat:
@@ -295,6 +298,9 @@ class GraphicsRun:
         # GPU temperature checks use a fresh selected-device read, not a GUI
         # refresh or a possibly stale recording frame.
         self.current = {}
+        detected, _ = load.reported_cpu_limit()
+        model, _ = load.verified_cpu_model_limit()
+        self.cpu_limit = min([v for v in (detected, model) if v is not None], default=load.STRESS_LIMIT)
 
     def request_cancel(self, *_):
         self.cancel.set()
@@ -315,6 +321,10 @@ class GraphicsRun:
             # Reconfirm the selected PCI identity just before launching.
             if (self.gpu.vendor, self.gpu.device, self.gpu.pci) not in physical_devices():
                 self.reason = "GPU identity changed"
+                return
+            cpu = load.cpu_temperatures()
+            if cpu and max(cpu) >= self.cpu_limit:
+                self.reason = "CPU thermal cutoff reached before graphics workload"
                 return
             start = time.monotonic()
             with self.logpath.open("wb") as log:
@@ -345,9 +355,16 @@ class GraphicsRun:
                         break
                     # Check the CPU too if Linux exposes a readable sensor.
                     cpu = load.cpu_temperatures()
-                    cpu_limit, _ = load.verified_cpu_model_limit()
-                    if cpu and max(cpu) >= (cpu_limit or 95.):
+                    if cpu and max(cpu) >= self.cpu_limit:
                         self.reason = "CPU thermal cutoff reached during graphics workload"
+                        break
+                    # Inspect a bounded tail for fatal renderer errors.
+                    with self.logpath.open("rb") as reader:
+                        reader.seek(0, os.SEEK_END)
+                        reader.seek(max(0, reader.tell()-16384))
+                        tail = reader.read().decode("utf-8", errors="replace")
+                    if re.search(r"VK_ERROR_DEVICE_LOST|device lost|GPU hang|GPU reset|GL_OUT_OF_MEMORY", tail, re.I):
+                        self.reason = "Renderer reported a device or memory error"
                         break
                     if self.elapsed - last_print >= 5:
                         values = ", ".join(f"{r.label}: {r.value:g}°C" for r in self.current.values()
@@ -570,7 +587,14 @@ def cpu_benchmark():
     model, model_source = load.verified_cpu_model_limit()
     if model is not None and (detected is None or model < detected):
         detected, source = model, model_source
-    limit = detected if detected is not None else load.STRESS_LIMIT
+    reference = model if model is not None else detected
+    reference_source = model_source if model is not None else source
+    critical, _ = load.reported_cpu_limit(critical_only=True)
+    choice = load.choose_thermal_limit(detected, source, min(load.CUSTOM_LIMIT_MAX, critical)
+                                      if critical is not None else load.CUSTOM_LIMIT_MAX, reference)
+    if choice is None:
+        return 0
+    limit, limit_source = choice
     if load.thermal_stop(readings, limit):
         raise RuntimeError("CPU temperature is already at the benchmark cutoff.")
     choice = load.choose_cpu_set()
@@ -580,15 +604,15 @@ def cpu_benchmark():
     seconds = 30
     workers = len(cpus)
     if not dialog("question", "CPU Benchmark", f"{mode}: {workers} selected threads at full load for 30 seconds.\n"
-                  f"Sysbench CPU prime limit: 20000. Automatic cutoff: {limit:g}°C.\n"
+                  f"Sysbench CPU prime limit: 20000. Software cutoff: {limit:g}°C.\n"
                   "Save your work. Compare identical thread counts and benchmark versions."):
         return 0
     model_name = re.search(r"(?m)^model name\s*:\s*(.+)$", load.read_value(Path("/proc/cpuinfo")))
     logpath = make_log("cpu-benchmark")
     recorder = sensors.Recorder(cpus=cpus)
     telemetry = load.StressTelemetry(cpus=cpus, recorder=recorder)
-    telemetry.reference = detected
-    telemetry.reference_source = source
+    telemetry.reference = reference
+    telemetry.reference_source = reference_source
     telemetry.title = "CPU Benchmark — Sysbench"
     command = ["taskset", "--cpu-list", ",".join(map(str, cpus)), "sysbench", "cpu",
                "--threads=" + str(workers), "--time=30", "--events=0", "--cpu-max-prime=20000",
@@ -596,10 +620,10 @@ def cpu_benchmark():
     if not set(cpus).issubset(load.available_cpus()):
         raise RuntimeError("Selected CPUs changed.")
     code, reason, elapsed, peak = load.run_stress_monitored(command, logpath, seconds, 100, workers,
-        max(readings), limit, source if detected is not None else "90°C fallback", telemetry)
+        max(readings), limit, limit_source, telemetry)
     output = logpath.read_text(errors="replace")
     score = cpu_score(output) if not reason and code == 0 else None
-    status = "COMPLETED" if score is not None else "INCOMPLETE — " + (reason or "No valid score")
+    status = ("COMPLETED — THERMAL WARNING" if reference is not None and peak >= reference else "COMPLETED") if score is not None else "INCOMPLETE — " + (reason or "No valid score")
     frames = recorder.history()
     csv_path = sensors.export_history(frames, "cpu-benchmark")
     summary = (f"{status}\nCPU: {model_name.group(1) if model_name else 'Unknown'}\n"
@@ -607,7 +631,8 @@ def cpu_benchmark():
                f"Threads: {workers} | Logical CPUs: {', '.join(map(str, cpus))}\n"
                f"Workload: CPU primes to 20000, 30 seconds\nElapsed: {elapsed:.1f}s\n"
                f"Events per second: {score if score is not None else 'Unavailable'}\n"
-               f"Peak sampled CPU temperature: {peak:.1f}°C\nCutoff: {limit:g}°C\n"
+               f"Peak sampled CPU temperature: {peak:.1f}°C\nCutoff: {limit:g}°C ({limit_source})\n"
+               f"Thermal reference: {reference if reference is not None else 'Unavailable'}\n"
                f"CSV: {csv_path}\nLog: {logpath}\n"
                "This is Sysbench throughput, not a universal CPU rating or stability certification.")
     with logpath.open("a", encoding="utf-8") as log:
@@ -615,7 +640,7 @@ def cpu_benchmark():
     print(summary)
     if graphical():
         try:
-            load.stress_result_window("PASS" if score is not None else "INCOMPLETE", summary, frames, limit)
+            load.stress_result_window(status, summary, frames, limit, reference, title="CPU Benchmark Result")
         except (ImportError, RuntimeError, OSError, ValueError):
             dialog("info", "CPU Benchmark result", summary)
     return 0 if score is not None else 1
