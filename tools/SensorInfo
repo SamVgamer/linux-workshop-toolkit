@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Description: Live hardware temperatures, fan speeds, voltage, power and CSV history.
+# Menu: Sensor Info
+# Category: Hardware & Diagnostics
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+exec /usr/bin/python3 "$root/support/sensor_info.py" "$@"
