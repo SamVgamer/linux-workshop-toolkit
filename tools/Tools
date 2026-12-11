@@ -23,6 +23,11 @@ if [[ ${1:-} == --list ]]; then
     for i in "${!names[@]}"; do printf "%-16s %s\n" "${names[i]}" "${descriptions[i]}"; done
     exit 0
 fi
+# Check only once per interactive menu invocation, never when listing
+# commands or launching in a pipeline. A failed check cannot block Tools.
+if [[ -t 0 && -t 1 && ${1:-} != --no-update-check && ${LWT_NO_UPDATE_CHECK:-0} != 1 && -f $dir/ToolsUpdate ]]; then
+    bash "$dir/ToolsUpdate" --auto-check || true
+fi
 while true; do
     list_tools
     version=$(cat "$root/VERSION" 2>/dev/null || printf unknown)
