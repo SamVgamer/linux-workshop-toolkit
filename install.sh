@@ -12,11 +12,11 @@ bin="$HOME/.local/bin"
 [[ $root == /* && $cfg == /* && $state == /* ]] || die "XDG directories must be absolute paths."
 [[ ! -L $root ]] || die "Toolkit installation directory must not be a symlink."
 [[ ! -e $root || ( -f $root/.lwt-install && $(cat "$root/.lwt-install") == "Linux Workshop Toolkit" ) ]] || die "Installation directory exists but is not marked as a toolkit installation: $root"
-for directory in tools config support source .venv; do
+for directory in tools config support assets source .venv; do
     [[ ! -L $root/$directory ]] || die "Refusing symbolic-link installation subdirectory: $root/$directory"
 done
 [[ $src != "$root" ]] || die "Run the installer from an extracted repository or separate git checkout."
-for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Recover tools/Mount tools/DriveHealth tools/BatteryHealth tools/SystemInfo tools/MemoryInfo tools/DisplayInfo tools/USBInfo tools/SensorInfo tools/Clone tools/DataTransfer tools/Verify tools/Unmount tools/DriveTest tools/StressTest tools/CPUStressTest tools/GPUStressTest tools/CPUBenchmark tools/GPUBenchmark tools/StorageBenchmark tools/MemoryBenchmark tools/MemoryTest tools/KeyboardTest tools/ScreenTest tools/AudioTest tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py support/hardware_info.py support/file_transfer.py support/disk_clone.py support/image_unmount.py support/load_tests.py support/drive_test.py support/interactive_tests.py support/audio_test.py support/sensor_info.py support/benchmark_tests.py support/storage_benchmark.py support/memory_benchmark.py support/image_recover.py uninstall.sh; do
+for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Recover tools/Mount tools/DriveHealth tools/BatteryHealth tools/SystemInfo tools/MemoryInfo tools/DisplayInfo tools/USBInfo tools/SensorInfo tools/Clone tools/DataTransfer tools/Verify tools/Unmount tools/DriveTest tools/StressTest tools/CPUStressTest tools/GPUStressTest tools/CPUBenchmark tools/GPUBenchmark tools/StorageBenchmark tools/MemoryBenchmark tools/MemoryTest tools/KeyboardTest tools/ScreenTest tools/AudioTest tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py support/hardware_info.py support/file_transfer.py support/disk_clone.py support/image_unmount.py support/load_tests.py support/drive_test.py support/interactive_tests.py support/audio_test.py support/sensor_info.py support/benchmark_tests.py support/storage_benchmark.py support/memory_benchmark.py support/image_recover.py support/launcher.py support/desktop_entry.py assets/io.github.samvgamer.WorkshopToolkit.svg uninstall.sh; do
     [[ -f $src/$file ]] || die "Repository file missing: $file"
 done
 printf "\nLinux Workshop Toolkit %s - user installation\n\n" "$(cat "$src/VERSION")"
@@ -44,10 +44,10 @@ if (( ${#conflicts[@]} )); then
 fi
 printf "\nInstalling Ubuntu dependencies (sudo required)...\n"
 sudo apt-get update
-sudo apt-get install -y gddrescue zenity udisks2 util-linux coreutils python3 python3-venv nano smartmontools git python3-gi gir1.2-gtk-4.0 pciutils dmidecode usbutils rsync stress-ng memtester pulseaudio-utils python3-gi-cairo vkmark vulkan-tools glmark2-x11 mesa-utils sysbench fio testdisk gcc libc6-dev
-/usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "4.0"); from gi.repository import Gtk' || die "GTK 4 Python bindings are unavailable."
+sudo apt-get install -y gddrescue zenity udisks2 util-linux coreutils python3 python3-venv nano smartmontools git python3-gi gir1.2-gtk-4.0 pciutils dmidecode usbutils rsync stress-ng memtester pulseaudio-utils python3-gi-cairo vkmark vulkan-tools glmark2-x11 mesa-utils sysbench fio testdisk gcc libc6-dev gir1.2-vte-3.91
+/usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Vte", "3.91"); from gi.repository import Gtk, Vte' || die "GTK 4 or VTE Python bindings are unavailable."
 python3 -c "import sys; assert sys.version_info >= (3, 11), 'Python 3.11 or newer is required'" || die "Use Ubuntu 24.04 or newer."
-mkdir -p -- "$root/tools" "$root/config" "$root/support" "$cfg" "$bin" "$state"
+mkdir -p -- "$root/tools" "$root/config" "$root/support" "$root/assets" "$cfg" "$bin" "$state"
 printf "Linux Workshop Toolkit\n" > "$root/.lwt-install"
 printf "\nInstalling Organize in a private Python environment...\n"
 python3 -m venv "$root/.venv"
@@ -74,6 +74,7 @@ for module in "$src/support/"*.py; do
     /usr/bin/python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())' "$module" || die "Invalid Python module: $module"
     install -m 644 -- "$module" "$root/support/${module##*/}"
 done
+install -m 644 -- "$src/assets/io.github.samvgamer.WorkshopToolkit.svg" "$root/assets/io.github.samvgamer.WorkshopToolkit.svg"
 install -m 644 -- "$src/VERSION" "$root/VERSION"
 install -m 755 -- "$src/uninstall.sh" "$root/uninstall.sh"
 
@@ -98,8 +99,9 @@ done
 # Preserve a local copy of the installer and its payload for ToolsRepair.
 if [[ $(realpath -e -- "$src") != "$(realpath -m -- "$root/source")" ]]; then
     cache=$(mktemp -d -- "$root/.source-new-XXXXXX")
-    mkdir -p -- "$cache/tools" "$cache/config" "$cache/support"
+    mkdir -p -- "$cache/tools" "$cache/config" "$cache/support" "$cache/assets"
     install -m 644 -- "$src/VERSION" "$cache/VERSION"
+    install -m 644 -- "$src/assets/io.github.samvgamer.WorkshopToolkit.svg" "$cache/assets/io.github.samvgamer.WorkshopToolkit.svg"
     install -m 755 -- "$src/install.sh" "$cache/install.sh"
     install -m 755 -- "$src/uninstall.sh" "$cache/uninstall.sh"
     install -m 644 -- "$src/config/organize.yaml" "$cache/config/organize.yaml"
@@ -116,11 +118,12 @@ if [[ $(realpath -e -- "$src") != "$(realpath -m -- "$root/source")" ]]; then
     fi
     [[ -z $previous ]] || rm -rf -- "$previous"
 fi
+/usr/bin/python3 "$root/support/desktop_entry.py" install "$root" || printf "Application menu entry could not be registered; Tools --gui is still available.\n" >&2
 printf "\nInstalled tools:\n"
 "$bin/Tools" --list
 printf "\nToolkit configuration: %s\n" "$cfg/organize.yaml"
 printf "Uninstall: bash %q\n" "$root/uninstall.sh"
 case ":$PATH:" in
-    *":$bin:"*) printf "\nReady. Type Tools to see available commands.\n" ;;
+    *":$bin:"*) printf "\nReady. Open Linux Workshop Toolkit from your application menu, or type Tools. Use Tools --cli for the terminal menu.\n" ;;
     *) printf "\nTo enable commands in this terminal, run:\nexport PATH=\"\$HOME/.local/bin:\$PATH\"\nUbuntu normally adds this directory at your next login.\n" ;;
 esac
