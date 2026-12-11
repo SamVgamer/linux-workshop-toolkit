@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Description: Download and install a newer stable toolkit version.
+# Description: Check updates or explicitly switch release channels.
 set -euo pipefail
 umask 077
 [[ $EUID -ne 0 ]] || { echo "Run as your normal user." >&2; exit 1; }
@@ -57,7 +57,7 @@ write_stamp() {
 }
 if (( auto )); then
     # A failed check must not reset the successful-check timer.
-    if recent "$state/last-update-check$suffix" 604800 || recent "$state/last-update-attempt$suffix" 86400; then exit 0; fi
+    if recent "$state/last-update-check$suffix$suffix" 604800 || recent "$state/last-update-attempt$suffix" 86400; then exit 0; fi
 fi
 write_stamp "$state/last-update-attempt$suffix"
 tmp=$(mktemp -d)
@@ -78,7 +78,16 @@ else
 fi
 [[ -f $tmp/repo/VERSION && -f $tmp/repo/install.sh ]] || { echo "Invalid update payload." >&2; exit 1; }
 next=$(cat "$tmp/repo/VERSION")
-pattern='^[0-9]+\.[0-9]+\.[0-9]+
+pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
+case "$channel" in
+    alpha) pattern='^[0-9]+\.[0-9]+\.[0-9]+-alpha$' ;;
+    beta) pattern='^[0-9]+\.[0-9]+\.[0-9]+-beta$' ;;
+esac
+if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+(-alpha|-beta)?$ || ! $next =~ $pattern ]]; then
+    if [[ $channel == main ]]; then echo "Unrecognised stable version; refusing automatic installation." >&2
+    else echo "Invalid version for selected channel; refusing installation." >&2; fi
+    exit 1
+fi
 commit=$(git -C "$tmp/repo" rev-parse HEAD)
 [[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid update commit." >&2; exit 1; }
 write_stamp "$state/last-update-check$suffix"
@@ -95,87 +104,6 @@ printf "\nInstalled: %s\nAvailable: %s\nChannel: %s\nCommit: %s\n" "$current" "$
 if (( switch )); then
     printf "\nChannel switch requested. This may install an older or experimental build. Close all other toolkit applications and transfers before proceeding.\n"
 fi
-if (( auto )); then
-    printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
-fi
-if [[ -n ${LWT_UI_SOCKET:-} && -n ${LWT_UI_TOKEN:-} ]]; then
-    answer=$(zenity --entry --title="Install toolkit update" --text="Installed: $current. Available: $next. Type UPDATE to install; Cancel to skip.") || exit 0
-else
-    read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
-fi
-[[ $answer == UPDATE ]] || exit 0
-bash "$tmp/repo/install.sh"
-
-case "$channel" in
-    alpha) pattern='^[0-9]+\.[0-9]+\.[0-9]+-alpha
-commit=$(git -C "$tmp/repo" rev-parse HEAD)
-[[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid update commit." >&2; exit 1; }
-write_stamp "$state/last-update-check$suffix"
-if [[ $current == "$next" && $reinstall == 0 ]]; then
-    (( auto )) || echo "Already on the advertised version. Use ToolsUpdate --reinstall to install it again."
-    exit 0
-fi
-newest=$(printf "%s\n%s\n" "$current" "$next" | LC_ALL=C sort -V | tail -n1)
-if [[ $current != "$next" && $newest != "$next" ]]; then
-    echo "The stable channel advertises an older version; keeping the installed version."
-    exit 0
-fi
-printf "\nInstalled: %s\nAvailable: %s\nChannel: %s (stable)\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
-if (( auto )); then
-    printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
-fi
-if [[ -n ${LWT_UI_SOCKET:-} && -n ${LWT_UI_TOKEN:-} ]]; then
-    answer=$(zenity --entry --title="Install toolkit update" --text="Installed: $current. Available: $next. Type UPDATE to install; Cancel to skip.") || exit 0
-else
-    read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
-fi
-[[ $answer == UPDATE ]] || exit 0
-bash "$tmp/repo/install.sh"
- ;;
-    beta) pattern='^[0-9]+\.[0-9]+\.[0-9]+-beta
-commit=$(git -C "$tmp/repo" rev-parse HEAD)
-[[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid update commit." >&2; exit 1; }
-write_stamp "$state/last-update-check$suffix"
-if [[ $current == "$next" && $reinstall == 0 ]]; then
-    (( auto )) || echo "Already on the advertised version. Use ToolsUpdate --reinstall to install it again."
-    exit 0
-fi
-newest=$(printf "%s\n%s\n" "$current" "$next" | LC_ALL=C sort -V | tail -n1)
-if [[ $current != "$next" && $newest != "$next" ]]; then
-    echo "The stable channel advertises an older version; keeping the installed version."
-    exit 0
-fi
-printf "\nInstalled: %s\nAvailable: %s\nChannel: %s (stable)\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
-if (( auto )); then
-    printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
-fi
-if [[ -n ${LWT_UI_SOCKET:-} && -n ${LWT_UI_TOKEN:-} ]]; then
-    answer=$(zenity --entry --title="Install toolkit update" --text="Installed: $current. Available: $next. Type UPDATE to install; Cancel to skip.") || exit 0
-else
-    read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
-fi
-[[ $answer == UPDATE ]] || exit 0
-bash "$tmp/repo/install.sh"
- ;;
-esac
-if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+(-alpha|-beta)?$ || ! $next =~ $pattern ]]; then
-    if [[ $channel == main ]]; then echo "Unrecognised stable version; refusing automatic installation." >&2
-    else echo "Invalid version for selected channel; refusing installation." >&2; fi
-    exit 1
-fi
-commit=$(git -C "$tmp/repo" rev-parse HEAD)
-[[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid update commit." >&2; exit 1; }
-write_stamp "$state/last-update-check$suffix"
-if [[ $current == "$next" && $reinstall == 0 ]]; then
-    (( auto )) || echo "Already on the advertised version. Use ToolsUpdate --reinstall to install it again."
-    exit 0
-fi
-newest=$(printf "%s\n%s\n" "$current" "$next" | LC_ALL=C sort -V | tail -n1)
-if [[ $current != "$next" && $newest != "$next" ]]; then
-    echo "The stable channel advertises an older version; keeping the installed version."
-    exit 0
-fi
-printf "\nInstalled: %s\nAvailable: %s\nChannel: %s (stable)\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
 if (( auto )); then
     printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
 fi
