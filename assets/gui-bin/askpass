@@ -1,0 +1,6 @@
+#!/bin/bash
+# sudo reads this program's stdout directly. Never forward the password
+# through the toolkit's dialog socket, PTY, environment, or log.
+set -euo pipefail
+[[ $EUID -ne 0 ]] || exit 1
+exec /usr/bin/zenity --password --title="Linux Workshop Toolkit - Administrator authentication"
