@@ -7,6 +7,9 @@ import sys
 import tempfile
 
 APP_ID="io.github.samvgamer.WorkshopToolkit"
+COPY_ID="io.github.samvgamer.SuperCopy"
+APPS={APP_ID:("Linux Workshop Toolkit","Hardware diagnostics, benchmarks and data recovery","Tools"," --gui","Workshop;Diagnostics;Recovery;Benchmark;"),
+      COPY_ID:("Super Copy","Verified file transfers and conflict management","SuperCopy","","Copy;Transfer;Verify;Files;")}
 MARKER="X-LWT-Managed=true"
 
 
@@ -23,25 +26,26 @@ def exec_arg(value):
     return '"'+"".join("\\"+c if c in '\\\x60"$' else c for c in value)+'"'
 
 
-def entry(root):
+def entry(root,app_id=APP_ID):
     root=Path(root)
     if not root.is_absolute():
         raise ValueError("Installation root must be absolute.")
-    cmd="/usr/bin/bash "+exec_arg(str(root/"tools"/"Tools"))+" --gui"
+    name,comment,command,arguments,keywords=APPS[app_id]
+    cmd="/usr/bin/bash "+exec_arg(str(root/"tools"/command))+arguments
     return "\n".join((
-        "[Desktop Entry]", "Type=Application", "Name=Linux Workshop Toolkit",
-        "Comment=Hardware diagnostics, benchmarks and data recovery",
-        "Exec="+escape_value(cmd), "Icon="+escape_value(str(root/"assets"/(APP_ID+".svg"))),
-        "Terminal=false", "Categories=System;Utility;", "Keywords=Workshop;Diagnostics;Recovery;Benchmark;",
-        "StartupNotify=true", "StartupWMClass="+APP_ID, MARKER,
+        "[Desktop Entry]", "Type=Application", "Name="+name,
+        "Comment="+comment,
+        "Exec="+escape_value(cmd), "Icon="+escape_value(str(root/"assets"/(app_id+".svg"))),
+        "Terminal=false", "Categories=System;Utility;", "Keywords="+keywords,
+        "StartupNotify=true", "StartupWMClass="+app_id, MARKER,
         "X-LWT-InstallRoot="+escape_value(str(root)), ""))
 
 
-def registration_path():
+def registration_path(app_id=APP_ID):
     base=Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")
     if not base.is_absolute():
         raise ValueError("XDG_DATA_HOME must be absolute.")
-    return base/"applications"/(APP_ID+".desktop")
+    return base/"applications"/(app_id+".desktop")
 
 
 def owned(path,root):
@@ -55,10 +59,10 @@ def owned(path,root):
     return MARKER in lines and "X-LWT-InstallRoot="+escape_value(str(root)) in lines
 
 
-def install(root,path=None):
+def install(root,path=None,app_id=APP_ID):
     root=Path(root)
-    path=registration_path() if path is None else Path(path)
-    data=entry(root)
+    path=registration_path(app_id) if path is None else Path(path)
+    data=entry(root,app_id)
     if (path.exists() or path.is_symlink()) and not owned(path,root):
         raise ValueError("An unrelated desktop entry already exists: "+str(path))
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -79,8 +83,8 @@ def install(root,path=None):
     return path
 
 
-def remove(root,path=None):
-    path=registration_path() if path is None else Path(path)
+def remove(root,path=None,app_id=APP_ID):
+    path=registration_path(app_id) if path is None else Path(path)
     if owned(path,Path(root)):
         path.unlink()
         return True
@@ -93,11 +97,17 @@ def main():
     parser.add_argument("root",type=Path)
     args=parser.parse_args()
     try:
-        if args.action=="install":
-            print("Application menu entry: "+str(install(args.root)))
-        else:
-            remove(args.root)
-        return 0
+        failed=False
+        for app_id in APPS:
+            try:
+                if args.action=="install":
+                    print("Application menu entry: "+str(install(args.root,app_id=app_id)))
+                else:
+                    remove(args.root,app_id=app_id)
+            except (OSError,ValueError,UnicodeError) as error:
+                print("Desktop registration: "+str(error),file=sys.stderr)
+                failed=True
+        return int(failed)
     except (OSError,ValueError,UnicodeError) as error:
         print("Desktop registration: "+str(error),file=sys.stderr)
         return 1
