@@ -186,6 +186,14 @@ class Workflow:
             return
         kind=payload.get("type")
         if kind=="prompt":
+            dialog=payload["dialog"]
+            # Informational dialogs are retained reports, not blocking modal
+            # windows. They must also remain available after cancellation.
+            if dialog["kind"] in ("info","warning","error","text-info"):
+                self.show_report({"title":dialog.get("title","Report"),"summary":dialog.get("text",""),
+                                  "status": {"warning":"WARNING","error":"ERROR"}.get(dialog["kind"])})
+                reply(accepted=True)
+                return
             if session.cancelled or session.pending:
                 reply(accepted=False)
                 return
