@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Description: Interactively highlight physical keyboard events.
+# Menu: Keyboard Test
+# Category: Hardware & Diagnostics
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+exec /usr/bin/python3 "$root/support/interactive_tests.py" KeyboardTest "$@"
