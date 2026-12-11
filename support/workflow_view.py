@@ -121,6 +121,7 @@ class Workflow:
         self.table_box=None
         self.bar=None
         self.timer=None
+        self.controls={}
 
     def dispose(self):
         if self.chooser is not None:
@@ -146,11 +147,14 @@ class Workflow:
         views.clear(self.box)
         self.refreshers={}
         self.frames=[]
+        self.controls={}
 
     def running(self,message):
         self.clear()
         self.mode="running"
         self.box.append(views.label(self.Gtk,message,"title-3"))
+        spinner=self.Gtk.Spinner(spinning=True,halign=self.Gtk.Align.START)
+        self.box.append(spinner)
         self.box.append(views.label(self.Gtk,"The command may request administrator authentication or typed confirmation in the console below.",dim=True))
         self.console.set_expanded(True)
 
@@ -169,7 +173,7 @@ class Workflow:
     def complete(self,code):
         self.dispose()
         if self.mode not in ("report","prompt-result"):
-            if self.mode=="prompt":
+            if self.mode in ("prompt","running"):
                 self.clear()
             self.box.append(views.label(self.Gtk,
                 "Command finished. Review its output below." if code==0 else
@@ -216,23 +220,37 @@ class Workflow:
         cancel=Gtk.Button(label=dialog.get("cancel-label") or "Cancel")
         if kind=="list":
             rows=dialog["rows"]
-            choices=[" • ".join(r) for r in rows]
-            widget=Gtk.DropDown.new_from_strings(choices)
-            widget.set_selected(Gtk.INVALID_LIST_POSITION)
-            self.box.append(widget)
+            widget=Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+            widget.add_css_class("boxed-list")
+            for fields in rows:
+                row=Gtk.ListBoxRow()
+                text=views.label(Gtk," • ".join(fields))
+                text.set_selectable(False)
+                for setter in (text.set_margin_top,text.set_margin_bottom,text.set_margin_start,text.set_margin_end):
+                    setter(8)
+                row.set_child(text)
+                widget.append(row)
+            scroll=Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+            scroll.set_max_content_height(300)
+            scroll.set_propagate_natural_height(True)
+            scroll.set_child(widget)
+            self.box.append(scroll)
             selected=views.label(Gtk,"Select an item to continue.",dim=True)
             self.box.append(selected)
             accept.set_sensitive(False)
-            def change(*_):
-                index=widget.get_selected()
-                accept.set_sensitive(index<len(rows))
-                selected.set_text("\n".join(f"{k}: {v}" for k,v in zip(dialog["columns"],rows[index])) if index<len(rows) else "Select an item to continue.")
-            widget.connect("notify::selected",change)
-            value=lambda:rows[widget.get_selected()][0]
+            def change(_widget,row):
+                index=row.get_index() if row is not None else -1
+                accept.set_sensitive(0<=index<len(rows))
+                selected.set_text("\n".join(f"{k}: {v}" for k,v in zip(dialog["columns"],rows[index])) if 0<=index<len(rows) else "Select an item to continue.")
+            widget.connect("row-selected",change)
+            value=lambda:rows[widget.get_selected_row().get_index()][0]
+            self.controls["selection"]=widget
         elif kind in ("entry","file-selection"):
             entry=Gtk.Entry(hexpand=True)
             entry.set_text(dialog.get("entry-text",""))
             self.box.append(entry)
+            self.controls["entry"]=entry
             value=entry.get_text
             if kind=="file-selection":
                 entry.set_placeholder_text("Choose a folder or file…")
@@ -295,6 +313,7 @@ class Workflow:
         if kind not in ("info","warning","error","text-info"):
             controls.append(cancel)
         self.box.append(controls)
+        self.controls.update(accept=accept,cancel=cancel,kind=kind)
 
     def metrics(self,container,items):
         views.clear(container)
