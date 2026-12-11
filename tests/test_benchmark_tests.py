@@ -29,8 +29,26 @@ GPU1:
     deviceName = llvmpipe
     deviceUUID = 11111111-1111-1111-1111-111111111111
 """
+CACHE_UUID = "b7ac19fcd0ff496a8ca1920bca3e108f"
+VK_LIST = f"""=== Physical Device 0 ===
+    Vendor ID:      0x1002
+    Device ID:      0x15BF
+    Device Name:    AMD Radeon Graphics
+    Driver Version: 104857600
+    Device UUID:    {CACHE_UUID}
+=== Physical Device 1 ===
+    Vendor ID:      0x10005
+    Device ID:      0x0
+    Device Name:    llvmpipe (LLVM)
+    Driver Version: 1
+    Device UUID:    11111111111111111111111111111111
+"""
 VK_RESULT = f"""vkmark 2025.01
-Device UUID: {UUID}
+    Vendor ID:      0x1002
+    Device ID:      0x15BF
+    Device Name:    AMD Radeon Graphics
+    Driver Version: 104857600
+    Device UUID:    {CACHE_UUID}
 [vertex] device-local=true: FPS: 1200 FrameTime: 0.833 ms
 [texture] anisotropy=16: FPS: 900 FrameTime: 1.111 ms
 vkmark Score: 1050
@@ -94,23 +112,50 @@ class BenchmarkTests(unittest.TestCase):
     def test_vulkan_command_and_results(self):
         device = gpu(Path("/sys/bus/pci/devices/0000:c1:00.0"))
         with patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-0", "DRI_PRIME": "1",
-                                    "LIBGL_ALWAYS_SOFTWARE": "1"}):
+                                    "LIBGL_ALWAYS_SOFTWARE": "1"}), \
+             patch.object(bench, "probe", return_value=subprocess.CompletedProcess([], 0, VK_LIST, "")) as list_devices:
             args, env, expected = bench.gpu_command(device, "Vulkan", "1920x1080", True)
+            self.assertEqual(list_devices.call_args.args[0], ["vkmark", "--list-devices"])
             self.assertIn("--run-forever", args)
-            self.assertEqual(args[args.index("--use-device")+1], UUID)
+            self.assertEqual(args[args.index("--use-device")+1], CACHE_UUID)
+            self.assertNotEqual(args[args.index("--use-device")+1], device.uuid)
             self.assertEqual(args[args.index("--winsys")+1], "wayland")
             self.assertNotIn("DRI_PRIME", env)
             self.assertNotIn("LIBGL_ALWAYS_SOFTWARE", env)
-        self.assertEqual(expected, UUID)
-        self.assertEqual(bench.classify_gpu(VK_RESULT, "Vulkan", UUID, False, True, 0, None),
+        self.assertEqual(expected, CACHE_UUID)
+        self.assertEqual(bench.classify_gpu(VK_RESULT, "Vulkan", CACHE_UUID, False, True, 0, None, device),
                          ("COMPLETED", 1050))
-        self.assertEqual(bench.classify_gpu(VK_RESULT, "Vulkan", UUID, True, True, -15, None)[0],
+        self.assertEqual(bench.classify_gpu(VK_RESULT, "Vulkan", CACHE_UUID, True, True, -15, None, device)[0],
                          "COMPLETED — NO REPORTED RENDER ERRORS")
         for output, code, reason in ((VK_RESULT, 0, "Cancelled"), (VK_RESULT, 1, None),
-            (VK_RESULT.replace(UUID, "1"*32), 0, None), (VK_RESULT.split("vkmark Score:")[0], 0, None)):
-            self.assertTrue(bench.classify_gpu(output, "Vulkan", UUID, False, True, code, reason)[0].startswith("INCOMPLETE"))
-        self.assertEqual(bench.classify_gpu(VK_RESULT + "\nVK_ERROR_DEVICE_LOST", "Vulkan", UUID,
-                                          False, True, 0, None)[0], "FAIL / RENDER ERROR")
+            (VK_RESULT.replace(CACHE_UUID, UUID), 0, None),
+            (VK_RESULT.replace("0x15BF", "0x9999"), 0, None),
+            (VK_RESULT.split("vkmark Score:")[0], 0, None)):
+            self.assertTrue(bench.classify_gpu(output, "Vulkan", CACHE_UUID, False, True, code, reason,
+                                               device)[0].startswith("INCOMPLETE"))
+        self.assertEqual(bench.classify_gpu(VK_RESULT + "\nVK_ERROR_DEVICE_LOST", "Vulkan", CACHE_UUID,
+                                          False, True, 0, None, device)[0], "FAIL / RENDER ERROR")
+
+    def test_vkmark_list_requires_unique_matching_device(self):
+        device = gpu(Path("/sys/bus/pci/devices/0000:c1:00.0"))
+        self.assertEqual(bench.parse_vkmark_devices(VK_LIST)[0],
+                         (device.vendor, device.device, device.name, CACHE_UUID))
+        for result in (
+            subprocess.CompletedProcess([], 1, "", "Unknown option"),
+            subprocess.CompletedProcess([], 0, VK_LIST.replace("0x15BF", "0x9999"), ""),
+            subprocess.CompletedProcess([], 0, VK_LIST + VK_LIST, ""),
+            subprocess.CompletedProcess([], 0, VK_LIST.replace("1"*32, CACHE_UUID), ""),
+            subprocess.CompletedProcess([], 0, VK_LIST.replace("AMD Radeon Graphics", "Different name"), ""),
+        ):
+            with self.subTest(result=result), patch.object(bench, "probe", return_value=result):
+                with self.assertRaises(RuntimeError):
+                    bench.vkmark_uuid(device, {})
+
+    def test_renderer_diagnostic(self):
+        error = "Error: Device specified by uuid is not available"
+        self.assertEqual(bench.backend_diagnostic(error + "\n"), error)
+        self.assertEqual(bench.backend_diagnostic(""), "No renderer output.")
+        self.assertLessEqual(len(bench.backend_diagnostic("Error: " + "x"*4000)), 2000)
 
     def test_glx_identity_and_score(self):
         device = gpu(Path("/sys/bus/pci/devices/0000:c1:00.0"))
