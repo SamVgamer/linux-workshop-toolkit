@@ -139,7 +139,175 @@ def run_bounded(args, log, duration, monitor=None, env=None):
     return process.returncode if process else -1, reason
 
 
-STRESS_LIMIT = 90.0
+STRESS_LIMIT = 90.0  # Fallback, not a universal CPU rating.
+CPU_HW_MONITORS = {"coretemp", "k10temp"}
+CPU_THERMAL_ZONES = {"x86_pkg_temp", "cpu-thermal", "cpu_thermal", "cpu",
+                     "cpu0-thermal", "cpu1-thermal", "soc_thermal", "soc-thermal"}
+
+
+def read_value(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def read_int(path):
+    try:
+        return int(read_value(path))
+    except ValueError:
+        return None
+
+
+def reported_cpu_limit(hwmon=Path("/sys/class/hwmon"), thermal=Path("/sys/class/thermal")):
+    """Choose a conservative global ceiling from CPU-specific readable sensors.
+    Intel coretemp crit is TjMax; AMD k10temp crit is a hardware thermal
+    control threshold. Neither generic max nor unrelated sensors are used.
+    A CPU-zone critical trip is a protection threshold, not TjMax: retain
+    a 5 C margin below it. Multiple thresholds use the lowest ceiling.
+    """
+    candidates = []
+    for chip in sorted(hwmon.glob("hwmon*")):
+        name = read_value(chip / "name").lower()
+        if name not in CPU_HW_MONITORS:
+            continue
+        for path in sorted(chip.glob("temp*_input")):
+            current = read_int(path)
+            critical = read_int(path.with_name(path.name.replace("_input", "_crit")))
+            if current is None or not -10000 <= current <= 150000:
+                continue
+            if critical is not None and 50000 <= critical <= 115000:
+                label = read_value(path.with_name(path.name.replace("_input", "_label"))) or path.stem
+                kind = "reported TjMax" if name == "coretemp" else "hardware thermal-control threshold"
+                candidates.append((min(110., critical / 1000),
+                                   f"{name} {label}: {kind} ({critical / 1000:g}°C)"))
+    for zone in sorted(thermal.glob("thermal_zone*")):
+        name = read_value(zone / "type").lower()
+        current = read_int(zone / "temp")
+        if name not in CPU_THERMAL_ZONES or current is None or not -10000 <= current <= 150000:
+            continue
+        for path in sorted(zone.glob("trip_point_*_type")):
+            if read_value(path) != "critical":
+                continue
+            critical = read_int(path.with_name(path.name.replace("_type", "_temp")))
+            if critical is not None and 55000 <= critical <= 115000:
+                candidates.append((min(110., critical / 1000 - 5),
+                                   f"{name}: critical trip {critical / 1000:g}°C minus 5°C margin"))
+    if candidates:
+        return min(candidates, key=lambda item: item[0])
+    return None, "No supported CPU-specific limit exposed by Linux"
+
+
+def choose_thermal_limit(detected, source):
+    automatic = detected if detected is not None else STRESS_LIMIT
+    mode = choose("Temperature Limit",
+                  f"Automatic cutoff: {automatic:g}°C\n{source}\n"
+                  "Select automatic, or enter a verified CPU-specific cutoff.",
+                  [("Automatic", f"{automatic:g}°C" + (" (fallback)" if detected is None else "")),
+                   ("Custom", "Enter a temperature appropriate for this CPU")])
+    if mode is None:
+        return None
+    if mode == "Automatic":
+        return automatic, source if detected is not None else "90°C fallback; CPU limit unavailable"
+    maximum = min(110., detected) if detected is not None else 110.
+    message = (f"Enter a cutoff in °C from 50 to {maximum:g}. "
+               "Verify the processor's specified thermal limit first. "
+               "Do not exceed the manufacturer's limit. This does not change hardware protection.")
+    if graphical():
+        response = subprocess.run(["zenity", "--entry", "--title=Custom CPU cutoff",
+                                   "--text=" + message, "--entry-text=" + f"{automatic:g}"],
+                                  stdout=subprocess.PIPE, text=True)
+        if response.returncode:
+            return None
+        raw = response.stdout.strip()
+    else:
+        raw = input(message + "\nTemperature: ").strip()
+        if not raw:
+            return None
+    if not re.fullmatch(r"\d{2,3}(?:\.\d)?", raw):
+        raise ValueError("Enter a numeric temperature in Celsius.")
+    limit = float(raw)
+    if not 50 <= limit <= maximum:
+        raise ValueError(f"Custom cutoff must be between 50 and {maximum:g}°C.")
+    if not dialog("question", "Confirm CPU cutoff",
+                  f"Use {limit:g}°C for this test?\n\n{source}\n"
+                  "Confirm that you have checked the manufacturer's specification for this CPU "
+                  "and that this cutoff is appropriate. The test cannot guarantee safe temperatures."):
+        return None
+    return limit, "Technician-selected cutoff"
+
+
+def cpu_clock_sample(root=Path("/sys/devices/system/cpu/cpufreq")):
+    # scaling_cur_freq is often a requested P-state, not actual effective
+    # clock speed. Sample each distinct policy once and label it accordingly.
+    frequencies = []
+    for policy in sorted(root.glob("policy*")):
+        value = read_int(policy / "scaling_cur_freq")
+        if value is not None and 0 < value <= 20000000:
+            frequencies.append(value / 1000)
+    return sum(frequencies) / len(frequencies) if frequencies else None
+
+
+def throttle_counters(root=Path("/sys/devices/system/cpu")):
+    counters = {}
+    for cpu in root.glob("cpu[0-9]*"):
+        for name in ("core_throttle_count", "package_throttle_count"):
+            path = cpu / "thermal_throttle" / name
+            value = read_int(path)
+            if value is not None and value >= 0:
+                counters[str(path)] = value
+    return counters
+
+
+def throttle_observation(before, after):
+    # Package counters can be duplicated on multiple logical CPUs. Do not sum.
+    if any(after[key] > value for key, value in before.items() if key in after):
+        return "Thermal throttle counter increased"
+    if not before or before.keys() != after.keys() or any(after[k] < v for k, v in before.items()):
+        return "Unavailable / incomplete counters"
+    return "No new events in exposed counters"
+
+
+def telemetry_text(value, unit):
+    return "Unavailable" if value is None else f"{value:.1f}{unit}"
+
+
+class StressTelemetry:
+    def __init__(self):
+        self.temp_sum = 0.
+        self.temp_count = 0
+        self.clock_sum = 0.
+        self.clock_count = 0
+        self.before = {}
+        self.last_poll = -1.
+        self.snapshot = (None, None, None, "Unavailable / incomplete counters")
+
+    def begin(self):
+        self.before = throttle_counters()
+
+    def sample(self, elapsed, temperature, force=False):
+        if temperature is not None:
+            self.temp_sum += temperature
+            self.temp_count += 1
+        average = self.temp_sum / self.temp_count if self.temp_count else None
+        _, clock, mean_clock, throttle = self.snapshot
+        if force or elapsed - self.last_poll >= 1:
+            self.last_poll = elapsed
+            clock = cpu_clock_sample()
+            if clock is not None:
+                self.clock_sum += clock
+                self.clock_count += 1
+            mean_clock = self.clock_sum / self.clock_count if self.clock_count else None
+            throttle = throttle_observation(self.before, throttle_counters())
+            # Preserve a detected event even if a counter later disappears.
+            if self.snapshot[3] == "Thermal throttle counter increased":
+                throttle = self.snapshot[3]
+        self.snapshot = (average, clock, mean_clock, throttle)
+
+
+def thermal_warning(current, limit):
+    return current is not None and limit - 5 <= current < limit
+
 
 
 def stress_command(workers, seconds, load):
@@ -150,23 +318,27 @@ def stress_command(workers, seconds, load):
             "--metrics-brief"]
 
 
-def thermal_stop(readings):
+def thermal_stop(readings, limit=STRESS_LIMIT):
     if not readings:
         return "CPU temperature sensor became unavailable."
-    if max(readings) >= STRESS_LIMIT:
-        return f"Reported CPU temperature reached {STRESS_LIMIT:g}°C."
+    if max(readings) >= limit:
+        return f"Reported CPU temperature reached {limit:g}°C."
     return None
 
 
 class StressMonitor:
     """Independent worker owns the process and temperature checks.
     GTK only reads snapshots, so slow drawing cannot delay the watchdog."""
-    def __init__(self, command, logpath, seconds, load, workers, initial):
+    def __init__(self, command, logpath, seconds, load, workers, initial,
+                 limit=STRESS_LIMIT, limit_source="90°C fallback", telemetry=None):
         self.command = command
         self.logpath = logpath
         self.seconds = seconds
         self.load = load
         self.workers = workers
+        self.limit = limit
+        self.limit_source = limit_source
+        self.telemetry = telemetry if telemetry is not None else StressTelemetry()
         self.cancel = threading.Event()
         self.finished = threading.Event()
         self.thread = None
@@ -192,12 +364,13 @@ class StressMonitor:
                 self.reason = "Cancelled before starting."
                 return
             readings = cpu_temperatures()
-            self.reason = thermal_stop(readings)
+            self.reason = thermal_stop(readings, self.limit)
             if readings:
                 self.snapshot = (0., max(readings), max(peak, max(readings)))
                 peak = self.snapshot[2]
             if self.reason:
                 return
+            self.telemetry.begin()
             with self.logpath.open("wb") as log:
                 start = time.monotonic()
                 process = subprocess.Popen(self.command, stdout=log, stderr=subprocess.STDOUT,
@@ -215,8 +388,15 @@ class StressMonitor:
                               f"{elapsed:.0f}/{self.seconds}s" if current is not None else
                               "CPU temperature unavailable.", flush=True)
                         last_print = elapsed
-                    self.reason = thermal_stop(readings)
+                    self.reason = thermal_stop(readings, self.limit)
                     if self.reason:
+                        # Stop first; nonessential telemetry must not delay a thermal stop.
+                        if current is not None:
+                            self.telemetry.temp_sum += current
+                            self.telemetry.temp_count += 1
+                            _, clock, mean_clock, throttle = self.telemetry.snapshot
+                            self.telemetry.snapshot = (self.telemetry.temp_sum / self.telemetry.temp_count,
+                                                       clock, mean_clock, throttle)
                         break
                     code = process.poll()
                     if code is not None:
@@ -230,6 +410,7 @@ class StressMonitor:
                     if elapsed >= self.seconds + 30:
                         self.reason = "Time limit reached."
                         break
+                    self.telemetry.sample(elapsed, current)
                     self.cancel.wait(.25)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             self.reason = "Stress test error: " + str(error)
@@ -238,6 +419,12 @@ class StressMonitor:
                 if process is not None:
                     stop_group(process)
                     self.code = process.wait()
+                    # Read final counters after the load has stopped, without
+                    # adding idle-clock or cooldown samples to the averages.
+                    average, clock, mean_clock, throttle = self.telemetry.snapshot
+                    final = throttle_observation(self.telemetry.before, throttle_counters())
+                    if throttle != "Thermal throttle counter increased":
+                        self.telemetry.snapshot = (average, clock, mean_clock, final)
             except (OSError, subprocess.SubprocessError) as error:
                 self.reason = "Could not confirm stress process termination: " + str(error)
             finally:
@@ -256,7 +443,7 @@ def stress_progress_window(monitor):
     def activate(application):
         window = Gtk.ApplicationWindow(application=application)
         window.set_title("Linux Workshop Toolkit — Stress Test")
-        window.set_default_size(540, 340)
+        window.set_default_size(620, 470)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=15)
         for setter in (outer.set_margin_top, outer.set_margin_bottom,
                        outer.set_margin_start, outer.set_margin_end):
@@ -278,8 +465,14 @@ def stress_progress_window(monitor):
             panel.append(value)
             metrics.append(panel)
             values.append(value)
-        values[2].set_text(f"{STRESS_LIMIT:g}°C")
+        values[2].set_text(f"{monitor.limit:g}°C")
         outer.append(metrics)
+        source = Gtk.Label(label=monitor.limit_source, xalign=0, wrap=True)
+        source.add_css_class("dim-label")
+        outer.append(source)
+        telemetry = Gtk.Label(label="Collecting temperature, clock and throttle samples...",
+                              xalign=0, wrap=True)
+        outer.append(telemetry)
         elapsed = Gtk.Label(label="Elapsed: 00:00", xalign=0)
         outer.append(elapsed)
         bar = Gtk.ProgressBar()
@@ -299,16 +492,26 @@ def stress_progress_window(monitor):
             values[0].set_text("Unavailable" if current is None else f"{current:.1f}°C")
             values[1].set_text(f"{peak:.1f}°C")
             values[0].remove_css_class("error")
-            if current is not None and current >= STRESS_LIMIT:
+            if current is not None and current >= monitor.limit:
                 values[0].add_css_class("error")
+            average, clock, mean_clock, throttle = monitor.telemetry.snapshot
+            telemetry.set_text("Average hottest CPU sample: " + telemetry_text(average, "°C") +
+                               "\nReported policy clock: " + telemetry_text(clock, " MHz") +
+                               "  |  Mean: " + telemetry_text(mean_clock, " MHz") +
+                               "\nThermal throttling: " + throttle)
             seconds = int(duration)
             elapsed.set_text(f"Elapsed: {seconds // 60:02d}:{seconds % 60:02d} / "
                              f"{monitor.seconds // 60:02d}:00")
             bar.set_fraction(min(1., duration / monitor.seconds))
             stopping = monitor.cancel.is_set() or bool(monitor.reason)
             cancel.set_sensitive(not stopping)
+            warning = thermal_warning(current, monitor.limit)
+            status.remove_css_class("warning")
+            if warning and not stopping:
+                status.add_css_class("warning")
             status.set_text(monitor.reason or ("Stopping — waiting for stress-ng to exit..."
-                            if stopping else "Running — monitoring CPU temperature"))
+                            if stopping else "Warning — approaching selected temperature cutoff"
+                            if warning else "Running — monitoring CPU temperature"))
             if monitor.finished.is_set():
                 application.quit()
                 return False
@@ -328,8 +531,10 @@ def stress_progress_window(monitor):
     app.run([])
 
 
-def run_stress_monitored(command, logpath, seconds, load, workers, initial):
-    monitor = StressMonitor(command, logpath, seconds, load, workers, initial)
+def run_stress_monitored(command, logpath, seconds, load, workers, initial,
+                         limit=STRESS_LIMIT, limit_source="90°C fallback", telemetry=None):
+    monitor = StressMonitor(command, logpath, seconds, load, workers, initial,
+                            limit, limit_source, telemetry)
     previous = {}
     try:
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -358,8 +563,13 @@ def stress_test():
     if not temperatures:
         raise RuntimeError("No supported CPU temperature sensor is readable. CPU stress test refused.")
     initial = max(temperatures)
-    if initial >= STRESS_LIMIT:
-        raise RuntimeError(f"CPU temperature is already at or above the {STRESS_LIMIT:g}°C stop threshold.")
+    detected, source = reported_cpu_limit()
+    choice = choose_thermal_limit(detected, source)
+    if choice is None:
+        return 0
+    limit, limit_source = choice
+    if initial >= limit:
+        raise RuntimeError(f"CPU temperature is already at or above the {limit:g}°C stop threshold.")
     seconds = choose("Stress Test", "Choose a CPU-only stress test duration.",
                      [(60, "Quick (1 minute)"), (300, "Standard (5 minutes)"),
                       (600, "Extended (10 minutes)")])
@@ -374,23 +584,32 @@ def stress_test():
     if not dialog("question", "Stress Test — confirm",
                   f"Load {workers} CPU workers at a {load}% target for {seconds} seconds?\n\n"
                   "Save your work, connect AC power and keep ventilation clear. "
-                  f"The test stops at a sampled CPU temperature of {STRESS_LIMIT:g}°C or if CPU sensors disappear. "
+                  f"The test stops at a sampled CPU temperature of {limit:g}°C or if CPU sensors disappear. "
+                  f"Limit source: {limit_source}. "
                   "Monitoring is best effort, not a hardware safety guarantee. "
                   "The actual CPU load may differ from the target. Use Cancel or Ctrl+C to stop."):
         return 0
     fresh = cpu_temperatures()
-    if thermal_stop(fresh):
+    if thermal_stop(fresh, limit):
         raise RuntimeError("CPU temperature is unavailable or already too high.")
     logpath = make_log("cpu-test")
     print("CPU stress test. Log: " + str(logpath), flush=True)
+    telemetry = StressTelemetry()
     code, reason, elapsed, peak = run_stress_monitored(
-        stress_command(workers, seconds, load), logpath, seconds, load, workers, max(fresh))
+        stress_command(workers, seconds, load), logpath, seconds, load, workers, max(fresh),
+        limit, limit_source, telemetry)
+    average, clock, mean_clock, throttle = telemetry.snapshot
     status = "INCOMPLETE" if reason else ("PASS" if code == 0 else "FAIL / TOOL ERROR")
     summary = (f"{status}\n\nCPU workers: {workers}\nTarget load: {load}%\nRequested: {seconds}s\n"
                f"Elapsed: {elapsed:.0f}s\nPeak sampled CPU temperature: {peak:.1f}°C\n"
-               f"Stop threshold: {STRESS_LIMIT:g}°C\nExit status: {code}\n"
+               f"Average hottest CPU sample: {telemetry_text(average, '°C')}\n"
+               f"Mean reported policy clock: {telemetry_text(mean_clock, ' MHz')}\n"
+               f"Thermal throttling: {throttle}\n"
+               f"Stop threshold: {limit:g}°C ({limit_source})\nExit status: {code}\n"
                + (f"Stopped: {reason}\n" if reason else "") +
                f"\nLog: {logpath}\nA pass applies only to this test interval and selected load.")
+    with logpath.open("a", encoding="utf-8") as log:
+        log.write("\n\nToolkit summary:\n" + summary + "\n")
     print(summary)
     if graphical():
         dialog("info" if status == "PASS" else "warning", "Stress Test — result", summary)
