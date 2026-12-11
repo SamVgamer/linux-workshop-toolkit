@@ -39,13 +39,17 @@ def play(path):
 
 
 def mic_sample(directory):
+    source = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True,
+                            check=True, timeout=5).stdout.strip()
+    if not source or source.endswith(".monitor"):
+        raise RuntimeError("Select a microphone rather than a playback monitor in system sound settings.")
     raw = directory / "microphone.raw"
     wav = directory / "microphone.wav"
     print("Recording default microphone for five seconds. Speak now.", flush=True)
     # Raw PCM capture avoids an invalid WAV header on timeout. Capture is
     # deliberately short, private, and not uploaded or retained.
     with raw.open("wb") as stream:
-        p = subprocess.Popen(["parec", "--raw", "--format=s16le", "--rate=48000",
+        p = subprocess.Popen(["parec", "--device=" + source, "--raw", "--format=s16le", "--rate=48000",
                               "--channels=1"], stdout=stream, stderr=None)
         try:
             status = p.wait(timeout=5)
