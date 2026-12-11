@@ -55,6 +55,21 @@ Approved scope: promote existing 0.16.0-alpha features without further feature d
 | --- | --- | --- |
 | Package-managed installation and updates (.deb) | Agreed | Deferred from 1.0.0 to v1.1 by agreement; implementation details remain unassigned. |
 
+## Proposed ideas for exploration
+
+### Super Duplicate — standalone duplicate-file finder
+
+Status: Proposed; approved for exploration only. Candidate for v1.1 or later; no implementation or release assignment agreed.
+
+- Scan selected directories for duplicate file contents, including identical files with different names.
+- Explore size-based candidate grouping followed by content hashing and final verification.
+- Provide a read-only review of duplicate groups, file locations, sizes and potential reclaimable space.
+- Explore explicit keep/remove selection, safe cancellation, progress reporting and protection against changed files, symlinks and accidental removal of every copy.
+- No automatic deletion by default. Evaluate reversible removal or quarantine, especially on network filesystems where trash support may vary.
+- Evaluate performance on large local and network file collections and possible integration with Super Copy and Super Sort without weakening existing safeguards.
+
+Design, naming, scope and acceptance criteria require further discussion before development.
+
 ## Maintaining this register
 
 - Record the feature, target release, status, acceptance criteria and relevant public issue/commit/test links when scope is agreed.
