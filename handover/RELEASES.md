@@ -78,6 +78,14 @@ Status: Proposed; approved for exploration only. Candidate for v1.1 or later; no
 
 Design, naming, scope and acceptance criteria require further discussion before development.
 
+
+### Next performance iteration
+
+- Live worker adjustment during active transfers: agreed for next development session. Safely drain excess workers when reducing concurrency; preserve pause, cancel, verification and no-clobber guarantees. Do not interrupt individual file commits merely to resize the pool.
+- Adaptive concurrency: proposed for exploration, benchmark before choosing defaults.
+- Investigate same-NAS transfers via a client, including SMB server-side copy support and safe verification; no assumption that offload is available or that full-duplex bandwidth is halved.
+- Preliminary hands-on copy benchmarks (18.89 GB, 6,625 files, SHA-256 enabled, no reported errors/warnings): NVMe to NVMe elapsed seconds at 1/4/8/16/32 workers: 126/60/39/25/21 (32-worker repeat 22); sort: 118/64/49/27/23 with 4,408 renamed conflicts each. Worker counts inferred from reported test sequence; uncontrolled caching, single system, not a controlled benchmark. SMB to NVMe at 8 workers: 161 seconds. Same-NAS workload reportedly benefits from 32 workers; no measured timings supplied. Retain only aggregate technical results.
+
 ## Maintaining this register
 
 - Record the feature, target release, status, acceptance criteria and relevant public issue/commit/test links when scope is agreed.
