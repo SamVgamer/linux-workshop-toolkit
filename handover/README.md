@@ -9,7 +9,8 @@ Updated: 2026-12-11 (AWST)
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
 ## Current checkpoint
-- Version 1.0.0 candidate based on tested 0.16.0-alpha code, with stable updater and documentation changes only. Awaiting CI and main promotion.
+- Version 1.0.0 published on main, based on tested 0.16.0-alpha code with stable updater and documentation changes only.
+- Validated code checkpoint: e71b24fabdee1b918fa37e4c4ec9043aa62baf98; all 14 automated suites passed in [run 379](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48795631513). Physical hardware coverage remains limited.
 - Existing alpha copy smoke test succeeded on a larger workload; extension folders and catch-all output were observed working. No private logs or screenshots retained.
 - Previous tested alpha checkpoint: 5e4d97149ee7ef8e5b584439e5adfcfc6291bd11; all 14 suites passed in run 374.
 - Stable migration requires running the main branch installer once; future stable updates use ToolsUpdate.
@@ -32,7 +33,7 @@ Updated: 2026-12-11 (AWST)
 - Previous SMB/GVFS unsupported-permission warning fix retained; verification, sync and deletion safeguards unchanged.
 
 ## Next session
-1. User runs ToolsUpdate and confirms ToolsVersion reports 1.0.0 after stable installation.
+1. Existing alpha users run the stable main installer once and confirm ToolsVersion reports 1.0.0. Subsequent stable updates use ToolsUpdate.
 2. Test default startup sizing of all three desktop applications on actual GNOME displays; all key actions must be visible without manual expansion. Current sizing uses the smallest connected monitor, which may be conservative on mixed-resolution setups.
 3. Test Super Sort with disposable copies: extension toggle, rule library, catch-all, profile editing, preview, duplicate names, exclusions, copy and verified move; inspect logs. Test setup navigation and repeated console expand/collapse.
 4. Check Super Copy regression on SMB/GVFS, including permission warnings vs genuine failures. Do not use failing original drives.

@@ -47,7 +47,7 @@ Installation and standalone Super Sort copy workflow observed working. A complet
 
 ## 1.0.0 — stable promotion
 
-Approved scope: promote existing 0.16.0-alpha features without further feature development. Stable version and main-branch updater compatibility, documentation and migration instructions are the only release changes. CI pending; physical hardware coverage remains limited. .deb packaging deferred to 1.1.
+Approved scope: promote existing 0.16.0-alpha features without further feature development. Stable version and main-branch updater compatibility, documentation and migration instructions are the only release changes. All 14 automated suites passed in [run 379](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48795631513). Validated code `e71b24fabdee1b918fa37e4c4ec9043aa62baf98` promoted to main; physical hardware coverage remains limited. .deb packaging deferred to 1.1.
 
 ## Future milestones
 
