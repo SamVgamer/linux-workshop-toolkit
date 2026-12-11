@@ -14,6 +14,7 @@ sys.path.insert(0,str(ROOT/"support"))
 import launcher
 import desktop_entry
 import integrated_views as views
+import gui_bridge as bridge
 
 
 class LauncherTests(unittest.TestCase):
@@ -22,12 +23,28 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(len(tools),29)
         self.assertEqual(len(launcher.categories(tools)),6)
         self.assertEqual(launcher.filtered(tools,"Overview",""),[])
-        self.assertTrue(views.INTEGRATED.issubset({t.name for t in tools}))
+        self.assertEqual(views.INTEGRATED | launcher.GUIDED,{t.name for t in tools})
         self.assertEqual([t.name for t in launcher.filtered(tools,"Benchmarks","storage benchmark")],["StorageBenchmark"])
         self.assertEqual(len(launcher.filtered(tools,"Benchmarks","")),4)
         self.assertEqual(launcher.filtered(tools,"Overview","nonexistent xyz"),[])
         self.assertNotIn("StressTest",[t.name for t in tools])
         self.assertEqual(launcher.command(tools[0]),["/usr/bin/bash",str(tools[0].path)])
+
+    def test_guided_dialog_parsing(self):
+        parsed=bridge.parse_dialog(["--list","--title=Choose","--print-column=1",
+                                    "--column=Device","--column=Status","--",
+                                    "/dev/example","Read-only","/dev/other","Unavailable"])
+        self.assertEqual(parsed["rows"],[["/dev/example","Read-only"],["/dev/other","Unavailable"]])
+        parsed=bridge.parse_dialog(["--file-selection","--directory","--title=Destination"])
+        self.assertTrue(parsed["directory"])
+        parsed=bridge.parse_dialog(["--entry","--text=Type ERASE exactly"])
+        self.assertEqual(parsed["kind"],"entry")
+        with self.assertRaises(ValueError):
+            bridge.parse_dialog(["--list","--column=A","--column=B","--","missing cell"])
+        with self.assertRaises(ValueError):
+            bridge.parse_dialog(["--question","--unsupported"])
+        with self.assertRaises(ValueError):
+            bridge.parse_dialog(["--list","--print-column=ALL","--column=A","--","x"])
 
     def test_cpu_selection_and_cutoff(self):
         self.assertEqual(views.cpu_selection("All logical CPUs","",(0,2,4),(0,4)),(0,2,4))
@@ -169,6 +186,110 @@ class LauncherTests(unittest.TestCase):
             app.run([])
         self.assertFalse(failures,failures)
         self.assertEqual(seen,["cancelled"])
+
+    @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION")=="1","GUI test explicitly enabled")
+    def test_guided_workflow_and_nonblocking_report(self):
+        Gtk,Vte,GLib,Gio,Gdk=gui=launcher.load_gui()
+        app=Gtk.Application(application_id="io.github.samvgamer.WorkshopToolkit.GuidedTest",
+                            flags=Gio.ApplicationFlags.NON_UNIQUE)
+        failures=[]
+        seen=[]
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for name in ("tools","assets/gui-bin","support"):
+                (root/name).mkdir(parents=True)
+            (root/"VERSION").write_text("0.13.0-alpha\n")
+            shutil.copy(ROOT/"tools/Tools",root/"tools/Tools")
+            shutil.copy(ROOT/"assets/gui-bin/zenity",root/"assets/gui-bin/zenity")
+            shutil.copy(ROOT/"support/gui_bridge.py",root/"support/gui_bridge.py")
+            script=root/"tools/MemoryInfo"
+            script.write_text("""#!/bin/bash
+# Description: Fixture with typed confirmation and retained report
+# Menu: Memory Info
+# Category: Hardware & Diagnostics
+set -e
+choice=$(zenity --list --title=Select --column=Option --column=Details -- one First two Second)
+[[ $choice == two ]]
+answer=$(zenity --entry --title=Confirm --text='Type FIXTURE to continue')
+[[ $answer == FIXTURE ]]
+zenity --question --title=Continue --text='Confirm the simulated operation'
+/usr/bin/python3 -c 'import sys,os;sys.path.insert(0,os.path.dirname(os.environ["LWT_UI_SHIM"]));import gui_bridge as b;b.progress("Fixture workload","Working",fraction=.5);b.report("Memory Info",sections=[("Module",[("Size","16 GB")])])'
+""")
+            clone=root/"tools/Clone"
+            clone.write_text("""#!/bin/bash
+# Description: Fixture that must not execute when confirmation is cancelled
+# Menu: Clone
+# Category: Data Recovery & File Management
+answer=$(zenity --entry --title='Final confirmation' --text='Type ERASE fixture') || exit 0
+[[ $answer == 'ERASE fixture' ]] || exit 1
+printf forbidden > "$(dirname "$0")/forbidden"
+""")
+            tools=launcher.catalogue(root)
+            def activate(application):
+                try:
+                    window,controller=launcher.create_window(application,gui,tools,root,True)
+                    window.present()
+                    state=controller["state"]
+                    workflow=controller["workflow"]
+                    tool=next(t for t in tools if t.name=="MemoryInfo")
+                    controller["launch"](tool,True)
+                    begin=time.monotonic()
+                    handled=set()
+                    phase="report"
+                    session_path=workflow.session.directory
+                    def tick():
+                        nonlocal phase,session_path
+                        try:
+                            if time.monotonic()-begin>15:
+                                raise AssertionError("Guided fixture did not finish")
+                            if phase=="report":
+                                if not state["active"]:
+                                    self.assertEqual(state["returncode"],0,state["spawn_error"])
+                                    self.assertEqual(workflow.mode,"report")
+                                    self.assertFalse(session_path.exists())
+                                    self.assertEqual(handled,{"list","entry","question"})
+                                    self.assertTrue(controller["sidebar"].get_sensitive())
+                                    seen.append("report retained")
+                                    controller["back"].emit("clicked")
+                                    controller["launch"](next(t for t in tools if t.name=="Clone"))
+                                    session_path=workflow.session.directory
+                                    phase="cancel"
+                                    return True
+                                kind=workflow.controls.get("kind")
+                                if kind and kind not in handled:
+                                    controls=workflow.controls
+                                    if kind=="list":
+                                        self.assertFalse(controls["accept"].get_sensitive())
+                                        controls["selection"].select_row(controls["selection"].get_row_at_index(1))
+                                    if kind=="entry":
+                                        controls["entry"].set_text("FIXTURE")
+                                    handled.add(kind)
+                                    controls["accept"].emit("clicked")
+                            elif not state["active"]:
+                                self.assertEqual(state["returncode"],0)
+                                self.assertFalse((root/"tools/forbidden").exists())
+                                self.assertFalse(session_path.exists())
+                                seen.append("cancelled")
+                                window.destroy()
+                                application.quit()
+                                return False
+                            elif workflow.controls.get("kind")=="entry":
+                                controller["interrupt"].emit("clicked")
+                            return True
+                        except Exception as error:
+                            failures.append(repr(error))
+                            workflow.cancel()
+                            window.destroy()
+                            application.quit()
+                            return False
+                    GLib.timeout_add(100,tick)
+                except Exception as error:
+                    failures.append(repr(error))
+                    application.quit()
+            app.connect("activate",activate)
+            app.run([])
+        self.assertFalse(failures,failures)
+        self.assertEqual(seen,["report retained","cancelled"])
 
     @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION")=="1","GUI test explicitly enabled")
     def test_gtk_navigation_and_interactive_terminal(self):
