@@ -11,9 +11,12 @@ state="${XDG_STATE_HOME:-$HOME/.local/state}/linux-workshop-toolkit"
 bin="$HOME/.local/bin"
 [[ $root == /* && $cfg == /* && $state == /* ]] || die "XDG directories must be absolute paths."
 [[ ! -L $root ]] || die "Toolkit installation directory must not be a symlink."
-[[ ! -e $root || -f $root/.lwt-install ]] || die "Installation directory exists but is not marked as a toolkit installation: $root"
+[[ ! -e $root || ( -f $root/.lwt-install && $(cat "$root/.lwt-install") == "Linux Workshop Toolkit" ) ]] || die "Installation directory exists but is not marked as a toolkit installation: $root"
+for directory in tools config support source .venv; do
+    [[ ! -L $root/$directory ]] || die "Refusing symbolic-link installation subdirectory: $root/$directory"
+done
 [[ $src != "$root" ]] || die "Run the installer from an extracted repository or separate git checkout."
-for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue uninstall.sh; do
+for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Mount tools/DriveHealth tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py uninstall.sh; do
     [[ -f $src/$file ]] || die "Repository file missing: $file"
 done
 printf "\nLinux Workshop Toolkit %s - user installation\n\n" "$(cat "$src/VERSION")"
@@ -41,9 +44,10 @@ if (( ${#conflicts[@]} )); then
 fi
 printf "\nInstalling Ubuntu dependencies (sudo required)...\n"
 sudo apt-get update
-sudo apt-get install -y gddrescue zenity udisks2 util-linux coreutils python3 python3-venv nano
+sudo apt-get install -y gddrescue zenity udisks2 util-linux coreutils python3 python3-venv nano smartmontools git python3-gi gir1.2-gtk-4.0
+/usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "4.0"); from gi.repository import Gtk' || die "GTK 4 Python bindings are unavailable."
 python3 -c "import sys; assert sys.version_info >= (3, 11), 'Python 3.11 or newer is required'" || die "Use Ubuntu 24.04 or newer."
-mkdir -p -- "$root/tools" "$root/config" "$cfg" "$bin" "$state"
+mkdir -p -- "$root/tools" "$root/config" "$root/support" "$cfg" "$bin" "$state"
 printf "Linux Workshop Toolkit\n" > "$root/.lwt-install"
 printf "\nInstalling Organize in a private Python environment...\n"
 python3 -m venv "$root/.venv"
@@ -64,6 +68,11 @@ else
 fi
 for name in "${commands[@]}"; do
     install -m 755 -- "$src/tools/$name" "$root/tools/$name"
+done
+for module in "$src/support/"*.py; do
+    [[ -f $module ]] || continue
+    /usr/bin/python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())' "$module" || die "Invalid Python module: $module"
+    install -m 644 -- "$module" "$root/support/${module##*/}"
 done
 install -m 644 -- "$src/VERSION" "$root/VERSION"
 install -m 755 -- "$src/uninstall.sh" "$root/uninstall.sh"
@@ -86,11 +95,32 @@ for name in "${commands[@]}"; do
     fi
     ln -s -- "$root/tools/$name" "$target"
 done
+# Preserve a local copy of the installer and its payload for ToolsRepair.
+if [[ $(realpath -e -- "$src") != "$(realpath -m -- "$root/source")" ]]; then
+    cache=$(mktemp -d -- "$root/.source-new-XXXXXX")
+    mkdir -p -- "$cache/tools" "$cache/config" "$cache/support"
+    install -m 644 -- "$src/VERSION" "$cache/VERSION"
+    install -m 755 -- "$src/install.sh" "$cache/install.sh"
+    install -m 755 -- "$src/uninstall.sh" "$cache/uninstall.sh"
+    install -m 644 -- "$src/config/organize.yaml" "$cache/config/organize.yaml"
+    for name in "${commands[@]}"; do install -m 755 -- "$src/tools/$name" "$cache/tools/$name"; done
+    for module in "$src/support/"*.py; do [[ ! -f $module ]] || install -m 644 -- "$module" "$cache/support/${module##*/}"; done
+    previous=""
+    if [[ -d $root/source ]]; then
+        previous=$(mktemp -d -- "$root/.source-old-XXXXXX")
+        mv -- "$root/source" "$previous/source"
+    fi
+    if ! mv -- "$cache" "$root/source"; then
+        [[ -z $previous ]] || mv -- "$previous/source" "$root/source"
+        die "Could not cache repair package."
+    fi
+    [[ -z $previous ]] || rm -rf -- "$previous"
+fi
 printf "\nInstalled tools:\n"
 "$bin/Tools" --list
 printf "\nToolkit configuration: %s\n" "$cfg/organize.yaml"
 printf "Uninstall: bash %q\n" "$root/uninstall.sh"
 case ":$PATH:" in
-    *":$bin:"*) printf "\nReady. Type Tools, Sort or Rescue.\n" ;;
+    *":$bin:"*) printf "\nReady. Type Tools to see available commands.\n" ;;
     *) printf "\nTo enable commands in this terminal, run:\nexport PATH=\"\$HOME/.local/bin:\$PATH\"\nUbuntu normally adds this directory at your next login.\n" ;;
 esac
