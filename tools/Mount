@@ -16,7 +16,7 @@ die() {
 for cmd in udisksctl lsblk findmnt realpath udevadm; do command -v "$cmd" >/dev/null || die "Missing dependency: $cmd"; done
 if (( gui )); then
     printf "Mount - select the recovery image file to attach read-only.\n"
-    image=$(zenity --file-selection --title="Disk image" --ok-label="Use image" --width=900 --height=600 --file-filter="Disk images | *.img *.dd *.raw *.bin" --file-filter="All files | *") || exit 0
+    image=$(zenity --file-selection --title="Disk image" --file-filter="Disk images | *.img *.dd *.raw *.bin" --file-filter="All files | *") || exit 0
 else
     read -er -p "Raw disk image file: " image || exit 0
 fi
