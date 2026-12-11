@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.2-alpha (development)
+
+- Add live GTK CPU stress progress with current and peak sampled temperature, the 90°C stop threshold, elapsed time and cancellation.
+- Offer 25%, 50%, 75% and 100% target CPU-worker loads without raising the existing thermal limit.
+- Monitor CPU temperature independently of GUI updates at approximately 250 ms intervals. Preserve the duration watchdog and incomplete status for thermal stops, missing sensors, cancellation and early exits.
+- Add regression tests for load selection, thermal stop paths, cancellation and GUI fallback; real-device and GTK verification remain necessary.
+
 ## 0.6.1-alpha (development)
 
 - Memory Test displays a live GTK window during the allocated RAM test, with elapsed time, last reported Memtester stage, recent log output and an activity indicator.
