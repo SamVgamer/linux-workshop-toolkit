@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.2-alpha (development)
+
+- Close the main window after safely cancelling an outstanding setup prompt; offer cancel-and-close for active monitored/console workloads and wait-for-completion for updates, repairs and information reads. Keep existing cleanup and cancellation safeguards.
+- Improve benchmark cards, chart layout, numeric alignment and scrollbar clearance; combine path and Browse controls, support Enter on entry prompts and remove duplicate cancellation controls during setup.
+- Shorten the native administrator password dialog title without changing the secure sudo askpass flow. Add virtual-display tests for close during setup and after workload cancellation.
+
 ## 0.13.1-alpha (development)
 
 - Use native sudo askpass for guided command authentication, without running the application as root or changing sudoers. Keep explicit noninteractive sudo calls unchanged; no password storage.
