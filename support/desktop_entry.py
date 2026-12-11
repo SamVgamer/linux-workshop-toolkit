@@ -8,8 +8,10 @@ import tempfile
 
 APP_ID="io.github.samvgamer.WorkshopToolkit"
 COPY_ID="io.github.samvgamer.SuperCopy"
+SORT_ID="io.github.samvgamer.SuperSort"
 APPS={APP_ID:("Linux Workshop Toolkit","Hardware diagnostics, benchmarks and data recovery","Tools"," --gui","Workshop;Diagnostics;Recovery;Benchmark;"),
-      COPY_ID:("Super Copy","Verified file transfers and conflict management","SuperCopy","","Copy;Transfer;Verify;Files;")}
+      COPY_ID:("Super Copy","Verified file transfers and conflict management","SuperCopy","","Copy;Transfer;Verify;Files;"),
+      SORT_ID:("Super Sort","Rule-based file organisation","SuperSort","","Sort;Organize;Files;Rules;")}
 MARKER="X-LWT-Managed=true"
 
 
