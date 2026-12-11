@@ -55,10 +55,7 @@ class KeyState:
         self.clear_pressed()
 
 
-def keyboard_window(app, Gtk, Gdk):
-    window = Gtk.ApplicationWindow(application=app)
-    window.set_title("Linux Workshop Toolkit — Keyboard Test")
-    window.set_default_size(1080, 720)
+def keyboard_panel(Gtk, Gdk, window, close_callback, integrated=False):
     css = Gtk.CssProvider()
     css.load_from_data(b"""
         .test-key { border-radius: 6px; border: 1px solid alpha(currentColor, 0.25);
@@ -69,6 +66,7 @@ def keyboard_window(app, Gtk, Gdk):
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
                                               Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    outer.set_focusable(True)
     for setter in (outer.set_margin_top, outer.set_margin_bottom,
                    outer.set_margin_start, outer.set_margin_end):
         setter(16)
@@ -89,7 +87,7 @@ def keyboard_window(app, Gtk, Gdk):
         line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         for evdev, label, width in row:
             key = Gtk.Label(label=label)
-            key.set_size_request(int(47 * width), 39)
+            key.set_size_request(int((35 if integrated else 47) * width), 34 if integrated else 39)
             key.add_css_class("test-key")
             widgets[evdev + 8] = key
             line.append(key)
@@ -139,18 +137,34 @@ def keyboard_window(app, Gtk, Gdk):
     controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
     controller.connect("key-pressed", pressed)
     controller.connect("key-released", released)
-    window.add_controller(controller)
-    window.connect("notify::is-active", focus_changed)
-    reset.connect("clicked", reset_state)
-    close.connect("clicked", lambda _: window.close())
-    window.set_child(outer)
+    outer.add_controller(controller)
+    focus_handler=window.connect("notify::is-active", focus_changed)
+    focus=Gtk.EventControllerFocus()
+    focus.connect("leave",lambda *_:(state.clear_pressed(),refresh()))
+    outer.add_controller(focus)
+    reset.connect("clicked", lambda w:(reset_state(w),outer.grab_focus()))
+    close.set_label("Finish keyboard test" if integrated else "Close")
+    close.connect("clicked", lambda _: close_callback())
+    def dispose():
+        if window.handler_is_connected(focus_handler):
+            window.disconnect(focus_handler)
+        state.clear_pressed()
+    return outer,dispose
+
+
+def keyboard_window(app, Gtk, Gdk):
+    window=Gtk.ApplicationWindow(application=app)
+    window.set_title("Linux Workshop Toolkit — Keyboard Test")
+    window.set_default_size(1080,720)
+    panel,dispose=keyboard_panel(Gtk,Gdk,window,window.close)
+    window.set_child(panel)
+    window.connect("close-request",lambda *_:(dispose(),False)[1])
     window.present()
+    panel.grab_focus()
 
 
-def screen_window(app, Gtk, Gdk):
-    chooser = Gtk.ApplicationWindow(application=app)
-    chooser.set_title("Linux Workshop Toolkit — Screen Test")
-    chooser.set_default_size(500, 260)
+def screen_panel(app, Gtk, Gdk, chooser, set_busy, close_callback, integrated=False):
+    active_test = None
     outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
     for setter in (outer.set_margin_top, outer.set_margin_bottom,
                    outer.set_margin_start, outer.set_margin_end):
@@ -176,12 +190,17 @@ def screen_window(app, Gtk, Gdk):
     outer.append(start)
     close = Gtk.Button(label="Close")
     outer.append(close)
-    close.connect("clicked", lambda _: chooser.close())
-    chooser.set_child(outer)
+    close.set_label("Back to tools" if integrated else "Close")
+    close.connect("clicked", lambda _: close_callback())
 
     def launch(_):
+        nonlocal active_test
+        if active_test is not None:
+            return
         index = 0
         test = Gtk.ApplicationWindow(application=app)
+        active_test = test
+        test.set_transient_for(chooser)
         test.set_title("Screen Test")
         test.set_decorated(False)
         canvas = Gtk.DrawingArea(hexpand=True, vexpand=True)
@@ -215,6 +234,11 @@ def screen_window(app, Gtk, Gdk):
                 advance(1)
 
         def closed(_):
+            nonlocal active_test
+            active_test = None
+            start.set_sensitive(True)
+            close.set_sensitive(True)
+            set_busy(False)
             chooser.present()
             return False
 
@@ -230,7 +254,11 @@ def screen_window(app, Gtk, Gdk):
         test.connect("close-request", closed)
         test.set_child(canvas)
         selected = dropdown.get_selected()
-        chooser.hide()
+        start.set_sensitive(False)
+        close.set_sensitive(False)
+        set_busy(True)
+        if not integrated:
+            chooser.hide()
         monitor = monitors.get_item(selected) if selected < monitors.get_n_items() else None
         if monitor is not None:
             test.fullscreen_on_monitor(monitor)
@@ -240,6 +268,19 @@ def screen_window(app, Gtk, Gdk):
         print("Screen Test — " + COLORS[index][0], flush=True)
 
     start.connect("clicked", launch)
+    def dispose():
+        if active_test is not None:
+            active_test.close()
+    return outer,dispose
+
+
+def screen_window(app, Gtk, Gdk):
+    chooser=Gtk.ApplicationWindow(application=app)
+    chooser.set_title("Linux Workshop Toolkit — Screen Test")
+    chooser.set_default_size(500,260)
+    panel,dispose=screen_panel(app,Gtk,Gdk,chooser,lambda busy:None,chooser.close)
+    chooser.set_child(panel)
+    chooser.connect("close-request",lambda *_:(dispose(),False)[1])
     chooser.present()
 
 
