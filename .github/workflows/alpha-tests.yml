@@ -42,6 +42,11 @@ jobs:
             sudo apt-get install -y fio
           fi
           LWT_FIO_INTEGRATION=1 python3 tests/test_storage_benchmark.py
+      - name: Test real PhotoRec image recovery and native memory benchmark backends
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y testdisk sysbench gcc libc6-dev
+          LWT_RECOVER_INTEGRATION=1 LWT_MEMORY_INTEGRATION=1 python3 tests/test_memory_recover.py
       - name: Test bundled Organize rules and menu
         run: |
           python3 -m venv /tmp/lwt-ci
