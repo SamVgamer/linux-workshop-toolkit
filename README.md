@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.4.0-alpha (development; not a stable release).**
+**Current version: 0.5.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.4.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.5.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -14,7 +14,7 @@ Open a terminal in the extracted directory and run:
 bash install.sh
 ```
 
-Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git GTK 4 Python bindings, pciutils, dmidecode and usbutils, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
+Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils and rsync, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
 
 The installer copies the default configuration automatically. Existing toolkit configuration is preserved. Existing commands in `~/.local/bin` are backed up only after you explicitly approve their replacement. Backups can be restored manually.
 
@@ -38,6 +38,10 @@ export PATH="$HOME/.local/bin:$PATH"
 | `DisplayInfo` | Monitor identity and available display modes |
 | `USBInfo` | Connected USB devices and negotiated link speed |
 | `Mount` | Select and mount a raw image read-only |
+| `Clone` | Clone one unmounted disk to another with DDrescue |
+| `DataTransfer` | Copy into an empty destination with Rsync and logs |
+| `Verify` | Verify file contents and directory entries with SHA-256 |
+| `Unmount` | Detach user-created read-only UDisks images |
 | `ToolsUpdate` | Check the alpha update channel and install after confirmation |
 | `ToolsRepair` | Reinstall toolkit files from the local cached package |
 | `ToolsVersion` | Show version and installation directory |
@@ -80,6 +84,22 @@ All four have GTK dashboards, terminal output, and a `--text` option for termina
 
 Select a raw disk image (for example, a Rescue .img), then choose a detected filesystem. The toolkit attaches a read-only loop device and requests a read-only filesystem mount. It refuses unsupported/encrypted filesystems and will not make an image writable to repair it. Eject the volume in Files or use the detach commands printed in the terminal when done.
 
+### Clone
+
+**Destructive operation: use disposable test drives during alpha validation.** Select an unmounted whole source disk and a distinct, unmounted writable destination of at least the same byte capacity and matching logical sector size. Check the displayed device paths, sizes, models and serial numbers, then type `ERASE /dev/<destination>` exactly. The privileged worker rechecks disk identity and geometry after authentication, requires exclusive device opens, locks the source read-only, and runs GNU DDrescue with direct input access and three retries. A fresh private directory in `/var/tmp/lwt-clone-*` retains the mapfile and selected device identities; it is returned to the invoking user after the worker exits normally or handles interruption. A forced kill can leave root-owned records.
+
+All previous destination data must be treated as lost. A larger destination is not resized or cleared beyond the source-sized region; unreadable source sectors may retain previous destination bytes. No partition repair, filesystem resizing, automatic resume, or byte-for-byte destination readback is performed. A complete mapfile indicates DDrescue copied the full source domain, not that the destination has been independently verified. Never unplug disks while cloning. The source remains read-only until disconnected or explicitly changed. Physical-device cloning has not yet been validated; do not use important disks for the first test.
+
+### Data Transfer and Verify
+
+DataTransfer selects two separate existing directories, requires the destination to be empty, and copies using Rsync without delete or overwrite options. It preserves directory structure, file modification times, and safe symbolic links where supported. It skips unsafe symbolic links and special files; it does not preserve all permissions, ownership, ACLs, extended attributes, or hard-link topology. Nested mountpoints and overlapping directory trees are refused. Keep both trees stationary during the operation. A failed or interrupted copy may leave files in the destination; use a fresh empty destination for another run.
+
+Verify compares regular files by SHA-256 (and size), symbolic links by their target text, and directory entry paths/types. Missing, extra, different, unreadable, special, or changed entries prevent a successful result. It does not compare ACLs, permissions or all filesystem metadata and is not a disk-image verifier. DataTransfer offers Verify after copying. Reports are stored under the toolkit state directory's `logs` folder, or a temporary location outside the selected trees. No sudo is required for these tools.
+
+### Unmount
+
+Select a read-only loop attachment created by your own user through UDisks. It unmounts detected filesystem volumes, then detaches the loop; no forced unmount or backing-file deletion is attempted. System loops, root-created attachments, writable loops and mapped descendants are excluded or refused. Close open files first. A busy volume may require a retry after closing programs.
+
 ### Updates and repair
 
 After the initial 0.2 installation, run `ToolsUpdate` to check the `alpha` branch for a new version. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. The alpha channel is pre-release software. While the repository is private, Git must be authenticated on each computer (for example, install the GitHub CLI with `sudo apt install gh`, then run `gh auth login` and `gh auth setup-git` once). ChatGPT's repository access does not authenticate your local Git client. Credentials are handled by Git, not stored by this toolkit.
@@ -96,7 +116,7 @@ After installation, from the extracted repository run:
 bash tests/smoke.sh
 ```
 
-This tests Bash syntax, tool discovery, synthetic SMART and battery health classification, hardware parser fixtures, update timing, category navigation, and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
+This tests Bash syntax, tool discovery, synthetic SMART and battery health classification, hardware parser fixtures, update timing, category navigation, recovery-tool safeguards and local file migration, and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
 
 ## Adding a tool
 
