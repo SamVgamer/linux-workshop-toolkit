@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1-alpha (development)
+
+- Shorten recovery and transfer chooser titles to Source, Destination or Disk image, with action-specific confirmation labels.
+- Request larger picker windows and print the full selection purpose before each chooser; desktop file chooser implementations may control actual size and appearance.
+- No changes to imaging, cloning, sorting, copying or verification logic.
+
 ## 0.5.0-alpha (development)
 
 - Add Clone: graphical whole-disk selection, typed destination confirmation, exclusive opens, post-authentication identity checks, source read-only protection and DDrescue mapfile retention.
