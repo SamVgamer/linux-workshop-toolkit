@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Description: Show the installed Linux Workshop Toolkit version.
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+printf "Linux Workshop Toolkit %s\n" "$(cat "$root/VERSION")"
+printf "Installation: %s\n" "$root"
