@@ -28,8 +28,10 @@ else
 fi
 printf "\nLinux Workshop Toolkit - Sort\n\n"
 if (( gui )); then
-    source=$(zenity --file-selection --directory --title="Sort - Select source directory") || exit 0
-    output=$(zenity --file-selection --directory --title="Sort - Select output directory") || exit 0
+    printf "Sort - step 1 of 2: select the source folder to scan.\n"
+    source=$(zenity --file-selection --directory --title="Source" --ok-label="Use source" --width=900 --height=600) || exit 0
+    printf "Sort - step 2 of 2: select the destination for sorted files.\n"
+    output=$(zenity --file-selection --directory --title="Destination" --ok-label="Use destination" --width=900 --height=600) || exit 0
 else
     read -er -p "Existing source directory: " source || exit 0
     read -er -p "Existing output directory: " output || exit 0
