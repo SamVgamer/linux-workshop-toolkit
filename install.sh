@@ -16,7 +16,7 @@ for directory in tools config support source .venv; do
     [[ ! -L $root/$directory ]] || die "Refusing symbolic-link installation subdirectory: $root/$directory"
 done
 [[ $src != "$root" ]] || die "Run the installer from an extracted repository or separate git checkout."
-for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Mount tools/DriveHealth tools/BatteryHealth tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py uninstall.sh; do
+for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Mount tools/DriveHealth tools/BatteryHealth tools/SystemInfo tools/MemoryInfo tools/DisplayInfo tools/USBInfo tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py support/hardware_info.py uninstall.sh; do
     [[ -f $src/$file ]] || die "Repository file missing: $file"
 done
 printf "\nLinux Workshop Toolkit %s - user installation\n\n" "$(cat "$src/VERSION")"
@@ -44,7 +44,7 @@ if (( ${#conflicts[@]} )); then
 fi
 printf "\nInstalling Ubuntu dependencies (sudo required)...\n"
 sudo apt-get update
-sudo apt-get install -y gddrescue zenity udisks2 util-linux coreutils python3 python3-venv nano smartmontools git python3-gi gir1.2-gtk-4.0
+sudo apt-get install -y gddrescue zenity udisks2 util-linux coreutils python3 python3-venv nano smartmontools git python3-gi gir1.2-gtk-4.0 pciutils dmidecode usbutils
 /usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "4.0"); from gi.repository import Gtk' || die "GTK 4 Python bindings are unavailable."
 python3 -c "import sys; assert sys.version_info >= (3, 11), 'Python 3.11 or newer is required'" || die "Use Ubuntu 24.04 or newer."
 mkdir -p -- "$root/tools" "$root/config" "$root/support" "$cfg" "$bin" "$state"
