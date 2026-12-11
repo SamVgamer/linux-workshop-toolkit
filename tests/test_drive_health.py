@@ -1,10 +1,14 @@
 """Synthetic SMART reports; no physical disks, sudo or GTK required."""
+import json
+import stat
+import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
-from drive_health import classify
+from drive_health import classify, collect
 
 
 def nvme(**overrides):
@@ -86,6 +90,37 @@ class ClassifierTests(unittest.TestCase):
 
     def test_failed_verdict(self):
         self.assertEqual(classify({"smart_status": {"passed": False}}, 0)[0], "Bad")
+
+
+class CollectionTests(unittest.TestCase):
+    @patch("drive_health.os.stat")
+    @patch("drive_health.subprocess.run")
+    def test_valid_json_option_and_report(self, run, os_stat):
+        os_stat.return_value.st_mode = stat.S_IFBLK
+        report = nvme()
+        report["smartctl"] = {"output": ["SMART overall-health self-assessment: PASSED"]}
+        run.side_effect = [
+            subprocess.CompletedProcess(["sudo", "-v"], 0),
+            subprocess.CompletedProcess(["smartctl"], 0, json.dumps(report), ""),
+        ]
+        data, status, raw = collect("/dev/nvme0n1", "nvme")
+        self.assertEqual(run.call_args_list[1].args[0],
+                         ["sudo", "-n", "--", "smartctl", "-a", "--json=o", "/dev/nvme0n1"])
+        self.assertEqual(classify(data, status)[0], "Good")
+        self.assertIn("PASSED", raw)
+
+    @patch("drive_health.os.stat")
+    @patch("drive_health.subprocess.run")
+    def test_failed_command_preserves_error_and_unknown_status(self, run, os_stat):
+        os_stat.return_value.st_mode = stat.S_IFBLK
+        run.side_effect = [
+            subprocess.CompletedProcess(["sudo", "-v"], 0),
+            subprocess.CompletedProcess(["smartctl"], 255, "", "sudo: authentication failed"),
+        ]
+        data, status, raw = collect("/dev/nvme0n1", "nvme")
+        self.assertEqual(classify(data, status)[0], "Unknown")
+        self.assertIn("authentication failed", raw)
+        self.assertIn("255", raw)
 
 
 if __name__ == "__main__":
