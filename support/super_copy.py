@@ -7,8 +7,10 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
+import threading
 
 import super_transfer as transfer
+import suite_layout
 
 ROOT=Path(__file__).resolve().parent.parent
 APP_ID="io.github.samvgamer.SuperCopy"
@@ -37,6 +39,10 @@ def load_settings(path=None):
                 result[key]=data[key]
         if isinstance(data.get("destination"),str) and "\0" not in data["destination"]:
             result["destination"]=data["destination"]
+        if isinstance(data.get("profile"),str):
+            result["profile"]=data["profile"]
+        if type(data.get("recursive")) is bool:
+            result["recursive"]=data["recursive"]
         return result
     except (OSError,ValueError,UnicodeError):
         return DEFAULTS.copy()
@@ -90,19 +96,22 @@ def result_status(data,moving=False):
     return phase,phase=="Completed"
 
 
-def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
-    settings=load_settings()
+def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None):
+    app_name="Super Sort" if sorter else "Super Copy"
+    app_id=sorter.APP_ID if sorter else APP_ID
+    config_path=settings_path().with_name("super-sort.json") if sorter else settings_path()
+    settings=load_settings(config_path)
     sources=[]
     state={"run":None,"timer":None,"chooser":None,"close_after":False,"dialog":None,
-           "shown_conflict":None,"result":None}
+           "shown_conflict":None,"result":None,"preview":None,"preview_timer":None}
     win=Gtk.ApplicationWindow(application=app)
-    win.set_title("Super Copy")
-    win.set_default_size(850,680)
+    win.set_title(app_name)
+    suite_layout.size_window(win,Gdk,(1080,920) if sorter else (1000,880))
     Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(root/"assets"))
-    win.set_icon_name(APP_ID)
+    win.set_icon_name(app_id)
     css=Gtk.CssProvider()
     css.load_from_data(b"""
-        .sc-card { border: 1px solid alpha(currentColor,0.14); border-radius: 12px; padding: 14px; }
+        .sc-card { border: 1px solid alpha(currentColor,0.14); border-radius: 12px; padding: 10px; }
         .sc-progress progress { background-color: #25816d; }
         .sc-success { background-color: #25816d; color: white; border-radius: 10px; padding: 12px; }
         .sc-warning { background-color: #e4b526; color: #191919; border-radius: 10px; padding: 12px; }
@@ -111,7 +120,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     header=Gtk.HeaderBar()
     title=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
-    title.append(Gtk.Label(label="Super Copy",css_classes=["heading"]))
+    title.append(Gtk.Label(label=app_name,css_classes=["heading"]))
     title.append(Gtk.Label(label="Linux Workshop Toolkit Suite",css_classes=["dim-label","caption"]))
     header.set_title_widget(title)
     win.set_titlebar(header)
@@ -152,23 +161,32 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     version=text((root/"VERSION").read_text().strip(),dim=True)
     version.set_hexpand(True)
     footer.append(version)
-    footer.append(text("Verified file transfer",dim=True))
+    footer.append(text("Rule-based file organisation" if sorter else "Verified file transfer",dim=True))
     outer.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
     outer.append(footer)
 
+    page_actions={}
     def page(name):
-        container=box(12)
+        frame=box(0)
+        container=box(8)
         for setter in (container.set_margin_top,container.set_margin_bottom,container.set_margin_start,container.set_margin_end):
-            setter(20)
+            setter(16)
         scroller=Gtk.ScrolledWindow(vexpand=True)
         scroller.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
         scroller.set_child(container)
-        stack.add_named(scroller,name)
+        frame.append(scroller)
+        frame.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        actions=box(6)
+        for setter in (actions.set_margin_top,actions.set_margin_bottom,actions.set_margin_start,actions.set_margin_end):
+            setter(10)
+        frame.append(actions)
+        page_actions[name]=actions
+        stack.add_named(frame,name)
         return container
 
     config=page("config")
-    config.append(text("Copy or move files with confidence","title-1"))
-    config.append(text("Select files or folders, choose a destination and start the transfer. Existing files are never overwritten.",dim=True))
+    config.append(text("Organise files with sorting rules" if sorter else "Copy or move files","title-1"))
+    config.append(text("Preview a sorting plan before transferring files." if sorter else "Select sources and a destination. Existing files are never overwritten.",dim=True))
     config.append(text("Operation","title-3"))
     operation=Gtk.DropDown.new_from_strings(["Copy — keep originals","Move — remove verified originals"])
     config.append(operation)
@@ -183,8 +201,9 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     source_list.set_selection_mode(Gtk.SelectionMode.MULTIPLE)
     source_scroll=Gtk.ScrolledWindow()
     source_scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
-    source_scroll.set_min_content_height(100)
-    source_scroll.set_max_content_height(190)
+    source_scroll.set_min_content_height(52)
+    source_scroll.set_max_content_height(124)
+    source_scroll.set_visible(False)
     source_scroll.set_propagate_natural_height(True)
     source_scroll.set_child(source_list)
     source_box.append(source_scroll)
@@ -203,7 +222,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
             item.set_tooltip_text(transfer.readable(path))
             entry.set_child(item)
             source_list.append(entry)
-        source_summary.set_text(f"{len(sources)} selected source"+("s" if len(sources)!=1 else ""))
+        source_scroll.set_visible(bool(sources))
+        source_summary.set_text(f"{len(sources)} selected source"+("s" if len(sources)!=1 else "") if sources else "No sources selected")
         start.set_sensitive(bool(sources and destination.get_text().strip()))
 
     def chooser(title,action,multiple,callback):
@@ -247,7 +267,12 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     destination_row.append(button("Browse…",lambda _:chooser("Select destination",Gtk.FileChooserAction.SELECT_FOLDER,False,
                                       lambda paths:destination.set_text(paths[0]) if paths else None)))
     config.append(destination_row)
-    config.append(text("Selected folders keep their names and internal structure. Existing folders are merged without replacing files.",dim=True))
+    config.append(text("Matched files are grouped into the destination folders defined by your rules." if sorter else "Folder structure is retained; existing directories are merged.",dim=True))
+    if sorter:
+        config.append(text("Sorting profile","title-3"))
+        profile_controls,get_profile,recursive=sorter.create_profile_controls(Gtk,Gdk,win,settings.get("profile",""))
+        recursive.set_active(settings.get("recursive",True))
+        config.append(profile_controls)
 
     config.append(text("File conflicts","title-3"))
     policies=["keep_all","ask","skip"]
@@ -255,18 +280,22 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     policy=Gtk.DropDown.new_from_strings(descriptions)
     policy.set_selected(policies.index(settings["policy"]))
     config.append(policy)
-    config.append(text("Keep All saves Report.pdf as Report (1).pdf, then Report (2).pdf, using the next free name.",dim=True))
+    config.append(text("Keep All uses the next free numbered filename, e.g. Report (1).pdf.",dim=True))
     verify=Gtk.CheckButton(label="Verify copied files at the destination (SHA-256)",active=settings["verify"])
     duplicates=Gtk.CheckButton(label="Skip byte-identical files when a name conflicts",active=settings["skip_identical"])
     config.append(verify)
     config.append(duplicates)
-    config.append(text("Symbolic links and special files are excluded and logged. Ownership, ACLs and extended attributes are not copied.",dim=True))
+    details=Gtk.Expander(label="Metadata and file handling")
+    details.set_child(text("Symbolic links and special files are excluded and logged. Ownership, ACLs and extended attributes are not copied.",dim=True))
+    config.append(details)
     config_error=text("")
     config_error.add_css_class("error")
-    config.append(config_error)
-    start=Gtk.Button(label="Start copy")
+    page_actions["config"].append(config_error)
+    config_error.set_visible(False)
+    config_error.connect("notify::label",lambda *_:config_error.set_visible(bool(config_error.get_text())))
+    start=Gtk.Button(label="Preview sort" if sorter else "Start copy")
     start.add_css_class("suggested-action")
-    config.append(start)
+    page_actions["config"].append(start)
     destination.connect("changed",lambda _:start.set_sensitive(bool(sources and destination.get_text().strip())))
     copy_verify=[verify.get_active()]
     def operation_changed(*_):
@@ -278,8 +307,24 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
             verify.set_active(copy_verify[0])
         verify.set_sensitive(not moving)
         move_help.set_visible(moving)
-        start.set_label("Start move" if moving else "Start copy")
+        start.set_label("Preview sort" if sorter else "Start move" if moving else "Start copy")
     operation.connect("notify::selected",operation_changed)
+
+    if sorter:
+        preview_page=page("preview")
+        preview_heading=text("Sorting preview","title-1")
+        preview_page.append(preview_heading)
+        preview_summary=text("Scanning files…",dim=True)
+        preview_page.append(preview_summary)
+        preview_list=box(6)
+        preview_page.append(preview_list)
+        preview_actions=row()
+        preview_back=Gtk.Button(label="Back to setup")
+        preview_apply=Gtk.Button(label="Start sort")
+        preview_apply.add_css_class("suggested-action")
+        preview_actions.append(preview_back)
+        preview_actions.append(preview_apply)
+        page_actions["preview"].append(preview_actions)
 
     progress_page=page("progress")
     status=text("Scanning","title-1")
@@ -319,7 +364,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     cancel=Gtk.Button(label="Cancel")
     control_row.append(pause)
     control_row.append(cancel)
-    progress_page.append(control_row)
+    page_actions["progress"].append(control_row)
     def toggle_pause(_):
         run=state["run"]
         if run:
@@ -385,7 +430,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         banner.set_xalign(.5)
         banner.add_css_class("sc-success" if ok else "sc-warning")
         result_body.append(banner)
-        summary=box(8)
+        summary=Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE,homogeneous=True,min_children_per_line=1,max_children_per_line=2,column_spacing=18,row_spacing=3)
         summary.add_css_class("sc-card")
         rows=[("Transferred",size_text(data["copied"])),
                             ("Verified",size_text(data["verified"]) if state["run"].verify else "Disabled"),
@@ -402,6 +447,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
             rows[2]=("Files transferred",str(data["done"]-data["skipped"]))
             rows[3:3]=[("Moved",size_text(data["moved"])),("Original files removed",str(data["moved_files"])),
                         ("Empty source folders removed",str(data["removed_dirs"])),("Source folders retained",str(data["retained_dirs"]))]
+        if sorter:
+            rows.insert(3,("Unmatched files retained",str(data.get("unmatched",0))))
         for name,value in rows:
             line=row()
             label=text(name,dim=True)
@@ -423,11 +470,12 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         log_label=text("Transfer log: "+str(state["run"].log),dim=True)
         log_label.set_selectable(True)
         result_body.append(log_label)
+        clear(page_actions["result"])
         actions=row()
         actions.append(button("Open destination",lambda _:reveal(state["run"].destination)))
         actions.append(button("Open log folder",lambda _:reveal(state["run"].log.parent)))
-        actions.append(button("New transfer",lambda _:stack.set_visible_child_name("config"),True))
-        result_body.append(actions)
+        actions.append(button("New sort" if sorter else "New transfer",lambda _:stack.set_visible_child_name("config"),True))
+        page_actions["result"].append(actions)
         stack.set_visible_child_name("result")
 
     def tick():
@@ -479,7 +527,15 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     def begin(_):
         if state["dialog"] is not None:
             return
-        if operation.get_selected()==1:
+        if sorter:
+            begin_preview()
+        else:
+            confirm_transfer(operation.get_selected()==1)
+
+    def confirm_transfer(moving,job=None):
+        if state["dialog"] is not None:
+            return
+        if moving:
             dialog=Gtk.MessageDialog(transient_for=win,modal=True,message_type=Gtk.MessageType.QUESTION,
                                      buttons=Gtk.ButtonsType.NONE,text="Move selected files?")
             dialog.set_property("secondary-text","Verified originals will be removed after successful destination writes. Skipped and failed files remain at the source. Do not edit the selected files during transfer. Ownership, ACLs, extended attributes and hardlink relationships are not preserved. Permissions or timestamps unsupported by the destination may be lost and will be logged as warnings.")
@@ -491,34 +547,48 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
                 state["dialog"]=None
                 obj.destroy()
                 if answer==Gtk.ResponseType.ACCEPT:
-                    launch_transfer(True)
+                    launch_transfer(True,job)
             dialog.connect("response",response)
             dialog.present()
         else:
-            launch_transfer(False)
+            launch_transfer(False,job)
 
-    def launch_transfer(moving):
+    def job_inputs(moving):
+        target=Path(destination.get_text().strip()).expanduser().resolve(strict=True)
+        if not target.is_dir() or target==Path("/"):
+            raise ValueError("Choose a specific existing destination folder.")
+        paths=[str(Path(p).expanduser().absolute()) for p in sources]
+        selected={"policy":policies[policy.get_selected()],"verify":copy_verify[0] if moving else verify.get_active(),
+                  "skip_identical":duplicates.get_active(),"destination":str(target)}
+        if sorter:
+            selected.update(profile=get_profile().name,recursive=recursive.get_active())
+        return paths,target,selected
+
+    def launch_transfer(moving,job=None):
         if state["run"] is not None and not state["run"].finished.is_set():
             return
         config_error.set_text("")
         try:
-            target=Path(destination.get_text().strip()).expanduser().resolve(strict=True)
-            if not target.is_dir() or target==Path("/"):
-                raise ValueError("Choose a specific existing destination folder.")
-            paths=[str(Path(p).expanduser().absolute()) for p in sources]
-            selected={"policy":policies[policy.get_selected()],"verify":copy_verify[0] if moving else verify.get_active(),
-                      "skip_identical":duplicates.get_active(),"destination":str(target)}
-            log=transfer.log_path(paths,target)
+            planner=None
+            if sorter:
+                if job is None or job.get("plan") is None:
+                    raise ValueError("Generate a sorting preview first.")
+                paths,target,selected=job["inputs"]
+                planner=sorter.rules.checked_planner(job["profile"],job["recursive"],job["plan"],job["destination_identity"])
+                log=transfer.log_path(paths,target,kind="sort")
+            else:
+                paths,target,selected=job_inputs(moving)
+                log=transfer.log_path(paths,target)
             try:
                 # Avoid modifying a selected source settings file or a
                 # settings directory contained in a source tree.
-                settings_file=settings_path().resolve()
+                settings_file=config_path.resolve()
                 if not any(settings_file==p or p in settings_file.parents for p in
                            (Path(raw).resolve() for raw in paths)):
-                    save_settings(selected)
+                    save_settings(selected,config_path)
             except (OSError,ValueError) as error:
-                print("Super Copy settings not saved: "+str(error),file=sys.stderr)
-            run=transfer.Transfer(paths,target,log,selected["policy"],selected["verify"],selected["skip_identical"],move=moving)
+                print(app_name+" settings not saved: "+str(error),file=sys.stderr)
+            run=transfer.Transfer(paths,target,log,selected["policy"],selected["verify"],selected["skip_identical"],move=moving,planner=planner)
             state.update(run=run,shown_conflict=None,result=None,close_after=False)
             clear(conflict_box)
             conflict_box.set_visible(False)
@@ -526,11 +596,108 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
             run.start()
             state["timer"]=GLib.timeout_add(250,tick)
         except (OSError,ValueError,RuntimeError) as error:
+            stack.set_visible_child_name("config")
             config_error.set_text(transfer.readable(error))
+
+    def begin_preview():
+        if state["preview_timer"] is not None:
+            return
+        config_error.set_text("")
+        try:
+            moving=operation.get_selected()==1
+            inputs=job_inputs(moving)
+            paths,target,selected=inputs
+            job={"inputs":inputs,"profile":get_profile(),"recursive":recursive.get_active(),
+                 "moving":moving,"cancel":threading.Event(),"done":threading.Event(),
+                 "scanned":0,"bytes":0,"plan":None,"error":None,
+                 "destination_identity":transfer.identity(target.stat())}
+        except (OSError,ValueError,RuntimeError) as error:
+            config_error.set_text(transfer.readable(error))
+            return
+        state["preview"]=job
+        clear(preview_list)
+        preview_heading.set_text("Sorting preview")
+        preview_summary.set_text("Scanning files…")
+        preview_back.set_label("Cancel scan")
+        preview_back.set_sensitive(True)
+        preview_apply.set_sensitive(False)
+        stack.set_visible_child_name("preview")
+
+        def checkpoint():
+            if job["cancel"].is_set():
+                raise transfer.Cancelled()
+
+        def on_scan(n,b):
+            job.update(scanned=n,bytes=b)
+
+        def work():
+            try:
+                job["plan"]=sorter.rules.sort_plan(job["profile"],job["recursive"],paths,target,
+                                                  checkpoint,on_scan,moving)
+            except transfer.Cancelled:
+                pass
+            except Exception as error:
+                job["error"]=str(error)
+            finally:
+                job["done"].set()
+
+        def update_preview():
+            if not job["done"].is_set():
+                preview_summary.set_text(f'Scanning… {job["scanned"]:,} files • {size_text(job["bytes"])}')
+                return True
+            state["preview_timer"]=None
+            preview_back.set_label("Back to setup")
+            if job["cancel"].is_set():
+                state["preview"]=None
+                stack.set_visible_child_name("config")
+                return False
+            if job["error"]:
+                preview_summary.set_text("Preview failed: "+transfer.readable(job["error"]))
+                return False
+            plan=job["plan"]
+            preview_summary.set_text(f'{len(plan.files):,} matching files • {size_text(plan.total)} • '
+                                     f'{plan.unmatched:,} unmatched files retained • {len(plan.excluded):,} unsupported entries excluded')
+            preview_list.append(text("Proposed destinations (before conflict renaming). No files have been changed.",dim=True))
+            for item in plan.files[:200]:
+                line=box(2)
+                line.append(text(transfer.readable(item.source),"heading"))
+                line.append(text("→ "+transfer.readable(target.joinpath(*item.parts))+" • "+size_text(item.size),dim=True))
+                preview_list.append(line)
+                preview_list.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+            if len(plan.files)>200:
+                preview_list.append(text(f"Showing first 200 of {len(plan.files):,} matching files.",dim=True))
+            if not plan.files:
+                preview_list.append(text("No files match the selected rules. Adjust the profile or sources.",dim=True))
+            preview_apply.set_label("Move sorted files" if moving else "Copy sorted files")
+            preview_apply.set_sensitive(bool(plan.files))
+            return False
+        threading.Thread(target=work,name="lwt-sort-preview",daemon=True).start()
+        state["preview_timer"]=GLib.timeout_add(150,update_preview)
+
+    if sorter:
+        def back_preview(_):
+            job=state["preview"]
+            if state["preview_timer"] is not None:
+                job["cancel"].set()
+                preview_back.set_sensitive(False)
+                preview_summary.set_text("Cancelling scan…")
+            else:
+                state["preview"]=None
+                stack.set_visible_child_name("config")
+        def apply_preview(_):
+            job=state["preview"]
+            if job and job["done"].is_set() and job["plan"] is not None and job["plan"].files:
+                confirm_transfer(job["moving"],job)
+        preview_back.connect("clicked",back_preview)
+        preview_apply.connect("clicked",apply_preview)
 
     start.connect("clicked",begin)
 
     def close_requested(_):
+        if state["preview_timer"] is not None:
+            state["preview"]["cancel"].set()
+            GLib.source_remove(state["preview_timer"])
+            state["preview_timer"]=None
         run=state["run"]
         if run is None or run.finished.is_set():
             if state["chooser"] is not None:
@@ -567,20 +734,25 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         add_paths(initial)
     else:
         refresh_sources()
-    return win,{"state":state,"add_paths":add_paths,"destination":destination,"policy":policy,
+    controls={"state":state,"add_paths":add_paths,"destination":destination,"policy":policy,
                 "verify":verify,"operation":operation,"duplicates":duplicates,"start":start,"stack":stack,"cancel":cancel,
-                "pause":pause,"totals":totals,"bar":bar,"values":values}
+                "pause":pause,"totals":totals,"bar":bar,"values":values,"page_actions":page_actions}
+    if sorter:
+        controls.update(preview_apply=preview_apply,preview_back=preview_back,recursive=recursive,profile=get_profile)
+    return win,controls
 
 
-def main():
-    parser=argparse.ArgumentParser(description="Super Copy — verified desktop file transfers")
+def main(sorter=None):
+    app_name="Super Sort" if sorter else "Super Copy"
+    app_id=sorter.APP_ID if sorter else APP_ID
+    parser=argparse.ArgumentParser(description=app_name+" — verified desktop file operations")
     parser.add_argument("--version",action="store_true")
     args=parser.parse_args()
     if args.version:
         print((ROOT/"VERSION").read_text().strip())
         return 0
     if os.geteuid()==0:
-        print("Run Super Copy as your normal user, not root.",file=sys.stderr)
+        print("Run "+app_name+" as your normal user, not root.",file=sys.stderr)
         return 1
     try:
         import gi
@@ -588,18 +760,18 @@ def main():
         from gi.repository import Gtk,GLib,Gio,Gdk,Pango
         if not Gtk.init_check():
             raise RuntimeError("GTK display unavailable.")
-        app=Gtk.Application(application_id=APP_ID)
+        app=Gtk.Application(application_id=app_id)
         def activate(application):
             existing=application.get_active_window()
             if existing:
                 existing.present()
             else:
-                window,_=create_window(application,Gtk,GLib,Gio,Gdk,Pango)
+                window,_=create_window(application,Gtk,GLib,Gio,Gdk,Pango,sorter=sorter)
                 window.present()
         app.connect("activate",activate)
         return app.run([])
     except (ImportError,RuntimeError,ValueError,OSError) as error:
-        print("Super Copy: "+str(error),file=sys.stderr)
+        print(app_name+": "+str(error),file=sys.stderr)
         return 1
 
 
