@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.14.3-alpha (development; not a stable release).**
+**Current version: 0.15.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.14.3-alpha`. If the repository is private, GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.15.0-alpha`. If the repository is private, GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -38,7 +38,15 @@ The shared Python transfer engine scans first, refuses overlapping folder trees,
 
 The result screen reports unsupported Unix permission changes separately from other warnings and transfer errors. A completed job with only this filesystem limitation displays Completed; affected-file counts and full warning records remain visible. Timestamp loss, other warnings, skipped move originals and excluded entries retain the warning result.
 
-JSONL transfer logs include source/destination filenames, byte counts, SHA-256 digests when enabled, skipped/excluded entries and warnings. Settings and logs remain after uninstall. Super Sort is planned for the next alpha.
+JSONL transfer logs include source/destination filenames, byte counts, SHA-256 digests when enabled, skipped/excluded entries and warnings. Settings and logs remain after uninstall. 
+
+**Super Sort** is a separate desktop application (`SuperSort`) using the same verified Copy/Move engine. The built-in Recovery categories profile matches the original eight workshop sorting categories and excludes familiar Windows system folders. The original Workshop Toolkit Sort command and its Organize YAML are unchanged.
+
+Select source files/folders and a separate destination, choose Copy or Move, and select a sorting profile. Customize opens a graphical ordered rule editor: match file extensions, filename globs, minimum/maximum size in decimal MB, modification date, or all files. Set a relative destination folder per rule (nested names such as `Documents/Invoices` are supported), reorder, add, update or remove rules, and save a named profile. Rules use the first match. Import/export uses validated JSON rather than arbitrary scripts; built-in rules remain immutable. Custom profiles and standalone sort settings are stored separately from the workshop configuration. Recursive scanning can be disabled.
+
+Preview is read-only and displays totals and up to the first 200 matching files with proposed destination paths before conflict renaming. Unmatched files and excluded directories remain untouched. Starting a sort rechecks the planned files and destination identity; changed plans require a new preview. All matching files use the shared Keep All/Ask/Skip policy, progress display, verification and logs. Move removes only verified originals, never cleans up source folders. Existing files are never overwritten. Logs use `lwt-super-sort-*.jsonl`. Profiles, rules and file selection are not scheduled or monitored automatically.
+
+All three desktop applications choose initial logical-pixel sizes based on attached displays. Super Copy and Super Sort use compact setup and results, with fixed bottom action controls even when content needs scrolling on smaller screens.
 
 ## Commands
 
