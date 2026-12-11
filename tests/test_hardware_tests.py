@@ -34,6 +34,67 @@ class LoadTests(unittest.TestCase):
                                    (0, valid.replace("Done.", ""), None)]:
             self.assertEqual(load.memory_result(code, text, reason, 128)[0], "INCOMPLETE")
 
+    def test_memory_progress_stage(self):
+        self.assertEqual(load.reported_memory_stage("want 512MB\n"), "Preparing / allocating memory")
+        self.assertEqual(load.reported_memory_stage("Loop 1/1:\n"), "Running memory patterns")
+        self.assertEqual(load.reported_memory_stage(
+            "Loop 1/1:\n  Stuck Address: ok\n  Random Value: ok\n  Compare XOR: "),
+            "Compare XOR")
+        self.assertEqual(load.reported_memory_stage("FAILURE: at offset 0x1", "Bit Flip"), "Bit Flip")
+
+    def test_log_tail_is_bounded_and_removes_controls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "memory.log"
+            path.write_bytes(b"old" + b"x" * 20000 + b"\n  Stuck Address: \x08ok\n")
+            output = load.memory_log_tail(path)
+            self.assertLessEqual(len(output), 16384)
+            self.assertNotIn("\x08", output)
+            self.assertNotIn("old", output)
+            self.assertEqual(load.reported_memory_stage(output), "Stuck Address")
+
+    def test_memory_monitor_completes_without_cancelling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "memory.log"
+            with patch.object(load, "graphical", return_value=False):
+                code, reason = load.run_memory_monitored(
+                    [sys.executable, "-c", "print('  Random Value: ok')"], path, 128)
+            self.assertEqual(code, 0)
+            self.assertIsNone(reason)
+            self.assertIn("Random Value", path.read_text())
+
+    def test_memory_monitor_cancel_signals_supervisor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "memory.log"
+            path.write_text("  Solid Bits: ")
+            with patch.object(load.subprocess, "Popen") as constructor, \
+                 patch.object(load.time, "monotonic", return_value=10) as clock:
+                process = constructor.return_value
+                process.poll.return_value = None
+                monitor = load.MemoryMonitor(process, path)
+                monitor.request_cancel()
+                self.assertTrue(monitor.tick())
+                process.send_signal.assert_called_once_with(load.signal.SIGINT)
+                clock.return_value = 16
+                self.assertTrue(monitor.tick())
+                self.assertEqual(process.send_signal.call_args.args, (load.signal.SIGTERM,))
+                clock.return_value = 17
+                monitor.tick()
+                self.assertEqual(process.send_signal.call_count, 2)
+                process.poll.return_value = 130
+                self.assertFalse(monitor.tick())
+                self.assertEqual(monitor.reason, "Cancelled by technician.")
+
+    def test_memory_monitor_gui_failure_falls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "memory.log"
+            with patch.object(load, "graphical", return_value=True), \
+                 patch.object(load, "memory_progress_window", side_effect=RuntimeError("No display")):
+                code, reason = load.run_memory_monitored(
+                    [sys.executable, "-c", "print('Done.')"], path, 128)
+            self.assertEqual(code, 0)
+            self.assertIsNone(reason)
+            self.assertIn("Done.", path.read_text())
+
     def test_temperature_sensor_filtering(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
