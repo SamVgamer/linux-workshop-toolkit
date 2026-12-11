@@ -117,7 +117,7 @@ def spawn_terminal(terminal,Vte,GLib,argv,callback):
     # The GI signature varies by binding version: older introspection exposes
     # child_setup_data even when no child setup function is supplied.
     args=(Vte.PtyFlags.DEFAULT,str(Path.home()),argv,None,
-          GLib.SpawnFlags.DO_NOT_REAP_CHILD,None)
+          GLib.SpawnFlags(0),None)
     tail=(10000,None,callback,None)
     try:
         terminal.spawn_async(*args,*tail)
