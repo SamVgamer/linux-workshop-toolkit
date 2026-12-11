@@ -1,0 +1,118 @@
+"""Isolated update-check tests with fake Git; no network or installer changes."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+
+
+@unittest.skipIf(os.geteuid() == 0, "Updater intentionally refuses root")
+class UpdateCheckTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.tools = self.root / "toolkit" / "tools"
+        self.tools.mkdir(parents=True)
+        source = Path(__file__).resolve().parents[1] / "tools" / "ToolsUpdate"
+        shutil.copy(source, self.tools / "ToolsUpdate")
+        (self.tools.parent / "VERSION").write_text("0.3.1-alpha\n")
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.state = self.root / "state" / "linux-workshop-toolkit"
+        self.state.mkdir(parents=True)
+        self.log = self.root / "git.log"
+        self.installed = self.root / "installed"
+        self.env = {
+            **os.environ,
+            "HOME": str(self.root),
+            "XDG_STATE_HOME": str(self.state.parent),
+            "PATH": str(self.bin) + ":" + os.environ["PATH"],
+            "LWT_TEST_LOG": str(self.log),
+            "LWT_TEST_INSTALLED": str(self.installed),
+            "LWT_TEST_VERSION": "0.3.2-alpha",
+            "LWT_NO_UPDATE_CHECK": "0",
+        }
+        fake = self.bin / "git"
+        fake.write_text(
+            '#!/bin/bash\n'
+            'set -eu\n'
+            'if [[ $1 == -C ]]; then printf "%040d\\n" 1; exit 0; fi\n'
+            'printf "clone:%s\\n" "${GIT_TERMINAL_PROMPT:-unset}" >> "$LWT_TEST_LOG"\n'
+            '[[ ${LWT_TEST_FAIL:-0} == 0 ]] || exit 1\n'
+            'dest=${!#}\n'
+            'mkdir -p "$dest"\n'
+            'printf "%s\\n" "$LWT_TEST_VERSION" > "$dest/VERSION"\n'
+            'echo \'touch "$LWT_TEST_INSTALLED"\' > "$dest/install.sh"\n'
+        )
+        fake.chmod(0o755)
+
+    def call(self, *args, answer="\n"):
+        result = subprocess.run(
+            ["bash", str(self.tools / "ToolsUpdate"), *args],
+            input=answer, text=True, capture_output=True, env=self.env,
+            timeout=25,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def stamp(self, name, age):
+        (self.state / name).write_text(str(int(time.time()) - age) + "\n")
+
+    def test_first_check_and_skip_update(self):
+        result = self.call("--auto-check")
+        self.assertIn("0.3.2-alpha", result)
+        self.assertIn("new toolkit version", result)
+        self.assertEqual(self.log.read_text(), "clone:0\n")
+        self.assertFalse(self.installed.exists())
+        self.assertTrue((self.state / "last-update-check").exists())
+        self.call("--auto-check")
+        self.assertEqual(self.log.read_text().count("clone"), 1)
+
+    def test_thirty_day_interval(self):
+        self.stamp("last-update-check", 29 * 86400)
+        self.call("--auto-check")
+        self.assertFalse(self.log.exists())
+        self.stamp("last-update-check", 31 * 86400)
+        self.call("--auto-check")
+        self.assertTrue(self.log.exists())
+
+    def test_failure_retries_after_one_day(self):
+        self.env["LWT_TEST_FAIL"] = "1"
+        result = self.call("--auto-check")
+        self.assertIn("unavailable", result)
+        self.assertFalse((self.state / "last-update-check").exists())
+        self.call("--auto-check")
+        self.assertEqual(self.log.read_text().count("clone"), 1)
+        self.stamp("last-update-attempt", 86401)
+        self.env["LWT_TEST_FAIL"] = "0"
+        self.call("--auto-check")
+        self.assertEqual(self.log.read_text().count("clone"), 2)
+        self.assertTrue((self.state / "last-update-check").exists())
+
+    def test_manual_check_ignores_interval(self):
+        self.stamp("last-update-check", 0)
+        self.call()
+        self.assertTrue(self.log.exists())
+
+    def test_equal_and_older_versions_do_not_install(self):
+        for version in ("0.3.1-alpha", "0.3.0-alpha"):
+            self.env["LWT_TEST_VERSION"] = version
+            result = self.call(answer="UPDATE\n")
+            self.assertNotIn("new toolkit version", result)
+            self.assertFalse(self.installed.exists())
+
+    def test_explicit_confirmation(self):
+        self.call("--auto-check", answer="UPDATE\n")
+        self.assertTrue(self.installed.exists())
+
+    def test_opt_out(self):
+        self.env["LWT_NO_UPDATE_CHECK"] = "1"
+        self.call("--auto-check")
+        self.assertFalse(self.log.exists())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
