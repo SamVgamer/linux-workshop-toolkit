@@ -45,17 +45,56 @@ header() {
 valid_choice() {
     [[ $1 =~ ^[1-9][0-9]{0,5}$ ]] && (( $1 <= $2 ))
 }
-if [[ ${1:-} == --version ]]; then cat "$root/VERSION"; exit 0; fi
-if [[ ${1:-} == --list ]]; then
+usage() {
+    echo "Usage: Tools [--gui|--cli] [--no-update-check] | --list | --version" >&2
+}
+if [[ $# == 1 && $1 == --version ]]; then cat "$root/VERSION"; exit 0; fi
+if [[ $# == 1 && $1 == --list ]]; then
     list_tools
     for i in "${!names[@]}"; do printf "%-16s %s\n" "${names[i]}" "${descriptions[i]}"; done
     exit 0
 fi
-if [[ ${1:-} != "" && ${1:-} != --no-update-check ]]; then
-    echo "Usage: Tools [--list|--version|--no-update-check]" >&2; exit 2
+# The GUI consumes exactly the same dynamic catalogue as the terminal menu.
+# NUL separators preserve spaces, punctuation and user-defined categories.
+if [[ $# == 1 && $1 == --catalog ]]; then
+    list_tools
+    for group in "${groups[@]}"; do
+        for i in "${!names[@]}"; do
+            [[ ${categories[i]} == "$group" ]] || continue
+            printf '%s\0%s\0%s\0%s\0%s\0' "${names[i]}" "${labels[i]}" "${descriptions[i]}" "$group" "${paths[i]}"
+        done
+    done
+    exit 0
 fi
-# Only once per interactive invocation; never check in pipelines or listings.
-if [[ -t 0 && -t 1 && ${1:-} != --no-update-check && ${LWT_NO_UPDATE_CHECK:-0} != 1 && -f $dir/ToolsUpdate ]]; then
+mode=auto
+skip_check=0
+for arg in "$@"; do
+    case "$arg" in
+        --cli|--gui)
+            [[ $mode == auto ]] || { usage; exit 2; }
+            mode=${arg#--}
+            ;;
+        --no-update-check) skip_check=1 ;;
+        *) usage; exit 2 ;;
+    esac
+done
+if [[ $mode == gui || ( $mode == auto && -t 0 && -t 1 && -n ${DISPLAY:-${WAYLAND_DISPLAY:-}} ) ]]; then
+    if [[ -f $root/support/launcher.py ]]; then
+        gui_args=()
+        (( ! skip_check )) || gui_args+=(--no-update-check)
+        /usr/bin/python3 "$root/support/launcher.py" "${gui_args[@]}"
+        status=$?
+        # Only a GUI-initialization failure can fall back to the CLI. Never
+        # relaunch the menu after a normal GUI exit or a running tool failure.
+        [[ $mode == auto && $status == 77 ]] || exit "$status"
+        printf "Graphical launcher unavailable; opening terminal menu.\n" >&2
+    elif [[ $mode == gui ]]; then
+        printf "GUI not installed. Run ToolsRepair or ToolsUpdate --reinstall.\n" >&2
+        exit 1
+    fi
+fi
+# Only once per interactive CLI invocation; never check in pipelines or listings.
+if [[ -t 0 && -t 1 && $skip_check == 0 && ${LWT_NO_UPDATE_CHECK:-0} != 1 && -f $dir/ToolsUpdate ]]; then
     bash "$dir/ToolsUpdate" --auto-check || true
 fi
 while true; do
