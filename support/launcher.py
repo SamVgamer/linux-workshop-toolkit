@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import integrated_views as views
+import workflow_view as workflow_ui
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_ID = "io.github.samvgamer.WorkshopToolkit"
@@ -20,6 +21,10 @@ ICONS = {
     "Data Recovery & File Management": "drive-harddisk-symbolic",
     "Toolkit Management": "preferences-system-symbolic",
 }
+GUIDED = frozenset(("DriveHealth","DriveTest","MemoryTest","AudioTest","GPUStressTest",
+                    "GPUBenchmark","StorageBenchmark","MemoryBenchmark","Rescue","Recover",
+                    "Sort","Mount","Unmount","Clone","DataTransfer","Verify",
+                    "MemoryInfo","ToolsUpdate","ToolsRepair"))
 TOOL_ICONS = {
     "BatteryHealth": "battery-symbolic", "DriveHealth": "drive-harddisk-symbolic",
     "SystemInfo": "computer-symbolic", "MemoryInfo": "computer-symbolic",
@@ -149,6 +154,9 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         .lwt-card label { padding: 0; }
         .lwt-footer { padding: 9px 14px; }
         .lwt-subtle { opacity: 0.70; }
+        .lwt-result-good { background: #1672bd; color: white; padding: 12px; border-radius: 10px; }
+        .lwt-result-warning { background: #e4b526; color: #191919; padding: 12px; border-radius: 10px; }
+        .lwt-result-bad { background: #c92b35; color: white; padding: 12px; border-radius: 10px; }
     """)
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(),css,
                                               Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -261,22 +269,29 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     console_heading=Gtk.Label(xalign=0,wrap=True)
     console_heading.add_css_class("title-1")
     console.append(console_heading)
-    console_help=Gtk.Label(label="This utility currently uses its standalone windows. Use those dialogs or enter confirmations below. "
-                                 "Ctrl+C requests cancellation where supported.",xalign=0,wrap=True)
+    console_help=Gtk.Label(label="Follow the steps in this page. Open command output for authentication or detailed logs.",xalign=0,wrap=True)
     console_help.add_css_class("dim-label")
     console.append(console_help)
     terminal=Vte.Terminal(hexpand=True,vexpand=True)
     terminal.set_scrollback_lines(10000)
-    terminal.set_size(60,16)
+    terminal.set_size(60,10)
     terminal.set_allow_hyperlink(False)
     terminal.set_input_enabled(False)
-    terminal_scroll=Gtk.ScrolledWindow(vexpand=True,hexpand=True)
+    workflow_scroll=Gtk.ScrolledWindow(vexpand=True,hexpand=True)
+    workflow_scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+    workflow_box=views.vertical(Gtk,12)
+    workflow_scroll.set_child(workflow_box)
+    console.append(workflow_scroll)
+    terminal_scroll=Gtk.ScrolledWindow(hexpand=True)
+    terminal_scroll.set_min_content_height(180)
     terminal_scroll.set_child(terminal)
-    console.append(terminal_scroll)
+    terminal_expander=Gtk.Expander(label="Command output and administrator authentication")
+    terminal_expander.set_child(terminal_scroll)
+    console.append(terminal_expander)
     controls=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=8)
     back=Gtk.Button(label="Back to tools")
     controls.append(back)
-    interrupt=Gtk.Button(label="Send Ctrl+C")
+    interrupt=Gtk.Button(label="Cancel operation")
     controls.append(interrupt)
     console_status=Gtk.Label(xalign=1,hexpand=True,wrap=True)
     controls.append(console_status)
@@ -299,6 +314,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     def notify(message):
         status.set_text(message)
 
+    workflow=workflow_ui.Workflow(Gtk,GLib,window,workflow_box,terminal_expander,notify)
+
     def set_busy(busy):
         state["active"]=busy
         sidebar.set_sensitive(not busy)
@@ -318,6 +335,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         os.execv("/usr/bin/bash",["/usr/bin/bash",str(root/"tools"/"Tools"),"--gui","--no-update-check"])
 
     def finish(code,error=None):
+        if workflow.session is not None:
+            workflow.complete(code)
         set_busy(False)
         state["returncode"]=code
         state["spawn_error"]=error
@@ -341,7 +360,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             notify(message)
 
     def child_exited(_terminal,status_code):
-        if state["active"]:
+        if state["active"] and stack.get_visible_child_name()=="console":
             try:
                 code=os.waitstatus_to_exitcode(status_code)
             except ValueError:
@@ -368,6 +387,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             notify("Toolkit version file missing.")
             return
         clear_native()
+        workflow.dispose()
         state["tool"]=tool
         recent=state["recent"]
         if tool.name in recent:
@@ -392,6 +412,10 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         set_busy(True)
         terminal.reset(True,True)
         terminal.set_input_enabled(True)
+        views.clear(workflow_box)
+        terminal_expander.set_expanded(True)
+        workflow_scroll.set_visible(tool.name in GUIDED)
+        console_help.set_text("Follow the steps in this page. Open command output for authentication or detailed logs." if tool.name in GUIDED else "Use this console to interact with the command.")
         console_heading.set_text(tool.label)
         console_status.set_text("Starting "+tool.name+"…")
         back.set_sensitive(False)
@@ -406,10 +430,15 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             elif state["active"]:
                 console_status.set_text("Running")
                 interrupt.set_sensitive(True)
-                terminal.grab_focus()
+                if terminal_expander.get_expanded():
+                    terminal.grab_focus()
         try:
-            spawn_terminal(terminal,Vte,GLib,command(tool),spawned)
-        except (TypeError,RuntimeError,GLib.Error) as error:
+            argv=command(tool)
+            if tool.name in GUIDED:
+                session=workflow.start(root,tool.label)
+                argv=session.command(argv)
+            spawn_terminal(terminal,Vte,GLib,argv,spawned)
+        except (OSError,ValueError,TypeError,RuntimeError,GLib.Error) as error:
             finish(1,"Could not start tool: "+str(error))
 
     def card(tool):
@@ -432,7 +461,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         caption.add_css_class("dim-label")
         caption.set_max_width_chars(34)
         content.append(caption)
-        if tool.name not in views.INTEGRATED:
+        if tool.name not in views.INTEGRATED and tool.name not in GUIDED:
             name=Gtk.Label(label="Standalone window / console",xalign=0,wrap=True)
             name.add_css_class("caption")
             name.add_css_class("dim-label")
@@ -545,11 +574,17 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             notify(message)
             return True
         clear_native()
+        workflow.dispose()
         return False
 
     back.connect("clicked",go_back)
     native_back.connect("clicked",go_back)
-    interrupt.connect("clicked",lambda _:terminal.feed_child(b"\x03") if state["active"] else None)
+    def cancel_command(_):
+        if state["active"] and stack.get_visible_child_name()=="console":
+            if not workflow.cancel():
+                terminal.feed_child(b"\x03")
+            console_status.set_text("Cancellation requested; waiting for safe exit")
+    interrupt.connect("clicked",cancel_command)
     logs.connect("clicked",open_logs)
     update.connect("clicked",request_update)
     sidebar.connect("row-selected",category_selected)
@@ -577,7 +612,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     # is installed or callable from the public launcher.
     return window,{"state":state,"launch":launch,"terminal":terminal,"search":search,
                    "sidebar":sidebar,"rows":rows,"flow":flow,"stack":stack,
-                   "back":back,"native_back":native_back,"update":update,"render":render}
+                   "back":back,"native_back":native_back,"update":update,"render":render,
+                   "workflow":workflow,"interrupt":interrupt}
 
 
 def main():
