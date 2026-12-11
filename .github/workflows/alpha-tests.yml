@@ -14,9 +14,11 @@ jobs:
       - name: Check Bash and Python syntax
         run: |
           for f in install.sh uninstall.sh tools/* tests/smoke.sh; do bash -n "$f" || exit 1; done
-          python3 -m py_compile support/drive_health.py tests/test_drive_health.py
-      - name: Test SMART classifications
-        run: python3 tests/test_drive_health.py
+          python3 -m py_compile support/*.py tests/test_*.py
+      - name: Test drive and battery health classifications
+        run: |
+          python3 tests/test_drive_health.py
+          python3 tests/test_battery_health.py
       - name: Test bundled Organize rules and menu
         run: |
           python3 -m venv /tmp/lwt-ci
