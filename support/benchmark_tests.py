@@ -821,6 +821,45 @@ def graphics_test(repeat):
     return 0 if status.startswith("COMPLETED") else 1
 
 
+def cpu_benchmark_command(cpus):
+    workers = len(cpus)
+    if not 1 <= workers <= 256 or len(set(cpus)) != workers:
+        raise ValueError("Invalid selected CPU count.")
+    command = ["taskset", "--cpu-list", ",".join(map(str, cpus)), "sysbench", "cpu",
+               "--threads=" + str(workers), "--time=30", "--events=0", "--cpu-max-prime=20000",
+               "--report-interval=1", "run"]
+    if not set(cpus).issubset(load.available_cpus()):
+        raise RuntimeError("Selected CPUs changed.")
+    return command
+
+
+def cpu_benchmark_report(code, reason, elapsed, peak, telemetry, mode, cpus, limit,
+                         limit_source, logpath):
+    """Shared Sysbench report; incomplete workloads never receive a score."""
+    workers = len(cpus)
+    reference = telemetry.reference
+    recorder = telemetry.recorder
+    model_name = re.search(r"(?m)^model name\s*:\s*(.+)$", load.read_value(Path("/proc/cpuinfo")))
+    output = logpath.read_text(errors="replace")
+    score = cpu_score(output) if not reason and code == 0 else None
+    status = ("COMPLETED — THERMAL WARNING" if reference is not None and peak >= reference else "COMPLETED") if score is not None else "INCOMPLETE — " + (reason or "No valid score")
+    frames = recorder.history()
+    csv_path = sensors.export_history(frames, "cpu-benchmark")
+    summary = (f"{status}\nCPU: {model_name.group(1) if model_name else 'Unknown'}\n"
+               f"Sysbench: {package_version('sysbench')}\nMode: {mode}\n"
+               f"Threads: {workers} | Logical CPUs: {', '.join(map(str, cpus))}\n"
+               f"Workload: CPU primes to 20000, 30 seconds\nElapsed: {elapsed:.1f}s\n"
+               f"Events per second: {score if score is not None else 'Unavailable'}\n"
+               f"Peak sampled CPU temperature: {peak:.1f}°C\nCutoff: {limit:g}°C ({limit_source})\n"
+               f"Thermal reference: {reference if reference is not None else 'Unavailable'}\n"
+               f"CSV: {csv_path}\nLog: {logpath}\n"
+               "This is Sysbench throughput, not a universal CPU rating or stability certification.")
+    with logpath.open("a", encoding="utf-8") as log:
+        log.write("\n\nToolkit summary:\n" + summary + "\n")
+    print(summary)
+    return status, summary, frames, score
+
+
 def cpu_benchmark():
     readings = load.cpu_temperatures()
     if not readings:
@@ -849,37 +888,17 @@ def cpu_benchmark():
                   f"Sysbench CPU prime limit: 20000. Software cutoff: {limit:g}°C.\n"
                   "Save your work. Compare identical thread counts and benchmark versions."):
         return 0
-    model_name = re.search(r"(?m)^model name\s*:\s*(.+)$", load.read_value(Path("/proc/cpuinfo")))
     logpath = make_log("cpu-benchmark")
     recorder = sensors.Recorder(cpus=cpus)
     telemetry = load.StressTelemetry(cpus=cpus, recorder=recorder)
     telemetry.reference = reference
     telemetry.reference_source = reference_source
     telemetry.title = "CPU Benchmark — Sysbench"
-    command = ["taskset", "--cpu-list", ",".join(map(str, cpus)), "sysbench", "cpu",
-               "--threads=" + str(workers), "--time=30", "--events=0", "--cpu-max-prime=20000",
-               "--report-interval=1", "run"]
-    if not set(cpus).issubset(load.available_cpus()):
-        raise RuntimeError("Selected CPUs changed.")
+    command = cpu_benchmark_command(cpus)
     code, reason, elapsed, peak = load.run_stress_monitored(command, logpath, seconds, 100, workers,
         max(readings), limit, limit_source, telemetry)
-    output = logpath.read_text(errors="replace")
-    score = cpu_score(output) if not reason and code == 0 else None
-    status = ("COMPLETED — THERMAL WARNING" if reference is not None and peak >= reference else "COMPLETED") if score is not None else "INCOMPLETE — " + (reason or "No valid score")
-    frames = recorder.history()
-    csv_path = sensors.export_history(frames, "cpu-benchmark")
-    summary = (f"{status}\nCPU: {model_name.group(1) if model_name else 'Unknown'}\n"
-               f"Sysbench: {package_version('sysbench')}\nMode: {mode}\n"
-               f"Threads: {workers} | Logical CPUs: {', '.join(map(str, cpus))}\n"
-               f"Workload: CPU primes to 20000, 30 seconds\nElapsed: {elapsed:.1f}s\n"
-               f"Events per second: {score if score is not None else 'Unavailable'}\n"
-               f"Peak sampled CPU temperature: {peak:.1f}°C\nCutoff: {limit:g}°C ({limit_source})\n"
-               f"Thermal reference: {reference if reference is not None else 'Unavailable'}\n"
-               f"CSV: {csv_path}\nLog: {logpath}\n"
-               "This is Sysbench throughput, not a universal CPU rating or stability certification.")
-    with logpath.open("a", encoding="utf-8") as log:
-        log.write("\n\nToolkit summary:\n" + summary + "\n")
-    print(summary)
+    status, summary, frames, score = cpu_benchmark_report(code, reason, elapsed, peak, telemetry,
+                                                          mode, cpus, limit, limit_source, logpath)
     if graphical():
         try:
             load.stress_result_window(status, summary, frames, limit, reference,
