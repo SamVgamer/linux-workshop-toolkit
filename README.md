@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.0.0 (first stable release).**
+**Current version: 1.0.1 (stable maintenance release).**
 
 ## Installation
 
@@ -81,7 +81,7 @@ All three desktop applications choose initial logical-pixel sizes based on attac
 | `DataTransfer` | Copy into an empty destination with Rsync and logs |
 | `Verify` | Verify file contents and directory entries with SHA-256 |
 | `Unmount` | Detach user-created read-only UDisks images |
-| `ToolsUpdate` | Check the stable update channel and install after confirmation |
+| `ToolsUpdate` | Check the installed release channel or explicitly switch after confirmation |
 | `ToolsRepair` | Reinstall toolkit files from the local cached package |
 | `ToolsVersion` | Show version and installation directory |
 | `Tools --version` | Show toolkit version |
@@ -103,7 +103,7 @@ Informational results are acknowledged by the UI and retained after the worker e
 
 `Tools --cli` retains the original numbered menu. `Tools --gui` opens the launcher even when started from a desktop shortcut. Headless sessions and piped input keep the terminal menu by default. `Tools --list`, `Tools --version`, all individual commands and `StressTest` remain compatible. `--no-update-check` may be combined with `--gui` or `--cli`. The GUI's background update check uses the existing weekly policy without accepting an installation prompt; the update button runs the normal interactive updater with inline confirmation and graphical authentication. Restart the launcher after an update changes its version. Open logs opens the toolkit state log folder in the default file manager.
 
-The user installer registers the application and icon in the per-user desktop menu, preserving unrelated entries. The installer is a per-user installation, not a `.deb` package; package-managed installation and updates are deferred to v1.1. Automated regression checks do not replace physical hardware and desktop validation.
+The user installer registers the application and icon in the per-user desktop menu, preserving unrelated entries. The installer is a per-user installation, not a `.deb` package; package-managed installation and updates are on hold indefinitely. Automated regression checks do not replace physical hardware and desktop validation.
 
 ### Sort
 
@@ -229,3 +229,7 @@ Place a Bash script with an uppercase command name in `tools/`. Include a `# Des
 From the repository run `bash uninstall.sh`. The uninstaller removes toolkit-owned links and installed program files only, preserving toolkit configuration, command backups, recovery files and shared system packages. Restore any previous commands from the printed backup location if necessary.
 
 See [CHANGELOG.md](CHANGELOG.md) for development changes.
+
+## Release channels
+
+Stable (`main`) is the default. Beta (`beta`) and Development (`alpha`) are opt-in channels when published. Select the channel in the Workshop Toolkit footer and click Check for updates, or run `ToolsUpdate --channel stable`, `ToolsUpdate --channel beta`, or `ToolsUpdate --channel development`. Type UPDATE to confirm; declining leaves the installed channel unchanged. Explicit switches can downgrade. Close all toolkit applications and active transfers before installation. Restart after updating. Channel availability depends on publication.

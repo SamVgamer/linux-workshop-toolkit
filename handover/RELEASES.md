@@ -59,6 +59,10 @@ Approved scope: promote existing 0.16.0-alpha features without further feature d
 
 Shared transfer performance improvements for Super Copy and Super Sort: configurable parallel workers, thread-safe conflict handling and aggregate progress, coordinated pause/cancel, and benchmark-driven concurrency settings. Preserve verification, no-overwrite and verified source-removal safeguards. Implementation and validation pending; no packaging requirement for this release.
 
+### Release channels — agreed
+
+Implement persistent installed-channel selection, explicit confirmed switches including downgrade, branch/version validation, separate automatic-check timers and compatibility across future published releases. Stable bootstrap and beta availability require separate validated publication. No automatic channel changes.
+
 ## Proposed ideas for exploration
 
 ### Super Duplicate — standalone duplicate-file finder

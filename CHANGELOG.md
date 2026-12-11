@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 (stable maintenance)
+
+- Add opt-in release channel selection and confirmed switches. Stable remains the default.
+- Retain the v1.0.0 transfer engine; parallel transfers remain development-only.
+
 ## 1.0.0 (stable)
 
 - Promote the 0.16.0-alpha feature set without adding new utilities or changing transfer safeguards.
