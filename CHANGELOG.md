@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0-alpha (development)
+
+- Integrate the remaining toolkit workflows using a private per-command guided UI channel and native keyboard/screen configuration pages. Preserve all 29 commands, existing backends, typed confirmations, sudo, read-only checks and monitor cancellation logic.
+- Fix privileged MemoryInfo and other informational reports waiting on standalone GTK windows. Keep results visible in the main application after child exit. Inline drive reports, recovery prompts, GPU/storage/memory graphs and benchmark results; retain the terminal for authentication and detailed output.
+- Keep native file pickers, fullscreen display inspection and graphics renderers as intentional external windows. Add protocol, real GTK/PTY interaction and cancellation regressions. Hardware and destructive-operation testing remains a technician task on spare devices.
+
 ## 0.12.0-alpha (development)
 
 - Keep a persistent sidebar while browsing, running integrated pages or using the existing terminal fallback. Replace arbitrary quick links with a system overview, category cards and real session history; compact cards and use safe icon fallbacks.
