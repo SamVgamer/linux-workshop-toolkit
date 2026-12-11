@@ -231,6 +231,11 @@ class Recovery:
 
 
 def progress_window(run):
+    import gui_bridge as bridge
+    if bridge.active():
+        return bridge.monitor(run,"Recover files from image",lambda: {
+            "detail":f"{run.elapsed:.0f}s elapsed\n{run.status}\nImage: {run.path}\nOutput: {run.job or run.output}"
+                +("\nStopping…" if run.cancel.is_set() else "")})
     import gi
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, Gio, GLib
