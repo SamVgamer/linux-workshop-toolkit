@@ -30,18 +30,20 @@ def choose(title, message, options):
     return options[int(answer) - 1][0] if answer.isdecimal() and 1 <= int(answer) <= len(options) else None
 
 
-def cpu_temperatures(hwmon=Path("/sys/class/hwmon"), thermal=Path("/sys/class/thermal")):
-    readings = []
+def cpu_temperature_readings(hwmon=Path("/sys/class/hwmon"), thermal=Path("/sys/class/thermal")):
+    """Named CPU readings for diagnostic reports; never substitute GPU/SSD sensors."""
+    readings = {}
     def text(path):
         try:
             return path.read_text().strip()
         except OSError:
             return ""
-    def add(path):
+    def add(path, label):
         try:
             value = int(path.read_text()) / 1000
             if -10 <= value <= 150:
-                readings.append(value)
+                key = f"{path.resolve()}:cpu_temperature"
+                readings[key] = sensors.Reading(key, label, "cpu_sensor", "°C", value)
         except (OSError, ValueError):
             pass
     for chip in hwmon.glob("hwmon*"):
@@ -49,15 +51,18 @@ def cpu_temperatures(hwmon=Path("/sys/class/hwmon"), thermal=Path("/sys/class/th
         if name in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "cpu-thermal",
                     "x86_pkg_temp", "soc_thermal"):
             for path in chip.glob("temp*_input"):
-                # CPU sensors only. Never use SSD, GPU or battery temperature
-                # as a substitute for a processor reading.
-                add(path)
+                label = text(path.with_name(path.name.replace("_input", "_label"))) or path.stem
+                add(path, f"{name} [{chip.name}] · {label}")
     for zone in thermal.glob("thermal_zone*"):
         name = text(zone / "type").lower()
         if name in ("x86_pkg_temp", "cpu-thermal", "cpu_thermal", "cpu", "cpu0-thermal",
                     "cpu1-thermal", "soc_thermal", "soc-thermal"):
-            add(zone / "temp")
+            add(zone / "temp", f"{zone.name} · {name}")
     return readings
+
+
+def cpu_temperatures(hwmon=Path("/sys/class/hwmon"), thermal=Path("/sys/class/thermal")):
+    return [reading.value for reading in cpu_temperature_readings(hwmon, thermal).values()]
 
 
 def available_mib():
