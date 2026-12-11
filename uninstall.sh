@@ -19,6 +19,9 @@ for link in "$bin/"*; do
     [[ $(readlink -- "$link") == "$root/tools/$name" ]] || continue
     rm -- "$link"
 done
+if [[ -f $root/support/desktop_entry.py ]]; then
+    /usr/bin/python3 "$root/support/desktop_entry.py" remove "$root" || printf "Could not remove desktop entry; review the message above.\n" >&2
+fi
 rm -rf -- "$root"
 printf "\nToolkit removed. Configuration retained at %s.\n" "$cfg"
 printf "Any backed-up commands are in %s/command-backups; restore manually if desired.\n" "$state"
