@@ -56,6 +56,7 @@ class LoadTests(unittest.TestCase):
             cutoff, source = load.reported_cpu_limit(hwmon, thermal)
             self.assertEqual(cutoff, 100)
             self.assertIn("TjMax", source)
+            self.assertIsNone(load.reported_cpu_limit(hwmon, thermal, critical_only=True)[0])
             (amd / "temp1_crit").write_text("95000")
             self.assertEqual(load.reported_cpu_limit(hwmon, thermal)[0], 95)
             (amd / "temp1_crit").write_text("0")
@@ -66,6 +67,7 @@ class LoadTests(unittest.TestCase):
                                "trip_point_1_type": "critical", "trip_point_1_temp": 102000}.items():
                 (zone / key).write_text(str(value))
             self.assertEqual(load.reported_cpu_limit(hwmon, thermal)[0], 97)
+            self.assertEqual(load.reported_cpu_limit(hwmon, thermal, critical_only=True)[0], 97)
             (intel / "temp1_input").unlink()
             (zone / "type").write_text("acpitz")
             self.assertIsNone(load.reported_cpu_limit(hwmon, thermal)[0])
@@ -79,13 +81,41 @@ class LoadTests(unittest.TestCase):
              patch.object(load, "dialog", return_value=True), \
              patch("builtins.input", return_value="100"):
             self.assertEqual(load.choose_thermal_limit(None, "Unavailable")[0], 100)
+            self.assertEqual(load.choose_thermal_limit(95, "Reported limit")[0], 100)
             with self.assertRaises(ValueError):
-                load.choose_thermal_limit(95, "Reported limit")
+                load.choose_thermal_limit(95, "Reported limit", custom_ceiling=97)
         with patch.object(load, "choose", return_value="Custom"), \
              patch.object(load, "graphical", return_value=False), \
              patch.object(load, "dialog", return_value=False), \
              patch("builtins.input", return_value="95"):
             self.assertIsNone(load.choose_thermal_limit(100, "Reported limit"))
+
+    def test_custom_cutoff_separate_from_model_rating(self):
+        with patch.object(load, "choose", return_value="Custom"), \
+             patch.object(load, "graphical", return_value=False), \
+             patch.object(load, "dialog", return_value=True) as confirm, \
+             patch("builtins.input", return_value="105"):
+            self.assertEqual(load.choose_thermal_limit(100, "AMD published TjMax", reference=100)[0], 105)
+            self.assertIn("WARNING", confirm.call_args.args[2])
+            self.assertIn("100°C", confirm.call_args.args[2])
+        with patch.object(load, "choose", return_value="Custom"), \
+             patch.object(load, "graphical", return_value=False), \
+             patch("builtins.input", return_value="111"):
+            with self.assertRaises(ValueError):
+                load.choose_thermal_limit(100, "AMD published TjMax")
+
+    def test_reference_warning_and_result(self):
+        self.assertIsNone(load.thermal_notice(94.9, 110, 100))
+        self.assertIn("approaching", load.thermal_notice(95, 110, 100))
+        self.assertIn("thermal reference reached", load.thermal_notice(100, 110, 100))
+        self.assertIsNone(load.thermal_stop([100], 110))
+        self.assertIn("cutoff reached", load.thermal_notice(110, 110, 100))
+        self.assertEqual(load.stress_result_status(0, None, 100, 100), "PASS — THERMAL WARNING")
+        self.assertEqual(load.stress_result_status(0, None, 99.9, 100), "PASS")
+        self.assertEqual(load.stress_result_status(0, "Reported CPU temperature reached 110°C.", 110, 100),
+                         "INCOMPLETE — THERMAL CUTOFF")
+        self.assertEqual(load.stress_result_status(1, None, 100, 100), "FAIL / TOOL ERROR")
+        self.assertEqual(load.stress_result_status(0, "Cancelled by technician.", 100, 100), "INCOMPLETE")
 
     def test_model_specific_cutoff_and_warning(self):
         self.assertIsNone(load.thermal_stop([91.8], 100))
