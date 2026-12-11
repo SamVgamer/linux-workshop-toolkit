@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.10.0-alpha (development; not a stable release).**
+**Current version: 0.11.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.10.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.11.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -14,7 +14,7 @@ Open a terminal in the extracted directory and run:
 bash install.sh
 ```
 
-Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils, rsync, stress-ng, memtester, PulseAudio client tools, GTK Cairo bindings, vkmark, vulkan-tools, glmark2-x11, mesa-utils, sysbench, fio, TestDisk (PhotoRec), GCC and libc development headers, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
+Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils, rsync, stress-ng, memtester, PulseAudio client tools, GTK Cairo bindings, vkmark, vulkan-tools, glmark2-x11, mesa-utils, sysbench, fio, TestDisk (PhotoRec), GCC, libc development headers and GTK4 VTE bindings, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
 
 The installer copies the default configuration automatically. Existing toolkit configuration is preserved. Existing commands in `~/.local/bin` are backed up only after you explicitly approve their replacement. Backups can be restored manually.
 
@@ -28,7 +28,9 @@ export PATH="$HOME/.local/bin:$PATH"
 
 | Command | Purpose |
 | --- | --- |
-| `Tools` | Interactive numbered category menu; discovers tools automatically |
+| `Tools` | Unified GTK4 launcher in an interactive graphical session; terminal menu otherwise |
+| `Tools --gui` | Explicitly open the graphical launcher |
+| `Tools --cli` | Original interactive numbered category menu |
 | `Sort` | Select source and output folders, preview and copy files into categories |
 | `Rescue` | Create a disk image using GNU ddrescue |
 | `Recover` | Carve files from a raw image into a fresh folder using PhotoRec |
@@ -64,6 +66,14 @@ export PATH="$HOME/.local/bin:$PATH"
 The menu groups the 29 primary utilities into Hardware & Diagnostics (7), Hardware Testing (5), Stress Testing (2), Benchmarks (4), Data Recovery & File Management (8), and Toolkit Management (3). The compatibility alias `StressTest` is installed but not duplicated in the menu.
 
 Graphical prompts use Zenity on desktop sessions; headless sessions use terminal prompts. File and directory choosers use short role-first titles and native confirmation buttons, with full selection instructions in the terminal. Live command output remains visible in the terminal.
+
+### Unified application
+
+Open **Linux Workshop Toolkit** from the desktop application menu, or type `Tools` in a graphical terminal. The GTK4 launcher presents the six categories, an overview with frequently used tools, and a global search across the shared command catalogue. Selecting a card opens an embedded VTE terminal for that command. Existing native dialogs and diagnostic windows still open normally; use the embedded console for confirmations, progress and sudo prompts when required. Only one command runs at a time in the launcher. Closing the launcher while a command is active is blocked; finish the command or use its cancellation controls (or Ctrl+C where supported). A zero command exit status is not a hardware PASS. The console returns to the tool browser after the command exits.
+
+`Tools --cli` retains the original numbered menu. `Tools --gui` opens the launcher even when started from a desktop shortcut. Headless sessions and piped input keep the terminal menu by default. `Tools --list`, `Tools --version`, all individual commands and `StressTest` remain compatible. `--no-update-check` may be combined with `--gui` or `--cli`. The GUI's background update check uses the existing weekly policy without accepting an installation prompt; the update button runs the normal interactive updater in the console. Restart the launcher after an update changes its version. Open logs opens the toolkit state log folder in the default file manager.
+
+The user installer registers the application and icon in the per-user desktop menu, preserving unrelated entries. The installer is still the alpha user installation, not a `.deb` package; package-managed installation and updates are planned for the release candidates. GUI layout, privilege prompts and desktop integration still require hands-on validation.
 
 ### Sort
 
