@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0-alpha (development)
+
+- Add DriveTest, StressTest, MemoryTest, KeyboardTest, ScreenTest and AudioTest under Hardware & Diagnostics.
+- Add short/extended SMART self-test control and history; distinguish a start request from a completed result.
+- Bound CPU and RAM load tests, monitor CPU temperature, and retain diagnostic logs.
+- Add interactive keyboard event highlighting, fullscreen colour inspection and manual stereo/microphone tests.
+- Install stress-ng, memtester, PulseAudio client utilities and GTK Cairo bindings. Add hardware-test regression fixtures; physical hardware and desktop validation remain necessary.
+
 ## 0.5.2-alpha (hotfix)
 
 - Restore the previously working native Zenity chooser arguments after a reported chooser launch failure in 0.5.1. Retain short Source, Destination and Disk image titles and terminal instructions.
