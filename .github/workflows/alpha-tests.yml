@@ -33,6 +33,8 @@ jobs:
         run: python3 tests/test_hardware_tests.py
       - name: Test CPU selection and sensor history using synthetic fixtures
         run: python3 tests/test_sensor_info.py
+      - name: Test benchmark parsing, GPU selection and guarded thermal stop
+        run: python3 tests/test_benchmark_tests.py
       - name: Test bundled Organize rules and menu
         run: |
           python3 -m venv /tmp/lwt-ci
