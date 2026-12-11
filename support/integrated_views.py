@@ -289,7 +289,8 @@ def cpu_page(Gtk,GLib,name,set_busy,notify):
     config.append(custom)
     warning=label(Gtk,"",dim=True)
     config.append(warning)
-    confirm=Gtk.CheckButton(label="I have saved my work, checked the thermal settings and ensured adequate ventilation.")
+    config.append(label(Gtk,"Save work, check the manufacturer specification and ensure adequate ventilation before testing.",dim=True))
+    confirm=Gtk.CheckButton(label="I have reviewed the test and thermal settings.")
     confirm.set_active(False)
     error=label(Gtk)
     error.add_css_class("error")
@@ -412,6 +413,7 @@ def cpu_page(Gtk,GLib,name,set_busy,notify):
             progress=Gtk.ProgressBar(show_text=True)
             live.append(progress)
             cancel=action(Gtk,"Cancel test",monitor.request_cancel)
+            state["cancel_button"]=cancel
             live.append(cancel)
             charts,refresh=sensors.stress_graphs(Gtk,limit,reference)
             live.append(charts)
@@ -419,23 +421,27 @@ def cpu_page(Gtk,GLib,name,set_busy,notify):
             last_second=-1
             def tick():
                 nonlocal last_second
-                elapsed,current,peak=monitor.snapshot
-                values[0].set_text(sensors.value_text(current,"°C"))
-                values[1].set_text(sensors.value_text(peak,"°C"))
-                progress.set_fraction(min(1.,elapsed/seconds))
-                progress.set_text(f"{elapsed:.0f} / {seconds}s")
-                average,clock,mean,throttle=telemetry.snapshot
-                notice=load.thermal_notice(current,limit,reference)
-                current_status.set_text((monitor.reason or ("Stopping…" if monitor.cancel.is_set() else notice or "Running"))+
-                    "\nAverage CPU: "+sensors.value_text(average,"°C")+
-                    " • Mean policy clock: "+sensors.value_text(mean,"MHz")+"\n"+throttle)
-                cancel.set_sensitive(not monitor.cancel.is_set() and not monitor.finished.is_set())
-                if int(elapsed)!=last_second:
-                    refresh(recorder.history())
-                    last_second=int(elapsed)
                 if monitor.finished.is_set():
                     finish(monitor,modes[mode.get_selected()],cpus,seconds,percent,limit,limit_source,logpath,telemetry)
                     return False
+                try:
+                    elapsed,current,peak=monitor.snapshot
+                    values[0].set_text(sensors.value_text(current,"°C"))
+                    values[1].set_text(sensors.value_text(peak,"°C"))
+                    progress.set_fraction(min(1.,elapsed/seconds))
+                    progress.set_text(f"{elapsed:.0f} / {seconds}s")
+                    average,clock,mean,throttle=telemetry.snapshot
+                    notice=load.thermal_notice(current,limit,reference)
+                    current_status.set_text((monitor.reason or ("Stopping…" if monitor.cancel.is_set() else notice or "Running"))+
+                        "\nAverage CPU: "+sensors.value_text(average,"°C")+
+                        " • Mean policy clock: "+sensors.value_text(mean,"MHz")+"\n"+throttle)
+                    cancel.set_sensitive(not monitor.cancel.is_set())
+                    if int(elapsed)!=last_second:
+                        refresh(recorder.history())
+                        last_second=int(elapsed)
+                except Exception as exc:
+                    monitor.request_cancel()
+                    current_status.set_text("Dashboard error; stopping workload: "+str(exc))
                 return True
             for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP):
                 state["signals"][sig]=signal.signal(sig,monitor.request_cancel)
