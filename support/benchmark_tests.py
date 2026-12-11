@@ -225,16 +225,50 @@ def gl_identity(gpu, env):
     return renderer.group(1).strip()
 
 
+def parse_vkmark_devices(output):
+    """vkmark 2025.01 calls pipelineCacheUUID 'Device UUID'.
+    This is not VkPhysicalDeviceIDProperties.deviceUUID.
+    Parse its own list, including hardware identity, rather than guessing.
+    """
+    rows = []
+    for block in re.split(r"(?im)^[ \t]*Vendor ID:[ \t]*", output)[1:]:
+        vendor = re.match(r"0x([0-9a-f]+)", block, re.I)
+        device = re.search(r"(?im)^[ \t]*Device ID:[ \t]*0x([0-9a-f]+)[ \t]*$", block)
+        name = re.search(r"(?im)^[ \t]*Device Name:[ \t]*(.+)$", block)
+        uid = re.search(r"(?im)^[ \t]*Device UUID:[ \t]*([0-9a-f]{32})[ \t]*$", block)
+        if vendor and device and name and uid:
+            rows.append((int(vendor.group(1), 16), int(device.group(1), 16),
+                         name.group(1).strip(), uid.group(1).lower()))
+    return rows
+
+
+def vkmark_uuid(gpu, env):
+    p = probe(["vkmark", "--list-devices"], env, 25)
+    if p.returncode:
+        detail = (p.stderr + "\n" + p.stdout).strip()[-1800:]
+        raise RuntimeError("vkmark could not list devices. Version 2025.01 or newer is required "
+                           "for explicit GPU selection.\n" + detail)
+    rows = parse_vkmark_devices(p.stdout + "\n" + p.stderr)
+    matches = [row for row in rows if row[:3] == (gpu.vendor, gpu.device, gpu.name)]
+    if len(matches) != 1 or SOFTWARE.search(matches[0][2]):
+        raise RuntimeError("vkmark does not report a unique matching hardware GPU: " +
+                           gpu.name + "\n" + (p.stdout + "\n" + p.stderr).strip()[-1800:])
+    uid = matches[0][3]
+    if sum(row[3] == uid for row in rows) != 1:
+        raise RuntimeError("vkmark pipeline cache UUID is ambiguous. Refusing to select a different GPU.")
+    return uid
+
+
 def gpu_command(gpu, api, resolution, repeat=False):
     if resolution not in RESOLUTIONS or api not in ("Vulkan", "OpenGL"):
         raise ValueError("Invalid graphics workload.")
     env = clean_environment()
     if api == "Vulkan":
-        # vkmark accepts the 32-digit device UUID from its own device list.
-        args = ["vkmark", "--use-device", gpu.uuid, "--size", resolution,
+        # vkmark selects by pipelineCacheUUID, not vulkaninfo deviceUUID.
+        expected = vkmark_uuid(gpu, env)
+        args = ["vkmark", "--use-device", expected, "--size", resolution,
                 "--winsys", "wayland" if env.get("WAYLAND_DISPLAY") else "xcb",
                 "--present-mode", "mailbox"]
-        expected = gpu.uuid
     else:
         if repeat:
             raise ValueError("Continuous stress uses Vulkan only.")
@@ -246,10 +280,15 @@ def gpu_command(gpu, api, resolution, repeat=False):
     return args, env, expected
 
 
-def output_identity(output, api, expected):
+def output_identity(output, api, expected, gpu=None):
     if api == "Vulkan":
         match = re.search(r"(?im)^\s*Device UUID:\s*([0-9a-f-]+)\s*$", output)
-        return bool(match and match.group(1).replace("-", "").lower() == expected)
+        if not match or match.group(1).replace("-", "").lower() != expected:
+            return False
+        if gpu is None:
+            return True
+        return any(row == (gpu.vendor, gpu.device, gpu.name, expected)
+                   for row in parse_vkmark_devices(output))
     match = re.search(r"(?im)^\s*GL_RENDERER:\s*(.+)$", output)
     return bool(match and not SOFTWARE.search(match.group(1)) and match.group(1).strip() == expected)
 
@@ -260,19 +299,26 @@ def gpu_score(output, api):
     return int(values[-1]) if values and int(values[-1]) > 0 else None
 
 
+def backend_diagnostic(output):
+    # Show actual backend messages, not just the subprocess return code.
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    errors = [line for line in lines if RENDER_ERROR.search(line)]
+    return "\n".join(errors[-12:] or lines[-12:])[-2000:] or "No renderer output."
+
+
 def cpu_score(output):
     matches = re.findall(r"(?im)^\s*events per second:\s*(\d+(?:\.\d+)?)\s*$", output)
     return float(matches[-1]) if matches and float(matches[-1]) > 0 else None
 
 
-def classify_gpu(output, api, expected, repeat, completed, code, reason):
+def classify_gpu(output, api, expected, repeat, completed, code, reason, gpu=None):
     if reason:
         return "INCOMPLETE — " + reason, None
     if RENDER_ERROR.search(output):
         return "FAIL / RENDER ERROR", None
     if not completed or (not repeat and code != 0):
         return "INCOMPLETE — workload exited early or failed", None
-    if not output_identity(output, api, expected):
+    if not output_identity(output, api, expected, gpu):
         return "INCOMPLETE — renderer identity not confirmed", None
     if not re.search(r"(?i)\bFPS:\s*[1-9]\d*", output):
         return "INCOMPLETE — no completed rendering scene", None
@@ -430,7 +476,12 @@ def gpu_window(run=None, frames=(), summary=None):
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         content.append(charts)
         if not run:
-            content.append(Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True))
+            if not summary.startswith("COMPLETED"):
+                content.remove(charts)
+                content.append(Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True))
+                content.append(charts)
+            else:
+                content.append(Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True))
             refresh(frames)
         scroll.set_child(content)
         outer.append(scroll)
@@ -554,13 +605,17 @@ def graphics_test(repeat):
     run = GraphicsRun(gpu, command, env, expected, api, limits, seconds, repeat, logpath)
     run_graphics(run)
     output = logpath.read_text(errors="replace")
-    status, score = classify_gpu(output, api, expected, repeat, run.completed, run.code, run.reason)
+    status, score = classify_gpu(output, api, expected, repeat, run.completed, run.code, run.reason, gpu)
     csv_path = sensors.export_history(run.frames, "gpu-history")
     lines = [status, f"GPU: {gpu.name} ({gpu.pci.name})", f"Driver: {gpu.driver}",
              f"API: {api}", f"Backend package: {tool} {package_version(tool)}",
              f"Resolution: {resolution}", "Mode: windowed mailbox request" if api == "Vulkan" else "Mode: GLX offscreen",
              f"Elapsed: {run.elapsed:.1f}s", f"Score: {score if score is not None else 'Not available'}",
              "Software cutoffs:\n" + cutoff_text]
+    if api == "Vulkan":
+        lines.append(f"vkmark selection UUID: {expected}")
+    if not status.startswith("COMPLETED"):
+        lines.insert(1, "Renderer output:\n" + backend_diagnostic(output))
     for key, cutoff in limits.items():
         _, average, peak = sensors.stats(run.frames, key)
         lines.append(f"{current[key].label}: mean {sensors.value_text(average, '°C')}, "
