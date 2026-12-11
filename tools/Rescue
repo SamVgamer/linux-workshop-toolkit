@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Description: Create a read-only source disk image with GNU DDrescue.
+set -euo pipefail
+umask 077
+
+die() { printf 'Rescue: %s\n' "$*" >&2; exit 1; }
+
+[[ $EUID -ne 0 ]] || die 'Run as your normal user, not with sudo.'
+for cmd in ddrescue lsblk blockdev sudo realpath df udisksctl; do
+    command -v "$cmd" >/dev/null || die "Missing dependency: $cmd"
+done
+
+printf '\nLinux Workshop Toolkit - Rescue\n\n'
+lsblk -o NAME,PATH,SIZE,TYPE,MODEL,SERIAL,MOUNTPOINTS
+printf '\n'
+read -er -p 'Source whole-disk device (e.g. /dev/sdb): ' source || exit 0
+[[ -n $source ]] || exit 0
+source=$(realpath -e -- "$source") || die 'Source does not exist.'
+[[ -b $source && $source == /dev/* ]] || die 'Source must be a block device.'
+[[ $(lsblk -dnro TYPE "$source") == disk ]] || die 'Select a whole disk, not a partition or logical volume.'
+
+# Refuse mounted, swap, encrypted or mapped descendants. Never auto-unmount.
+types=$(lsblk -nro TYPE "$source") || die 'Cannot inspect source.'
+if grep -qvE '^(disk|part)$' <<< "$types"; then
+    die 'Source has active mapped devices; deactivate them safely first.'
+fi
+mounts=$(lsblk -nro MOUNTPOINTS "$source") || die 'Cannot inspect mountpoints.'
+if grep -q '[^[:space:]]' <<< "$mounts"; then
+    die 'Source or a partition is mounted or in use as swap. Unmount/deactivate it first.'
+fi
+
+if command -v zenity >/dev/null && [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+    output=$(zenity --file-selection --directory --title='Select recovery output directory') || exit 0
+else
+    read -er -p 'Existing recovery output directory: ' output || exit 0
+fi
+[[ -n $output ]] || exit 0
+output=$(realpath -e -- "$output") || die 'Output directory does not exist.'
+[[ -d $output && -w $output ]] || die 'Output must be a writable directory.'
+size=$(lsblk -bdnro SIZE "$source") || die 'Cannot determine disk size.'
+sector=$(lsblk -dnro LOG-SEC "$source") || die 'Cannot determine sector size.'
+available=$(df -B1 --output=avail -- "$output" | tail -n1 | tr -d '[:space:]') || die 'Cannot determine free space.'
+[[ $size =~ ^[0-9]+$ && $sector =~ ^[0-9]+$ && $available =~ ^[0-9]+$ ]] || die 'Invalid size or sector information.'
+(( size > 0 && sector > 0 && available > size )) || die 'Destination needs free space exceeding the full source capacity.'
+
+printf '\nSource (read-only): %s\nSize: %s bytes\nSector size: %s bytes\nDestination: %s\n' "$source" "$size" "$sector" "$output"
+printf 'DDrescue: direct access, 3 retries, mapfile enabled.\n'
+read -r -p "Type $source to confirm: " confirm || exit 0
+[[ $confirm == "$source" ]] || die 'Cancelled: source confirmation did not match.'
+
+name="Recovery-$(date +%F)"
+folder="$output/$name"
+if ! mkdir -- "$folder" 2>/dev/null; then
+    folder=$(mktemp -d -- "$output/$name-XXXXXX") || die 'Cannot create a new recovery folder.'
+fi
+name=$(basename -- "$folder")
+image="$folder/$name.img"
+map="$folder/$name.map"
+printf '\nImage: %s\nMapfile: %s\n\n' "$image" "$map"
+
+# Keep root privilege to this single invocation. Paths and IDs are positional
+# arguments, not interpolated into the privileged shell program.
+status=0
+sudo -- /bin/bash -c '
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+source=$1
+sector=$2
+image=$3
+map=$4
+uid=$5
+gid=$6
+
+cleanup() {
+    rc=$?
+    trap - EXIT
+    # Only touch our three generated files, never recursively chown the
+    # selected output directory, and never dereference symbolic links.
+    for file in "$image" "$map" "$map.bak"; do
+        if [[ -f $file && ! -L $file ]]; then
+            if ! chown --no-dereference -- "$uid:$gid" "$file"; then
+                printf "Could not restore ownership: %s\n" "$file" >&2
+                rc=1
+            fi
+        fi
+    done
+    exit "$rc"
+}
+trap cleanup EXIT
+trap "exit 130" INT
+trap "exit 143" TERM
+trap "exit 129" HUP
+
+# Recheck after the password prompt, then lock the source read-only.
+[[ -b $source && $(lsblk -dnro TYPE "$source") == disk ]]
+types=$(lsblk -nro TYPE "$source")
+mounts=$(lsblk -nro MOUNTPOINTS "$source")
+if grep -qvE "^(disk|part)$" <<< "$types" || grep -q "[^[:space:]]" <<< "$mounts"; then
+    printf "Source is now in use. Aborting.\n" >&2
+    exit 1
+fi
+for file in "$image" "$map" "$map.bak"; do
+    [[ ! -e $file && ! -L $file ]] || { printf "Output already exists: %s\n" "$file" >&2; exit 1; }
+done
+blockdev --setro "$source"
+[[ $(blockdev --getro "$source") == 1 ]]
+ddrescue -d -b "$sector" -r3 "$source" "$image" "$map"
+' rescue "$source" "$sector" "$image" "$map" "$(id -u)" "$(id -g)" || status=$?
+
+printf '\nRecovery folder: %s\n' "$folder"
+if (( status != 0 )); then
+    printf 'Recovery exited with status %s. Keep the image and mapfile together.\n' "$status" >&2
+    exit "$status"
+fi
+if command -v ddrescuelog >/dev/null && ddrescuelog -D "$map"; then
+    printf 'Mapfile reports all blocks rescued.\n'
+else
+    printf 'Review the mapfile for unreadable or unfinished blocks before relying on the image.\n'
+fi
+printf 'Open the image read-only with:\n'
+printf 'udisksctl loop-setup --read-only --file %q\n' "$image"
+printf 'The source remains read-only until disconnected or explicitly changed.\n'
