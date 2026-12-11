@@ -103,19 +103,25 @@ class FileTests(unittest.TestCase):
         return counts, report.getvalue()
 
     def test_picker_labels_and_cancel(self):
-        for title, label in (("Source", "Use source"), ("Destination", "Use destination")):
+        for title in ("Source", "Destination"):
             with self.subTest(title=title), patch.object(transfer, "graphical", return_value=True), \
                  patch.object(transfer.subprocess, "run", return_value=subprocess.CompletedProcess(
-                     ["zenity"], 0, "/tmp/test folder\n", "")) as run:
-                self.assertEqual(transfer.select_folder(title, "Select " + title, label), "/tmp/test folder")
-                args = run.call_args.args[0]
-                self.assertIn("--title=" + title, args)
-                self.assertIn("--ok-label=" + label, args)
-                self.assertIn("--directory", args)
+                     ["zenity"], 0, "/tmp/test folder\n")) as run:
+                self.assertEqual(transfer.select_folder(title, "Select " + title), "/tmp/test folder")
+                self.assertEqual(run.call_args.args[0],
+                                 ["zenity", "--file-selection", "--directory", "--title=" + title])
+                self.assertNotIn("stderr", run.call_args.kwargs)
         with patch.object(transfer, "graphical", return_value=True), \
              patch.object(transfer.subprocess, "run", return_value=subprocess.CompletedProcess(
-                 ["zenity"], 1, "", "")):
-            self.assertIsNone(transfer.select_folder("Source", "Select source", "Use source"))
+                 ["zenity"], 1, "")):
+            self.assertIsNone(transfer.select_folder("Source", "Select source"))
+
+    def test_picker_failure_is_not_silent(self):
+        with patch.object(transfer, "graphical", return_value=True), \
+             patch.object(transfer.subprocess, "run", return_value=subprocess.CompletedProcess(
+                 ["zenity"], 255, "")):
+            with self.assertRaises(RuntimeError):
+                transfer.select_folder("Source", "Select source")
 
     def test_matching_file_and_link(self):
         for root in (self.source, self.target):
