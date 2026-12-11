@@ -186,23 +186,34 @@ def collect(device, transport):
         raise RuntimeError("Administrator authentication failed or was cancelled.")
 
     def read(extra):
-        p = subprocess.run(["sudo", "-n", "--", "smartctl", "-a", "-j=o", *extra, device],
-                           stdout=subprocess.PIPE, text=True)
+        command = ["sudo", "-n", "--", "smartctl", "-a", "--json=o", *extra, device]
+        p = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True)
         try:
             data = json.loads(p.stdout)
             if not isinstance(data, dict):
                 data = {}
         except ValueError:
             data = {}
-        return data, p.returncode, p.stdout
+        lines = data.get("smartctl", {}).get("output", [])
+        raw = "\n".join(str(line) for line in lines) if lines else p.stdout
+        if p.stderr:
+            raw = (raw or "") + "\n" + p.stderr
+        # Preserve errors even when smartctl or sudo cannot return JSON.
+        report = ("Command: " + " ".join(command[3:]) +
+                  "\nExit status: " + str(p.returncode) + "\n\n" +
+                  (raw.strip() or "No SMART report returned."))
+        # Without JSON, the return code could belong to sudo or another
+        # failed invocation, not the SMART health bitmask.
+        status = p.returncode if data else 1
+        return data, status, report
 
-    data, status, output = read([])
+    data, status, raw = read([])
     if transport == "usb" and status & 7 and not data.get("smart_status"):
-        alternative, alt_status, alt_output = read(["-d", "sat"])
+        alternative, alt_status, alt_raw = read(["-d", "sat"])
+        raw += "\n\nUSB SAT fallback:\n" + alt_raw
         if alternative.get("smart_status") or alternative.get("ata_smart_attributes"):
-            data, status, output = alternative, alt_status, alt_output
-    lines = data.get("smartctl", {}).get("output", [])
-    raw = "\n".join(str(line) for line in lines) if lines else (output or "No SMART report returned.")
+            data, status = alternative, alt_status
     return data, status, raw
 
 
