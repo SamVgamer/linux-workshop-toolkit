@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.2-alpha (development)
+
+- Fix Super Copy Move stopping on unsupported destination permission or timestamp operations, as encountered on GNOME-mounted SMB shares. Attempt each attribute independently; log explicit unsupported-operation errors as warnings while retaining verification, publication and sync requirements. Other metadata errors still stop Move before source removal.
+- Display metadata warning totals and explain possible metadata loss in Move confirmation. Add regressions for unsupported permissions/timestamps, actual I/O failures and checksum failure after metadata warnings.
+
 ## 0.14.1-alpha (development)
 
 - Add explicit Copy/Move selection to Super Copy. Move requires confirmation and destination SHA-256 verification and sync before removing the original. Skips and failed files retain originals; only scanned empty source folders are cleaned up after a completed move.
