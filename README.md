@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.3.0-alpha (development; not a stable release).**
+**Current version: 0.3.1-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.3.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.3.1-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -71,6 +71,8 @@ Select a raw disk image (for example, a Rescue .img), then choose a detected fil
 ### Updates and repair
 
 After the initial 0.2 installation, run `ToolsUpdate` to check the `alpha` branch for a new version. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. The alpha channel is pre-release software. While the repository is private, Git must be authenticated on each computer (for example, install the GitHub CLI with `sudo apt install gh`, then run `gh auth login` and `gh auth setup-git` once). ChatGPT's repository access does not authenticate your local Git client. Credentials are handled by Git, not stored by this toolkit.
+
+Opening the interactive `Tools` menu checks for updates when 30 days have passed since the last successful check. The first launch checks immediately if no prior check has been recorded. If a newer version is found, the updater displays the installed and available versions and asks for explicit confirmation. Declining does not install anything. Automatic checks use existing Git credentials without prompting and time out after 15 seconds (plus up to two seconds for termination); unsuccessful attempts retry on a later menu launch after at least 24 hours. Manual `ToolsUpdate` bypasses the timer. The timestamps are stored per user in the toolkit state directory (`$XDG_STATE_HOME/linux-workshop-toolkit`, or `~/.local/state/linux-workshop-toolkit`). Use `Tools --no-update-check` or set `LWT_NO_UPDATE_CHECK=1` to skip automatic checks. Individual utilities, command listing and noninteractive menu calls do not trigger network requests.
 
 `ToolsUpdate --reinstall` allows reinstalling the advertised version. `ToolsRepair` uses a locally cached installation package to reinstall toolkit files, recreate missing links and check dependencies. Repair may still need internet access for apt or pip. Both preserve your existing toolkit Organize configuration and prompt before replacing unrelated commands.
 
