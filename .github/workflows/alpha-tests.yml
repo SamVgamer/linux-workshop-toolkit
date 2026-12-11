@@ -52,6 +52,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-vte-3.91 xvfb xauth dbus-x11
           dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_launcher.py
+      - name: Test Super Copy engine, desktop registration and standalone GTK workflow
+        run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_copy.py
       - name: Test bundled Organize rules and menu
         run: |
           python3 -m venv /tmp/lwt-ci
