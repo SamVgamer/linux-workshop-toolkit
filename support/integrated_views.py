@@ -77,16 +77,19 @@ def scroll_page(Gtk):
 
 def section(Gtk, body, heading, rows):
     body.append(label(Gtk, heading, "title-3"))
-    for key, value in rows:
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        caption = label(Gtk, str(key), dim=True)
+    grid=Gtk.Grid(column_spacing=18,row_spacing=8)
+    grid.set_hexpand(True)
+    for index,(key,value) in enumerate(rows):
+        caption=label(Gtk,str(key),dim=True)
+        caption.set_max_width_chars(26)
         caption.set_size_request(145,-1)
-        caption.set_max_width_chars(22)
-        result = label(Gtk, str(value))
+        caption.set_valign(Gtk.Align.START)
+        result=label(Gtk,str(value))
         result.set_hexpand(True)
-        row.append(caption)
-        row.append(result)
-        body.append(row)
+        result.set_valign(Gtk.Align.START)
+        grid.attach(caption,0,index,1,1)
+        grid.attach(result,1,index,1,1)
+    body.append(grid)
     body.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
 
 
