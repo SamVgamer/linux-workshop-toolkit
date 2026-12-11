@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.12.0-alpha (development; not a stable release).**
+**Current version: 0.13.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.12.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.13.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -71,9 +71,11 @@ Graphical prompts use Zenity on desktop sessions; headless sessions use terminal
 
 Open **Linux Workshop Toolkit** from the desktop application menu, or type `Tools` in a graphical terminal. The overview shows system information, six category cards and utilities actually opened in the current session. A persistent sidebar and global search share the CLI command catalogue. Cards adapt to available space and use theme-safe icon fallbacks.
 
-Nine utilities have native integrated pages: SystemInfo, MemoryInfo, DisplayInfo, USBInfo, BatteryHealth, SensorInfo, CPUStressTest, CPUBenchmark and ToolsVersion. CPU configuration, live graphs, cancellation, final scores and reports remain within the main window and use the same existing monitored workload engine and report functions as their standalone counterparts. MemoryInfo reads available information without prompting for sudo; the explicit full SMBIOS report button opens the existing privileged-read workflow in the console. Sensor monitoring stops when its page closes.
+All 29 utilities are accessible through the integrated desktop application. Eleven use directly hosted native pages (SystemInfo, MemoryInfo, DisplayInfo, USBInfo, BatteryHealth, SensorInfo, CPUStressTest, CPUBenchmark, KeyboardTest, ScreenTest and ToolsVersion). The other 18 use isolated workers with inline guided selections, confirmations, progress and retained results. The privileged full MemoryInfo report also uses a guided worker; its result is no longer a separate GTK window. Keyboard events are scoped to its focused page. ScreenTest opens only the intentionally fullscreen inspection canvas, and Vulkan rendering still uses its renderer window.
 
-The remaining 20 utilities are explicitly labelled as standalone window/console workflows while their frontends await integration. Their existing graphical dialogs, confirmations, sudo prompts and embedded VTE console remain available. Navigation and closing the application are blocked while an active command or CPU workload is running. Finish it or use its cancellation controls (or Ctrl+C for supported console commands). A zero command exit status is not a hardware PASS. No diagnostic backend or recovery workflow is replaced.
+Existing tool engines retain control of their safety checks and filesystem operations. A private per-command Unix socket and restricted Zenity-compatible shim route only the toolkit's supported prompt forms to the GTK shell; there is no network listener or automatic confirmation. The user's shell PATH and standalone commands are unchanged. Native file chooser dialogs, actual graphics renderer windows and system authentication dialogs remain separate where appropriate. A real embedded PTY handles sudo, package installation and detailed command output. Installer update/repair confirmations still require the exact UPDATE/REPAIR tokens. The original Clone ERASE confirmation and all device checks remain mandatory.
+
+Informational results are acknowledged by the UI and retained after the worker exits. Active operations lock navigation; Cancel rejects a pending prompt, requests cancellation through the monitored workload channel, or sends Ctrl+C to the PTY for console commands. The GUI waits for the command to exit before enabling navigation; it does not force-kill privileged recovery operations. When the GUI channel disappears, monitored workloads request cancellation and wait for existing cleanup. The result report and console remain inspectable after the operation.
 
 `Tools --cli` retains the original numbered menu. `Tools --gui` opens the launcher even when started from a desktop shortcut. Headless sessions and piped input keep the terminal menu by default. `Tools --list`, `Tools --version`, all individual commands and `StressTest` remain compatible. `--no-update-check` may be combined with `--gui` or `--cli`. The GUI's background update check uses the existing weekly policy without accepting an installation prompt; the update button runs the normal interactive updater in the console. Restart the launcher after an update changes its version. Open logs opens the toolkit state log folder in the default file manager.
 
