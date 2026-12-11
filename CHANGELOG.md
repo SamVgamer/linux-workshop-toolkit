@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0-alpha (development)
+
+- Add SensorInfo, a read-only live sensor table with per-channel min/max, terminal snapshot and exportable CSV history.
+- Stress Test supports all logical CPUs, a pinned single logical CPU, one logical CPU per reported physical core, or a custom CPU set. Retain 25%, 50%, 75% and 100% per-worker load targets.
+- Add live temperature, fan RPM, selected CPU policy clocks, reported power and measured CPU usage graphs; preserve graphs and show fan statistics in a new GTK result window. Export sensor history automatically.
+- Keep sensor reads separate from the temperature watchdog. Preserve thermal cutoff and cancellation; add a verified 100°C ceiling for the exact AMD Ryzen 5 7640U and Ryzen 7 7840U models. No firmware or fan controls are changed.
+- Add regression coverage for CPU affinity, topology, sensor unit conversion, unavailable data, counter deltas and CSV export. Actual GUI/hardware validation remains necessary.
+
 ## 0.6.3-alpha (development)
 
 - Stress Test now offers Automatic CPU-specific thermal ceilings and explicit technician-verified custom cutoffs; 90°C is only the automatic fallback when no usable limit is exposed.
