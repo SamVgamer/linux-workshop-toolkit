@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.8.0-alpha (development; not a stable release).**
+**Current version: 0.8.1-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.8.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.8.1-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -131,13 +131,13 @@ CPU, memory and SMART reports are retained in the toolkit logs directory. CPU st
 
 ### GPU stress testing and benchmarks
 
-Use a normal graphical desktop session with existing working graphics drivers. Graphics tools select a hardware Vulkan device by UUID and require a unique match to its PCI vendor/device identity. Software rendering and ambiguous identical devices/duplicate ICD UUIDs are excluded. The installer does not configure proprietary graphics drivers. OpenGL mode additionally requires X11/XWayland and verified accelerated Mesa GLX identification; it is not supported on every GPU. Do not compare scores across different APIs, backend versions, resolution, window-system/present modes or materially different settings. Windowed Vulkan results may be affected by the compositor and refresh rate.
+Use a normal graphical desktop session with existing working graphics drivers. Graphics tools discover hardware Vulkan devices and require a unique match to their PCI vendor/device identity. Vulkan rendering uses vkmark 2025.01 or newer and selects the pipeline cache UUID returned by vkmark's own device list (not the Vulkan physical-device UUID). The renderer's reported UUID, vendor/device ID and name must match before results are accepted. Software rendering and ambiguous identical devices/duplicate ICD UUIDs are excluded. The installer does not configure proprietary graphics drivers. OpenGL mode additionally requires X11/XWayland and verified accelerated Mesa GLX identification; it is not supported on every GPU. Do not compare scores across different APIs, backend versions, resolution, window-system/present modes or materially different settings. Windowed Vulkan results may be affected by the compositor and refresh rate.
 
 - **GPUStressTest:** runs the vkmark scene suite continuously for 1, 5 or 10 minutes at the selected 720p, 1080p, 1440p or 2160p window size. Resolution changes the rendering workload, not an exact GPU utilization percentage. Live GTK graphs show selected-device GPU temperatures, utilization, frequencies, reported power, VRAM and fan speed/duty where the driver exposes them. Device temperature monitoring is required. Automatic software cutoffs are conservative (85°C for edge/other temperatures, 100°C for junction/hotspot/memory), bounded by exposed critical/emergency limits. Custom accepts a verified 50–110°C cutoff, still bounded by those limits. These defaults are not universal manufacturer ratings. The CPU's detected automatic temperature cutoff also applies if readable. The workload is cancelled on sensor loss, cutoff, user cancellation or detected fatal rendering error; no overclock, power or cooling controls are changed. Inspect the renderer visually. Completing a workload without reported render errors does not prove full GPU/VRAM stability or rule out artifacts.
 - **GPUBenchmark:** runs one normal vkmark Vulkan suite (windowed, mailbox requested) or glmark2 OpenGL suite (GLX offscreen), with a 10-minute watchdog, identical selected-GPU thermal monitoring and a reported native score. Scores are withheld if renderer identity, completed rendering or successful completion cannot be confirmed. A score is backend-specific, not a universal graphics rating.
 - **CPUBenchmark:** runs a 30-second Sysbench CPU test with a prime limit of 20000, at full load on the selected logical CPU set. Supports single logical CPU, all logical CPUs, physical-core representatives or custom set. Uses the CPU stress monitor, thermal reference, configurable cutoff and cancellation. Reports completed events per second, selected CPU count, hardware identity, backend version and sensor history. Compare matching settings; a benchmark score is not a stability certification.
 
-The test result windows retain graphs and logs; CSV history is saved locally. Readings depend on the kernel and graphics driver. AMD hwmon and accessible NVIDIA SMI sensors are supported where available; some Intel and other GPUs lack temperature or activity readings. Driver error reporting is limited to renderer output, not all kernel events. GPU rendering and GUI paths require real hardware validation, even when the synthetic regression tests pass. No GPU tests run automatically.
+The test result windows retain graphs and logs; CSV history is saved locally. Failed graphics runs show the actual renderer diagnostic before the graphs. Readings depend on the kernel and graphics driver. AMD hwmon and accessible NVIDIA SMI sensors are supported where available; some Intel and other GPUs lack temperature or activity readings. Driver error reporting is limited to renderer output, not all kernel events. GPU rendering and GUI paths require real hardware validation, even when the synthetic regression tests pass. No GPU tests run automatically.
 
 ### Updates and repair
 
