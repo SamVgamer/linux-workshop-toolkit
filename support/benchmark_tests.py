@@ -328,8 +328,26 @@ def classify_gpu(output, api, expected, repeat, completed, code, reason, gpu=Non
     return ("COMPLETED", score) if score is not None else ("INCOMPLETE — score unavailable", None)
 
 
+def cpu_policy():
+    detected, source = load.reported_cpu_limit()
+    model, model_source = load.verified_cpu_model_limit()
+    reference = model if model is not None else detected
+    reference_source = model_source if model is not None else source
+    if model is not None and (detected is None or model < detected):
+        detected, source = model, model_source
+    critical, _ = load.reported_cpu_limit(critical_only=True)
+    ceiling = min(load.CUSTOM_LIMIT_MAX, critical) if critical is not None else load.CUSTOM_LIMIT_MAX
+    return detected, source, reference, reference_source, ceiling
+
+
+def hottest(readings, group):
+    return max((r for r in readings.values() if r.group == group and r.value is not None),
+               key=lambda r: r.value, default=None)
+
+
 class GraphicsRun:
-    def __init__(self, gpu, command, env, expected, api, limits, seconds, repeat, logpath):
+    def __init__(self, gpu, command, env, expected, api, limits, seconds, repeat, logpath,
+                 cpu_limit=None, cpu_reference=None, cpu_limit_source=None, cpu_reference_source=None):
         self.gpu, self.command, self.env, self.expected, self.api = gpu, command, env, expected, api
         self.limits, self.seconds, self.repeat, self.logpath = limits, seconds, repeat, logpath
         self.cancel = threading.Event()
@@ -340,13 +358,58 @@ class GraphicsRun:
         self.code = -1
         self.reason = None
         self.completed = False
-        self.recorder = sensors.Recorder(extras=lambda: gpu_readings(gpu))
-        # GPU temperature checks use a fresh selected-device read, not a GUI
-        # refresh or a possibly stale recording frame.
         self.current = {}
-        detected, _ = load.reported_cpu_limit()
-        model, _ = load.verified_cpu_model_limit()
-        self.cpu_limit = min([v for v in (detected, model) if v is not None], default=load.STRESS_LIMIT)
+        self.cpu_current = {}
+        self.cpu_peak = None
+        self.cpu_total = 0.
+        self.cpu_count = 0
+        self.gpu_peak = {}
+        self.gpu_total = {}
+        self.gpu_count = {}
+        self.sampled = False
+        if cpu_limit is None:
+            detected, source, cpu_reference, cpu_reference_source, _ = cpu_policy()
+            cpu_limit = detected if detected is not None else load.STRESS_LIMIT
+            cpu_limit_source = source if detected is not None else "90°C fallback"
+        self.cpu_limit = cpu_limit
+        self.cpu_reference = cpu_reference
+        self.cpu_limit_source = cpu_limit_source or "Selected CPU cutoff"
+        self.cpu_reference_source = cpu_reference_source or ""
+        # Record the selected-device readings the watchdog sees, without
+        # independently repeating expensive nvidia-smi queries.
+        self.recorder = sensors.Recorder(extras=self.snapshot_readings)
+
+    def snapshot_readings(self):
+        readings = {**self.current, **self.cpu_current}
+        cpu = hottest(readings, "cpu_sensor")
+        key = "summary:cpu_temp"
+        readings[key] = sensors.Reading(key, "Hottest sampled CPU", "cpu_temp", "°C",
+                                        cpu.value if cpu is not None else None)
+        return readings
+
+    def sample(self):
+        self.current = gpu_readings(self.gpu)
+        self.cpu_current = load.cpu_temperature_readings()
+        self.sampled = True
+        cpu = hottest(self.cpu_current, "cpu_sensor")
+        if cpu is not None:
+            self.cpu_peak = cpu.value if self.cpu_peak is None else max(self.cpu_peak, cpu.value)
+            self.cpu_total += cpu.value
+            self.cpu_count += 1
+        for key, r in self.current.items():
+            if r.group == "gpu_temp" and r.value is not None:
+                self.gpu_peak[key] = max(self.gpu_peak.get(key, r.value), r.value)
+                self.gpu_total[key] = self.gpu_total.get(key, 0.) + r.value
+                self.gpu_count[key] = self.gpu_count.get(key, 0) + 1
+        reason = temperature_stop(self.current, self.limits)
+        if reason:
+            return reason
+        if cpu is None:
+            return "CPU temperature sensors unavailable; graphics workload cannot be monitored."
+        if cpu.value >= self.cpu_limit:
+            return (f"CPU thermal cutoff: {cpu.label} reached {cpu.value:g}°C "
+                    f"(limit {self.cpu_limit:g}°C).")
+        return None
 
     def request_cancel(self, *_):
         self.cancel.set()
@@ -359,18 +422,12 @@ class GraphicsRun:
     def run(self):
         process = None
         try:
-            self.current = gpu_readings(self.gpu)
-            self.reason = temperature_stop(self.current, self.limits)
+            self.reason = self.sample()
             if self.reason or self.cancel.is_set():
                 self.reason = self.reason or "Cancelled"
                 return
-            # Reconfirm the selected PCI identity just before launching.
             if (self.gpu.vendor, self.gpu.device, self.gpu.pci) not in physical_devices():
                 self.reason = "GPU identity changed"
-                return
-            cpu = load.cpu_temperatures()
-            if cpu and max(cpu) >= self.cpu_limit:
-                self.reason = "CPU thermal cutoff reached before graphics workload"
                 return
             start = time.monotonic()
             with self.logpath.open("wb") as log:
@@ -379,9 +436,8 @@ class GraphicsRun:
                 self.recorder.start()
                 last_print = -5
                 while True:
+                    self.reason = self.sample()
                     self.elapsed = time.monotonic() - start
-                    self.current = gpu_readings(self.gpu)
-                    self.reason = temperature_stop(self.current, self.limits)
                     if self.reason:
                         break
                     if self.cancel.is_set():
@@ -399,12 +455,6 @@ class GraphicsRun:
                         else:
                             self.reason = "Benchmark exceeded time limit"
                         break
-                    # Check the CPU too if Linux exposes a readable sensor.
-                    cpu = load.cpu_temperatures()
-                    if cpu and max(cpu) >= self.cpu_limit:
-                        self.reason = "CPU thermal cutoff reached during graphics workload"
-                        break
-                    # Inspect a bounded tail for fatal renderer errors.
                     with self.logpath.open("rb") as reader:
                         reader.seek(0, os.SEEK_END)
                         reader.seek(max(0, reader.tell()-16384))
@@ -415,7 +465,8 @@ class GraphicsRun:
                     if self.elapsed - last_print >= 5:
                         values = ", ".join(f"{r.label}: {r.value:g}°C" for r in self.current.values()
                                            if r.group == "gpu_temp" and r.value is not None)
-                        print(f"{self.elapsed:.0f}s | {values}", flush=True)
+                        cpu = hottest(self.cpu_current, "cpu_sensor")
+                        print(f"{self.elapsed:.0f}s | CPU: {cpu.value:g}°C | {values}", flush=True)
                         last_print = self.elapsed
                     self.cancel.wait(.5)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
@@ -429,7 +480,13 @@ class GraphicsRun:
                 self.reason = "Process termination could not be confirmed: " + str(error)
             finally:
                 self.recorder.stop()
-                self.frames = self.recorder.history()
+                frames = self.recorder.history()
+                # Include the exact final watchdog sample, including a
+                # cutoff-triggering temperature between normal CSV ticks.
+                if self.sampled:
+                    stamp = max(self.elapsed, frames[-1][0] if frames else 0.)
+                    frames += ((stamp, self.snapshot_readings()),)
+                self.frames = frames
                 self.finished.set()
 
 
