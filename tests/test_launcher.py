@@ -326,6 +326,105 @@ printf forbidden > "$(dirname "$0")/forbidden"
         self.assertEqual(seen,["report retained","cancelled"])
 
     @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION")=="1","GUI test explicitly enabled")
+    def test_close_during_setup_and_monitored_operation(self):
+        Gtk,Vte,GLib,Gio,Gdk=gui=launcher.load_gui()
+        for during_progress in (False,True):
+            with self.subTest(during_progress=during_progress), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                for name in ("tools","assets/gui-bin","support"):
+                    (root/name).mkdir(parents=True)
+                (root/"VERSION").write_text("0.13.2-alpha\n")
+                shutil.copy(ROOT/"tools/Tools",root/"tools/Tools")
+                for helper in ("zenity","sudo","askpass"):
+                    shutil.copy(ROOT/"assets/gui-bin"/helper,root/"assets/gui-bin"/helper)
+                shutil.copy(ROOT/"support/gui_bridge.py",root/"support/gui_bridge.py")
+                script=root/"tools/Clone"
+                header="#!/bin/bash\n# Description: Harmless close fixture\n# Menu: Clone\n# Category: Data Recovery & File Management\n"
+                if during_progress:
+                    script.write_text(header+"""exec /usr/bin/python3 -c '
+import os,sys,time
+from pathlib import Path
+sys.path.insert(0,os.path.dirname(os.environ["LWT_UI_SHIM"]))
+import gui_bridge as b
+while True:
+    answer=b.progress("Fixture","Working",fraction=.5,metrics=[["Completed","1/2"],["Elapsed","1s"]])
+    if answer.get("cancel"):
+        time.sleep(.3)
+        Path(sys.argv[1]).write_text("cleaned")
+        break
+    time.sleep(.1)
+' "$(dirname "$0")/cleaned"
+""")
+                else:
+                    script.write_text(header+"""answer=$(zenity --entry --title=Confirm --text='Type ERASE fixture') || {
+    sleep .3
+    printf cleaned > "$(dirname "$0")/cleaned"
+    exit 0
+}
+[[ $answer != 'ERASE fixture' ]] || printf forbidden > "$(dirname "$0")/forbidden"
+""")
+                app=Gtk.Application(application_id="io.github.samvgamer.WorkshopToolkit.CloseTest",
+                                    flags=Gio.ApplicationFlags.NON_UNIQUE)
+                failures=[]
+                seen=[]
+                def activate(application):
+                    application.hold()
+                    window,controller=launcher.create_window(application,gui,launcher.catalogue(root),root,True)
+                    window.present()
+                    controller["launch"](launcher.catalogue(root)[0])
+                    workflow=controller["workflow"]
+                    state=controller["state"]
+                    session_path=workflow.session.directory
+                    start=time.monotonic()
+                    closing=False
+                    def tick():
+                        nonlocal closing
+                        try:
+                            if time.monotonic()-start>12:
+                                raise AssertionError("Close did not complete safely")
+                            if not closing:
+                                ready=workflow.mode=="progress" if during_progress else workflow.controls.get("kind")=="entry"
+                                if ready:
+                                    window.close()
+                                    if during_progress:
+                                        self.assertIsNotNone(state["close_dialog"])
+                                        self.assertFalse(state["close_after"])
+                                        # Dismissing the close confirmation must not cancel the workload.
+                                        state["close_dialog"].response(Gtk.ResponseType.CANCEL)
+                                        self.assertTrue(state["active"])
+                                        self.assertFalse(workflow.session.cancelled)
+                                        window.close()
+                                        state["close_dialog"].response(Gtk.ResponseType.ACCEPT)
+                                    self.assertTrue(state["close_after"])
+                                    self.assertTrue(state["active"])
+                                    self.assertIn(window,application.get_windows())
+                                    self.assertFalse((root/"tools/cleaned").exists())
+                                    closing=True
+                            elif window not in application.get_windows():
+                                self.assertFalse(state["active"])
+                                self.assertEqual((root/"tools/cleaned").read_text(),"cleaned")
+                                self.assertFalse((root/"tools/forbidden").exists())
+                                self.assertFalse(session_path.exists())
+                                seen.append("closed")
+                                application.release()
+                                application.quit()
+                                return False
+                            return True
+                        except Exception as error:
+                            failures.append(repr(error))
+                            workflow.cancel()
+                            workflow.dispose()
+                            window.destroy()
+                            application.release()
+                            application.quit()
+                            return False
+                    GLib.timeout_add(100,tick)
+                app.connect("activate",activate)
+                app.run([])
+                self.assertFalse(failures,failures)
+                self.assertEqual(seen,["closed"])
+
+    @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION")=="1","GUI test explicitly enabled")
     def test_gtk_navigation_and_interactive_terminal(self):
         Gtk,Vte,GLib,Gio,Gdk=gui=launcher.load_gui()
         with tempfile.TemporaryDirectory() as tmp:
