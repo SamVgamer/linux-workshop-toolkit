@@ -1,33 +1,86 @@
 #!/usr/bin/env bash
 # Description: Download and install a newer alpha toolkit version.
 set -euo pipefail
+umask 077
 [[ $EUID -ne 0 ]] || { echo "Run as your normal user." >&2; exit 1; }
 root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
 repo="https://github.com/SamVgamer/linux-workshop-toolkit.git"
 channel=alpha
+state="${XDG_STATE_HOME:-$HOME/.local/state}/linux-workshop-toolkit"
 reinstall=0
+auto=0
 case "${1:-}" in
     "") ;;
     --reinstall) reinstall=1 ;;
-    *) echo "Usage: ToolsUpdate [--reinstall]" >&2; exit 2 ;;
+    --auto-check) auto=1 ;;
+    *) echo "Usage: ToolsUpdate [--reinstall|--auto-check]" >&2; exit 2 ;;
 esac
+if (( auto )) && [[ ${LWT_NO_UPDATE_CHECK:-0} == 1 ]]; then exit 0; fi
 command -v git >/dev/null || { echo "Git is required. Run sudo apt install git." >&2; exit 1; }
+mkdir -p -- "$state"
+# Serialize checks so two terminal sessions cannot prompt at the same time.
+exec 9>"$state/update-check.lock"
+if ! flock -n 9; then
+    (( auto )) || echo "Another update check is in progress."
+    exit 0
+fi
+now=$(date +%s)
+recent() {
+    local stamp
+    stamp=$(cat -- "$1" 2>/dev/null) || return 1
+    [[ $stamp =~ ^[1-9][0-9]{0,11}$ ]] || return 1
+    (( stamp <= now && now - stamp < $2 ))
+}
+write_stamp() {
+    local scratch
+    scratch=$(mktemp -- "$state/.update-stamp-XXXXXX")
+    printf "%s\n" "$(date +%s)" > "$scratch"
+    mv -f -- "$scratch" "$1"
+}
+if (( auto )); then
+    # A failed check must not reset the successful-check timer.
+    if recent "$state/last-update-check" 2592000 || recent "$state/last-update-attempt" 86400; then exit 0; fi
+fi
+write_stamp "$state/last-update-attempt"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 printf "\nChecking Linux Workshop Toolkit alpha channel...\n"
-if ! git clone --depth 1 --single-branch --branch "$channel" -- "$repo" "$tmp/repo"; then
-    printf "\nCould not download the toolkit. While the repository is private, authenticate Git first.\nIf using GitHub CLI: gh auth login && gh auth setup-git\n" >&2
-    exit 1
+if (( auto )); then
+    # Never ask for credentials automatically. Bound the wait if offline.
+    if ! timeout -k 2s 15s env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false GCM_INTERACTIVE=Never \
+        git -c credential.interactive=never clone --depth 1 --single-branch --branch "$channel" -- "$repo" "$tmp/repo" >/dev/null 2>&1; then
+        echo "Update check unavailable. Continuing; will retry on a later menu launch."
+        exit 0
+    fi
+else
+    if ! git clone --depth 1 --single-branch --branch "$channel" -- "$repo" "$tmp/repo"; then
+        printf "\nCould not download the toolkit. While the repository is private, authenticate Git first.\nIf using GitHub CLI: gh auth login && gh auth setup-git\n" >&2
+        exit 1
+    fi
 fi
 [[ -f $tmp/repo/VERSION && -f $tmp/repo/install.sh ]] || { echo "Invalid update payload." >&2; exit 1; }
 current=$(cat "$root/VERSION")
 next=$(cat "$tmp/repo/VERSION")
+if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha$ || ! $next =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha$ ]]; then
+    echo "Unrecognised alpha version; refusing automatic installation." >&2
+    exit 1
+fi
 commit=$(git -C "$tmp/repo" rev-parse HEAD)
-printf "Installed: %s\nAvailable: %s\nChannel: %s (pre-release)\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
+[[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid update commit." >&2; exit 1; }
+write_stamp "$state/last-update-check"
 if [[ $current == "$next" && $reinstall == 0 ]]; then
-    echo "Already on the advertised version. Use ToolsUpdate --reinstall to install it again."
+    (( auto )) || echo "Already on the advertised version. Use ToolsUpdate --reinstall to install it again."
     exit 0
 fi
-read -r -p "Type UPDATE to install this version, or press Enter to cancel: " answer || exit 0
+newest=$(printf "%s\n%s\n" "$current" "$next" | LC_ALL=C sort -V | tail -n1)
+if [[ $current != "$next" && $newest != "$next" ]]; then
+    echo "The alpha channel advertises an older version; keeping the installed version."
+    exit 0
+fi
+printf "\nInstalled: %s\nAvailable: %s\nChannel: %s (pre-release)\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
+if (( auto )); then
+    printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
+fi
+read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
 [[ $answer == UPDATE ]] || exit 0
 bash "$tmp/repo/install.sh"
