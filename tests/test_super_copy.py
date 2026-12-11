@@ -1,0 +1,304 @@
+"""Real file transfers, no-clobber publication, and GTK application integration."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"support"))
+import super_transfer as engine
+import super_copy as app
+import desktop_entry
+
+
+class EngineTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        self.source=self.root/"source"
+        self.dest=self.root/"destination"
+        self.source.mkdir()
+        self.dest.mkdir()
+        self.log=self.root/"transfer.jsonl"
+
+    def run_job(self,sources=None,**kwargs):
+        run=engine.Transfer(sources or [self.source],self.dest,self.log,**kwargs)
+        run.run()
+        self.assertTrue(run.finished.is_set())
+        return run.snapshot()
+
+    def records(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_real_copy_with_keep_all_and_sha256(self):
+        content=b"new content"*100
+        path=self.source/"Report.pdf"
+        path.write_bytes(content)
+        folder=self.dest/self.source.name
+        folder.mkdir()
+        (folder/"Report.pdf").write_bytes(b"original")
+        for number in range(1,201):
+            (folder/f"Report ({number}).pdf").write_bytes(str(number).encode())
+        (self.source/"empty").mkdir()
+        os.utime(path,ns=(1234567890000000000,1234567890000000000))
+        result=self.run_job()
+        new=folder/"Report (201).pdf"
+        self.assertEqual(result["phase"],"Completed",result)
+        self.assertEqual(new.read_bytes(),content)
+        self.assertEqual(path.read_bytes(),content)
+        self.assertEqual((folder/"Report.pdf").read_bytes(),b"original")
+        self.assertEqual((folder/"Report (200).pdf").read_bytes(),b"200")
+        self.assertEqual(new.stat().st_mtime_ns,path.stat().st_mtime_ns)
+        self.assertTrue((folder/"empty").is_dir())
+        self.assertEqual(result["total"],len(content))
+        self.assertEqual(result["copied"],len(content))
+        self.assertEqual(result["verified"],len(content))
+        self.assertEqual(result["renamed"],1)
+        self.assertEqual(result["processed"],len(content))
+        self.assertFalse(list(self.dest.rglob(".lwt-copy-*.part")))
+        copied=next(r for r in self.records() if r["event"]=="copied")
+        self.assertTrue(copied["verified"])
+        self.assertEqual(copied["sha256"],hashlib.sha256(content).hexdigest())
+
+    def test_multi_source_collision_and_identical_policy(self):
+        a=self.source/"report.txt"
+        a.write_text("same")
+        other=self.root/"other"
+        other.mkdir()
+        b=other/"report.txt"
+        b.write_text("same")
+        (self.dest/"report.txt").write_text("same")
+        result=self.run_job([a,b],skip_identical=True)
+        self.assertEqual(result["phase"],"Completed")
+        self.assertEqual(result["skipped"],2)
+        self.assertEqual(result["skipped_bytes"],8)
+        self.assertEqual(result["processed"],8)
+        self.assertEqual(result["copied"],0)
+        self.assertEqual(sorted(p.name for p in self.dest.iterdir()),["report.txt"])
+        result=self.run_job([a,b],skip_identical=False)
+        self.assertEqual(result["renamed"],2)
+        self.assertEqual(result["copied"],8)
+        self.assertEqual((self.dest/"report (1).txt").read_text(),"same")
+        self.assertEqual((self.dest/"report (2).txt").read_text(),"same")
+
+    def test_ask_keep_all_is_global_for_job(self):
+        for name in ("a","b","c"):
+            (self.source/name).write_text("incoming")
+            folder=self.dest/"source"
+            folder.mkdir(exist_ok=True)
+            (folder/name).write_text("existing")
+        run=engine.Transfer([self.source],self.dest,self.log,policy="ask")
+        run.start()
+        try:
+            deadline=time.monotonic()+5
+            while not run.snapshot()["conflict"] and not run.finished.is_set() and time.monotonic()<deadline:
+                time.sleep(.02)
+            self.assertIsNotNone(run.snapshot()["conflict"])
+            run.choose("keep_all",True)
+            self.assertTrue(run.finished.wait(5))
+            result=run.snapshot()
+            self.assertEqual(result["phase"],"Completed",result)
+            self.assertEqual(result["renamed"],3)
+            self.assertEqual(run.policy,"keep_all")
+            for name in ("a","b","c"):
+                self.assertEqual((self.dest/"source"/name).read_text(),"existing")
+                self.assertEqual((self.dest/"source"/(name+" (1)")).read_text(),"incoming")
+        finally:
+            run.request_cancel()
+            run.thread.join(5)
+
+    def test_verification_failure_and_existing_destination_untouched(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe data")
+        (self.dest/"a").write_bytes(b"old data")
+        with patch.object(engine,"digest_fd",return_value="bad-digest"):
+            result=self.run_job([source])
+        self.assertEqual(result["phase"],"Incomplete")
+        self.assertIn("SHA-256",result["reason"])
+        self.assertEqual((self.dest/"a").read_bytes(),b"old data")
+        self.assertEqual(source.read_bytes(),b"safe data")
+        self.assertEqual([p.name for p in self.dest.iterdir()],["a"])
+
+    def test_cancel_during_verification_cleans_only_own_partial(self):
+        source=self.source/"a"
+        source.write_bytes(b"safe")
+        (self.dest/"a").write_bytes(b"old")
+        run=engine.Transfer([source],self.dest,self.log)
+        original=engine.digest_fd
+        def cancel_verify(fd,checkpoint,progress=lambda n:None):
+            run.request_cancel()
+            return original(fd,checkpoint,progress)
+        with patch.object(engine,"digest_fd",side_effect=cancel_verify):
+            run.run()
+        self.assertEqual(run.snapshot()["phase"],"Cancelled")
+        self.assertEqual(source.read_bytes(),b"safe")
+        self.assertEqual((self.dest/"a").read_bytes(),b"old")
+        self.assertEqual([p.name for p in self.dest.iterdir()],["a"])
+
+    def test_pause_resume_and_cancel_conflict(self):
+        source=self.source/"a"
+        source.write_bytes(b"new")
+        (self.dest/"a").write_bytes(b"old")
+        run=engine.Transfer([source],self.dest,self.log,policy="ask")
+        run.set_paused(True)
+        run.start()
+        try:
+            time.sleep(.1)
+            self.assertFalse(run.finished.is_set())
+            self.assertTrue(run.snapshot()["paused"])
+            run.set_paused(False)
+            deadline=time.monotonic()+5
+            while not run.snapshot()["conflict"] and not run.finished.is_set() and time.monotonic()<deadline:
+                time.sleep(.02)
+            self.assertIsNotNone(run.snapshot()["conflict"])
+            run.request_cancel()
+            self.assertTrue(run.finished.wait(5))
+            self.assertEqual(run.snapshot()["phase"],"Cancelled")
+            self.assertEqual((self.dest/"a").read_bytes(),b"old")
+            self.assertEqual(list(self.dest.iterdir()),[self.dest/"a"])
+        finally:
+            run.request_cancel()
+            run.thread.join(5)
+
+    def test_overlap_and_symlink_directories_rejected(self):
+        nested=self.source/"nested"
+        nested.mkdir()
+        with self.assertRaises(ValueError):
+            engine.build_plan([self.source],nested)
+        source=self.source/"file"
+        source.write_text("safe")
+        outside=self.root/"outside"
+        outside.mkdir()
+        (self.dest/"source").symlink_to(outside,target_is_directory=True)
+        result=self.run_job()
+        self.assertEqual(result["phase"],"Incomplete")
+        self.assertEqual(list(outside.iterdir()),[])
+        self.assertTrue((self.dest/"source").is_symlink())
+
+    def test_symbolic_link_is_excluded_and_conflict_is_not_followed(self):
+        source=self.source/"file"
+        source.write_text("source")
+        other=self.root/"outside"
+        other.write_text("outside")
+        (self.source/"symlink").symlink_to(other)
+        folder=self.dest/"source"
+        folder.mkdir()
+        (folder/"file").symlink_to(other)
+        result=self.run_job()
+        self.assertEqual(result["phase"],"Completed with warnings")
+        self.assertEqual(result["excluded"],1)
+        self.assertEqual(result["renamed"],1)
+        self.assertEqual(other.read_text(),"outside")
+        self.assertTrue((folder/"file").is_symlink())
+        self.assertEqual((folder/"file (1)").read_text(),"source")
+
+    def test_source_change_and_no_clobber_publish(self):
+        source=self.source/"a"
+        source.write_text("original")
+        plan=engine.build_plan([source],self.dest)
+        source.write_text("changed")
+        with self.assertRaises(ValueError):
+            engine.open_source(plan.files[0])
+        (self.dest/"temp").write_text("incoming")
+        (self.dest/"target").write_text("existing")
+        fd=os.open(self.dest,engine.DIR_FLAGS)
+        try:
+            with self.assertRaises(FileExistsError):
+                engine.publish(fd,"temp","target")
+        finally:
+            os.close(fd)
+        self.assertEqual((self.dest/"target").read_text(),"existing")
+        self.assertEqual((self.dest/"temp").read_text(),"incoming")
+
+    def test_filename_length_and_archive_extensions(self):
+        self.assertEqual(engine.numbered_name("backup.tar.gz",2),"backup (2).tar.gz")
+        self.assertEqual(engine.numbered_name(".hidden",1),".hidden (1)")
+        name=engine.numbered_name("é"*124+".txt",100,255)
+        self.assertLessEqual(len(os.fsencode(name)),255)
+        self.assertTrue(name.endswith(" (100).txt"))
+
+    def test_settings_and_separate_desktop_entry(self):
+        settings=self.root/"config/settings.json"
+        app.save_settings(dict(policy="ask",verify=False,skip_identical=True,destination=str(self.dest)),settings)
+        self.assertEqual(app.load_settings(settings)["policy"],"ask")
+        self.assertFalse(app.load_settings(settings)["verify"])
+        settings.write_text('{"policy":"invalid","verify":"false"}')
+        self.assertEqual(app.load_settings(settings),app.DEFAULTS)
+        entry=self.root/"SuperCopy.desktop"
+        desktop_entry.install(ROOT,entry,desktop_entry.COPY_ID)
+        data=entry.read_text()
+        self.assertIn("Name=Super Copy\n",data)
+        self.assertIn("SuperCopy",data)
+        self.assertNotIn(" --gui",data)
+        self.assertTrue(desktop_entry.remove(ROOT,entry,desktop_entry.COPY_ID))
+        listing=subprocess.check_output(["bash",str(ROOT/"tools/Tools"),"--list"],text=True)
+        self.assertEqual(len(listing.splitlines()),29)
+        self.assertNotIn("SuperCopy ",listing)
+
+    @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION")=="1","GTK integration explicitly enabled")
+    def test_real_gtk_copy_and_result(self):
+        import gi
+        gi.require_version("Gtk","4.0")
+        from gi.repository import Gtk,GLib,Gio,Gdk,Pango
+        source=self.source/"Example.txt"
+        source.write_text("new content")
+        (self.dest/"Example.txt").write_text("existing")
+        application=Gtk.Application(application_id="io.github.samvgamer.SuperCopy.Test",
+                                    flags=Gio.ApplicationFlags.NON_UNIQUE)
+        failures=[]
+        seen=[]
+        with patch.object(app,"settings_path",return_value=self.root/"settings.json"), \
+             patch.object(engine,"log_path",return_value=self.log):
+            def activate(gtk_app):
+                try:
+                    window,controller=app.create_window(gtk_app,Gtk,GLib,Gio,Gdk,Pango,ROOT)
+                    window.present()
+                    controller["add_paths"]([str(source)])
+                    controller["destination"].set_text(str(self.dest))
+                    self.assertTrue(controller["start"].get_sensitive())
+                    controller["start"].emit("clicked")
+                    deadline=time.monotonic()+10
+                    def tick():
+                        try:
+                            if time.monotonic()>deadline:
+                                raise AssertionError("GTK transfer timed out")
+                            if controller["stack"].get_visible_child_name()=="result":
+                                result=controller["state"]["result"]
+                                self.assertEqual(result["phase"],"Completed",result)
+                                self.assertEqual(result["renamed"],1)
+                                self.assertEqual(result["verified"],len("new content"))
+                                self.assertEqual((self.dest/"Example (1).txt").read_text(),"new content")
+                                self.assertEqual((self.dest/"Example.txt").read_text(),"existing")
+                                seen.append("completed")
+                                window.close()
+                                gtk_app.quit()
+                                return False
+                            return True
+                        except Exception as error:
+                            failures.append(repr(error))
+                            run=controller["state"]["run"]
+                            if run:
+                                run.request_cancel()
+                                run.thread.join(2)
+                            window.destroy()
+                            gtk_app.quit()
+                            return False
+                    GLib.timeout_add(100,tick)
+                except Exception as error:
+                    failures.append(repr(error))
+                    gtk_app.quit()
+            application.connect("activate",activate)
+            application.run([])
+        self.assertFalse(failures,failures)
+        self.assertEqual(seen,["completed"])
+
+
+if __name__=="__main__":
+    unittest.main(verbosity=2)
