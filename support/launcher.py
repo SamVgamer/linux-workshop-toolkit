@@ -9,6 +9,7 @@ import sys
 import threading
 import integrated_views as views
 import workflow_view as workflow_ui
+import suite_layout
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_ID = "io.github.samvgamer.WorkshopToolkit"
@@ -139,7 +140,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
            "spawn_ready":False,"cancel_pending":False}
     window=Gtk.ApplicationWindow(application=app)
     window.set_title("Linux Workshop Toolkit")
-    window.set_default_size(1120,740)
+    suite_layout.size_window(window,Gdk,(1280,900))
     theme=Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
     theme.add_search_path(str(root/"assets"))
     window.set_icon_name(APP_ID)
