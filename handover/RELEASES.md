@@ -57,7 +57,7 @@ Approved scope: promote existing 0.16.0-alpha features without further feature d
 
 ## v1.1 — agreed development focus
 
-Shared transfer performance improvements for Super Copy and Super Sort: configurable parallel workers, thread-safe conflict handling and aggregate progress, coordinated pause/cancel, and benchmark-driven concurrency settings. Preserve verification, no-overwrite and verified source-removal safeguards. Parallel engine implemented and hands-on Copy benchmarks recorded. Stable 1.1.0 promotion approved with four workers as the default for new settings; saved preferences retained. Final candidate validation pending; no packaging requirement.
+Shared transfer performance improvements for Super Copy and Super Sort: configurable parallel workers, thread-safe conflict handling and aggregate progress, coordinated pause/cancel, and benchmark-driven concurrency settings. Preserve verification, no-overwrite and verified source-removal safeguards. Parallel engine implemented and hands-on Copy benchmarks recorded. Stable 1.1.0 promotion approved with four workers as the default for new settings; saved preferences retained. Final candidate passed all automated checks in run 403; published to main at 744c8e133cc98ec3eaa12663a90484567e424884. No packaging requirement.
 
 ### Release channels — agreed
 
