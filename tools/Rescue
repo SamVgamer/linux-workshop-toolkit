@@ -71,7 +71,8 @@ fi
 default_dir="$HOME/DDrescue"
 [[ -d $default_dir ]] || default_dir="$HOME"
 if (( gui )); then
-    output=$(zenity --file-selection --directory --title="Rescue - Select output folder" --filename="$default_dir/") || exit 0
+    printf "Rescue - select the destination folder for the recovery image and mapfile.\n"
+    output=$(zenity --file-selection --directory --title="Destination" --ok-label="Save here" --width=900 --height=600 --filename="$default_dir/") || exit 0
 else
     read -er -p "Existing recovery output directory: " output || exit 0
 fi
