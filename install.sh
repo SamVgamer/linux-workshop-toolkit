@@ -16,7 +16,7 @@ for directory in tools config support source .venv; do
     [[ ! -L $root/$directory ]] || die "Refusing symbolic-link installation subdirectory: $root/$directory"
 done
 [[ $src != "$root" ]] || die "Run the installer from an extracted repository or separate git checkout."
-for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Mount tools/DriveHealth tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py uninstall.sh; do
+for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Mount tools/DriveHealth tools/BatteryHealth tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py uninstall.sh; do
     [[ -f $src/$file ]] || die "Repository file missing: $file"
 done
 printf "\nLinux Workshop Toolkit %s - user installation\n\n" "$(cat "$src/VERSION")"
