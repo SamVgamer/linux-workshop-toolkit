@@ -16,6 +16,8 @@ Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+).
 - Keep handover/README.md current on the active release branch; use this folder for durable decisions and next steps rather than relying on chat memory. Do not store runtime configuration or distribute handover files as application components.
 
 ## Architecture and compatibility
+
+- Standalone data-management applications follow the agreed naming convention **Super <function>**. Preserve independent launch, consistent GTK4 interface, shared installer and release channels, configurable resources where appropriate, and data integrity before performance. Workshop Toolkit remains the diagnostic, recovery and maintenance utility collection.
 - Three desktop apps: Linux Workshop Toolkit (Tools), Super Copy (SuperCopy), Super Sort (SuperSort).
 - GTK4 native UI with embedded guided workers; preserve CLI, individual commands, 29-tool menu and StressTest compatibility alias.
 - Super Copy and Super Sort share support/super_transfer.py; Super Sort uses support/sort_rules.py and support/super_sort.py and shares the standalone UI in support/super_copy.py.
