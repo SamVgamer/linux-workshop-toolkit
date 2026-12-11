@@ -82,9 +82,10 @@ class Plan:
     total: int
     excluded: list
     source_folders: list
+    unmatched: int = 0
 
 
-def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:None, move=False):
+def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:None, move=False, recursive=True, exclude_dir=lambda name:False):
     if not sources:
         raise ValueError("Select at least one source file or folder.")
     dest=Path(destination).resolve(strict=True)
@@ -159,7 +160,8 @@ def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:
                         rel=validate_relative((*parts,entry.name))
                         st=entry.stat(follow_symlinks=False)
                         if stat.S_ISDIR(st.st_mode):
-                            pending.append((child,rel,identity(st)))
+                            if recursive and not exclude_dir(entry.name):
+                                pending.append((child,rel,identity(st)))
                         elif stat.S_ISREG(st.st_mode):
                             plan.files.append(Item(child,rel,fingerprint(st),st.st_size,st.st_mode,st.st_mtime_ns,current))
                             plan.total+=st.st_size
@@ -387,7 +389,9 @@ def identical(item,sourcefd,fd,name,existing,checkpoint):
         os.close(other)
 
 
-def log_path(sources,destination):
+def log_path(sources,destination,kind="copy"):
+    if kind not in ("copy","sort"):
+        raise ValueError("Unknown transfer log kind.")
     base=Path(os.environ.get("XDG_STATE_HOME") or Path.home()/".local/state")
     trees=[Path(p).resolve() for p in (*sources,destination)]
     for directory in (base/"linux-workshop-toolkit"/"logs",Path("/var/tmp"),Path("/tmp")):
@@ -395,7 +399,7 @@ def log_path(sources,destination):
         if any(directory==p or p in directory.parents for p in trees):
             continue
         directory.mkdir(mode=0o700,parents=True,exist_ok=True)
-        fd,name=tempfile.mkstemp(prefix="lwt-super-copy-",suffix=".jsonl",dir=directory)
+        fd,name=tempfile.mkstemp(prefix="lwt-super-"+kind+"-",suffix=".jsonl",dir=directory)
         os.close(fd)
         return Path(name)
     raise ValueError("No safe log location outside selected source and destination trees.")
@@ -403,7 +407,7 @@ def log_path(sources,destination):
 
 class Transfer:
     """Threaded controller; snapshots and conflict answers are GUI-neutral."""
-    def __init__(self,sources,destination,log,policy="keep_all",verify=True,skip_identical=False,move=False):
+    def __init__(self,sources,destination,log,policy="keep_all",verify=True,skip_identical=False,move=False,planner=None):
         if policy not in POLICIES:
             raise ValueError("Unknown conflict policy.")
         self.sources=tuple(Path(p) for p in sources)
@@ -411,6 +415,7 @@ class Transfer:
         self.log=Path(log)
         self.policy=policy
         self.move=bool(move)
+        self.planner=planner or build_plan
         self.verify=bool(verify) or self.move
         self.skip_identical=bool(skip_identical)
         self.cancel=threading.Event()
@@ -422,7 +427,7 @@ class Transfer:
         self.stats=dict(phase="Scanning",total=0,scanned=0,files=0,done=0,copied=0,
                         inflight=0,verified=0,verify_inflight=0,skipped=0,skipped_bytes=0,renamed=0,
                         errors=0,excluded=0,current="",conflict=None,reason=None,
-                        warnings=0,metadata_warnings=0,unsupported_permissions=0,unsupported_timestamps=0,moved=0,moved_files=0,removed_dirs=0,retained_dirs=0)
+                        warnings=0,unmatched=0,metadata_warnings=0,unsupported_permissions=0,unsupported_timestamps=0,moved=0,moved_files=0,removed_dirs=0,retained_dirs=0)
         self.history=deque()
         self.started=0.
         self.last_snapshot=0.
@@ -707,11 +712,13 @@ class Transfer:
                             skip_identical=self.skip_identical,move=self.move)
                 try:
                     dest=Destination(self.destination,set())
-                    plan=build_plan(self.sources,self.destination,self.checkpoint,
+                    plan=self.planner(self.sources,self.destination,self.checkpoint,
                                     lambda n,b:self.update(scanned=n,total=b),move=self.move)
-                    self.update(total=plan.total,files=len(plan.files),excluded=len(plan.excluded),phase="Preparing folders")
+                    self.update(total=plan.total,files=len(plan.files),excluded=len(plan.excluded),unmatched=plan.unmatched,phase="Preparing folders")
                     for path,reason in plan.excluded:
                         self.record(handle,"excluded",source=path,reason=reason)
+                    if plan.unmatched:
+                        self.record(handle,"unmatched_retained",files=plan.unmatched)
                     dest.check_root()
                     dest.forbidden=plan.source_dirs
                     if dest.ident in dest.forbidden:
