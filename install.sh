@@ -16,7 +16,7 @@ for directory in tools config support assets source .venv; do
     [[ ! -L $root/$directory ]] || die "Refusing symbolic-link installation subdirectory: $root/$directory"
 done
 [[ $src != "$root" ]] || die "Run the installer from an extracted repository or separate git checkout."
-for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Recover tools/Mount tools/DriveHealth tools/BatteryHealth tools/SystemInfo tools/MemoryInfo tools/DisplayInfo tools/USBInfo tools/SensorInfo tools/Clone tools/DataTransfer tools/Verify tools/Unmount tools/DriveTest tools/StressTest tools/CPUStressTest tools/GPUStressTest tools/CPUBenchmark tools/GPUBenchmark tools/StorageBenchmark tools/MemoryBenchmark tools/MemoryTest tools/KeyboardTest tools/ScreenTest tools/AudioTest tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py support/hardware_info.py support/file_transfer.py support/disk_clone.py support/image_unmount.py support/load_tests.py support/drive_test.py support/interactive_tests.py support/audio_test.py support/sensor_info.py support/benchmark_tests.py support/storage_benchmark.py support/memory_benchmark.py support/image_recover.py support/launcher.py support/integrated_views.py support/desktop_entry.py assets/io.github.samvgamer.WorkshopToolkit.svg uninstall.sh; do
+for file in VERSION config/organize.yaml tools/Tools tools/Sort tools/Rescue tools/Recover tools/Mount tools/DriveHealth tools/BatteryHealth tools/SystemInfo tools/MemoryInfo tools/DisplayInfo tools/USBInfo tools/SensorInfo tools/Clone tools/DataTransfer tools/Verify tools/Unmount tools/DriveTest tools/StressTest tools/CPUStressTest tools/GPUStressTest tools/CPUBenchmark tools/GPUBenchmark tools/StorageBenchmark tools/MemoryBenchmark tools/MemoryTest tools/KeyboardTest tools/ScreenTest tools/AudioTest tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py support/hardware_info.py support/file_transfer.py support/disk_clone.py support/image_unmount.py support/load_tests.py support/drive_test.py support/interactive_tests.py support/audio_test.py support/sensor_info.py support/benchmark_tests.py support/storage_benchmark.py support/memory_benchmark.py support/image_recover.py support/launcher.py support/integrated_views.py support/gui_bridge.py support/workflow_view.py support/desktop_entry.py assets/gui-bin/zenity assets/io.github.samvgamer.WorkshopToolkit.svg uninstall.sh; do
     [[ -f $src/$file ]] || die "Repository file missing: $file"
 done
 printf "\nLinux Workshop Toolkit %s - user installation\n\n" "$(cat "$src/VERSION")"
@@ -47,7 +47,8 @@ sudo apt-get update
 sudo apt-get install -y gddrescue zenity udisks2 util-linux coreutils python3 python3-venv nano smartmontools git python3-gi gir1.2-gtk-4.0 pciutils dmidecode usbutils rsync stress-ng memtester pulseaudio-utils python3-gi-cairo vkmark vulkan-tools glmark2-x11 mesa-utils sysbench fio testdisk gcc libc6-dev gir1.2-vte-3.91
 /usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Vte", "3.91"); from gi.repository import Gtk, Vte' || die "GTK 4 or VTE Python bindings are unavailable."
 python3 -c "import sys; assert sys.version_info >= (3, 11), 'Python 3.11 or newer is required'" || die "Use Ubuntu 24.04 or newer."
-mkdir -p -- "$root/tools" "$root/config" "$root/support" "$root/assets" "$cfg" "$bin" "$state"
+[[ ! -L $root/assets/gui-bin ]] || die "Refusing symbolic-link GUI assets directory."
+mkdir -p -- "$root/tools" "$root/config" "$root/support" "$root/assets/gui-bin" "$cfg" "$bin" "$state"
 printf "Linux Workshop Toolkit\n" > "$root/.lwt-install"
 printf "\nInstalling Organize in a private Python environment...\n"
 python3 -m venv "$root/.venv"
@@ -75,6 +76,7 @@ for module in "$src/support/"*.py; do
     install -m 644 -- "$module" "$root/support/${module##*/}"
 done
 install -m 644 -- "$src/assets/io.github.samvgamer.WorkshopToolkit.svg" "$root/assets/io.github.samvgamer.WorkshopToolkit.svg"
+install -m 755 -- "$src/assets/gui-bin/zenity" "$root/assets/gui-bin/zenity"
 install -m 644 -- "$src/VERSION" "$root/VERSION"
 install -m 755 -- "$src/uninstall.sh" "$root/uninstall.sh"
 
@@ -99,9 +101,10 @@ done
 # Preserve a local copy of the installer and its payload for ToolsRepair.
 if [[ $(realpath -e -- "$src") != "$(realpath -m -- "$root/source")" ]]; then
     cache=$(mktemp -d -- "$root/.source-new-XXXXXX")
-    mkdir -p -- "$cache/tools" "$cache/config" "$cache/support" "$cache/assets"
+    mkdir -p -- "$cache/tools" "$cache/config" "$cache/support" "$cache/assets/gui-bin"
     install -m 644 -- "$src/VERSION" "$cache/VERSION"
     install -m 644 -- "$src/assets/io.github.samvgamer.WorkshopToolkit.svg" "$cache/assets/io.github.samvgamer.WorkshopToolkit.svg"
+    install -m 755 -- "$src/assets/gui-bin/zenity" "$cache/assets/gui-bin/zenity"
     install -m 755 -- "$src/install.sh" "$cache/install.sh"
     install -m 755 -- "$src/uninstall.sh" "$cache/uninstall.sh"
     install -m 644 -- "$src/config/organize.yaml" "$cache/config/organize.yaml"
