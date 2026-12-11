@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-alpha (development)
+
+- Battery Health: compact GTK 4 dashboard and terminal output for internal battery health and cycle count, with Good (75%+), OK (60–74%), Bad (below 60%) and Unknown ratings.
+- Uses full-charge and design capacity in matching units; current charge is never treated as health. Missing data is explicitly marked unavailable, and no sudo is required.
+- Automatically registers in the Tools menu; add synthetic threshold and power-supply fixture tests.
+
 ## 0.2.1-alpha (hotfix)
 
 - Correct smartctl JSON option to `--json=o` so SMART queries are accepted.
