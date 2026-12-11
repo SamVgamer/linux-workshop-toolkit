@@ -33,6 +33,124 @@ class LoadTests(unittest.TestCase):
         self.assertIn("90", load.thermal_stop([91.8]))
         self.assertIn("unavailable", load.thermal_stop([]))
 
+    def test_reported_thermal_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hwmon, thermal = root / "hwmon", root / "thermal"
+            hwmon.mkdir()
+            thermal.mkdir()
+
+            def sensor(index, name, fields):
+                chip = hwmon / f"hwmon{index}"
+                chip.mkdir()
+                (chip / "name").write_text(name)
+                for key, value in fields.items():
+                    (chip / key).write_text(str(value))
+                return chip
+
+            sensor(0, "nvme", {"temp1_input": 40000, "temp1_crit": 75000})
+            amd = sensor(1, "k10temp", {"temp1_input": 45000, "temp1_max": 70000})
+            self.assertIsNone(load.reported_cpu_limit(hwmon, thermal)[0])
+            intel = sensor(2, "coretemp", {"temp1_input": 45000, "temp1_max": 80000,
+                                         "temp1_crit": 100000, "temp1_label": "Package id 0"})
+            cutoff, source = load.reported_cpu_limit(hwmon, thermal)
+            self.assertEqual(cutoff, 100)
+            self.assertIn("TjMax", source)
+            (amd / "temp1_crit").write_text("95000")
+            self.assertEqual(load.reported_cpu_limit(hwmon, thermal)[0], 95)
+            (amd / "temp1_crit").write_text("0")
+            zone = thermal / "thermal_zone0"
+            zone.mkdir()
+            for key, value in {"type": "cpu-thermal", "temp": 45000,
+                               "trip_point_0_type": "passive", "trip_point_0_temp": 80000,
+                               "trip_point_1_type": "critical", "trip_point_1_temp": 102000}.items():
+                (zone / key).write_text(str(value))
+            self.assertEqual(load.reported_cpu_limit(hwmon, thermal)[0], 97)
+            (intel / "temp1_input").unlink()
+            (zone / "type").write_text("acpitz")
+            self.assertIsNone(load.reported_cpu_limit(hwmon, thermal)[0])
+
+    def test_custom_and_auto_limits(self):
+        with patch.object(load, "choose", return_value="Automatic"):
+            self.assertEqual(load.choose_thermal_limit(100, "Reported limit"), (100, "Reported limit"))
+            self.assertEqual(load.choose_thermal_limit(None, "Unavailable")[0], 90)
+        with patch.object(load, "choose", return_value="Custom"), \
+             patch.object(load, "graphical", return_value=False), \
+             patch.object(load, "dialog", return_value=True), \
+             patch("builtins.input", return_value="100"):
+            self.assertEqual(load.choose_thermal_limit(None, "Unavailable")[0], 100)
+            with self.assertRaises(ValueError):
+                load.choose_thermal_limit(95, "Reported limit")
+        with patch.object(load, "choose", return_value="Custom"), \
+             patch.object(load, "graphical", return_value=False), \
+             patch.object(load, "dialog", return_value=False), \
+             patch("builtins.input", return_value="95"):
+            self.assertIsNone(load.choose_thermal_limit(100, "Reported limit"))
+
+    def test_model_specific_cutoff_and_warning(self):
+        self.assertIsNone(load.thermal_stop([91.8], 100))
+        self.assertIsNone(load.thermal_stop([99.9], 100))
+        self.assertIn("100", load.thermal_stop([100], 100))
+        self.assertFalse(load.thermal_warning(94.9, 100))
+        self.assertTrue(load.thermal_warning(95, 100))
+        self.assertFalse(load.thermal_warning(None, 100))
+        self.assertFalse(load.thermal_warning(100, 100))
+
+    def test_clock_and_throttling_observations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for i, value in enumerate(("2800000", "3200000", "invalid")):
+                policy = root / f"policy{i}"
+                policy.mkdir()
+                (policy / "scaling_cur_freq").write_text(value)
+            self.assertEqual(load.cpu_clock_sample(root), 3000)
+            self.assertIsNone(load.cpu_clock_sample(root / "missing"))
+            cpu = root / "cpu0" / "thermal_throttle"
+            cpu.mkdir(parents=True)
+            count = cpu / "core_throttle_count"
+            count.write_text("10")
+            before = load.throttle_counters(root)
+            self.assertIn("No new events", load.throttle_observation(before, before))
+            count.write_text("11")
+            after = load.throttle_counters(root)
+            self.assertIn("increased", load.throttle_observation(before, after))
+            self.assertIn("Unavailable", load.throttle_observation(before, {}))
+            self.assertIn("Unavailable", load.throttle_observation(after, before))
+            self.assertIn("Unavailable", load.throttle_observation({}, {}))
+
+    def test_stress_telemetry_averages(self):
+        with patch.object(load, "cpu_clock_sample", side_effect=[3000, 2800]), \
+             patch.object(load, "throttle_counters", side_effect=[{"core": 5}, {"core": 5}, {"core": 6}]):
+            metrics = load.StressTelemetry()
+            metrics.begin()
+            metrics.sample(0, 80)
+            metrics.sample(.25, 90)
+            metrics.sample(1, 100)
+            average, clock, mean_clock, throttle = metrics.snapshot
+            self.assertEqual(average, 90)
+            self.assertEqual(clock, 2800)
+            self.assertEqual(mean_clock, 2900)
+            self.assertIn("increased", throttle)
+
+    def test_custom_limit_worker_does_not_stop_at_90(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cpu.log"
+            with patch.object(load, "cpu_temperatures", side_effect=[[50], [95], [100]]), \
+                 patch.object(load.subprocess, "Popen") as constructor, \
+                 patch.object(load, "stop_group") as stop, \
+                 patch.object(load, "cpu_clock_sample", return_value=3000), \
+                 patch.object(load, "throttle_counters", return_value={}):
+                process = constructor.return_value
+                process.poll.return_value = None
+                process.wait.return_value = 0
+                monitor = load.StressMonitor(["unused"], path, 60, 100, 12, 50,
+                                             limit=100, limit_source="Test")
+                monitor.run()
+                stop.assert_called_once_with(process)
+                self.assertIn("100", monitor.reason)
+                self.assertEqual(monitor.snapshot[2], 100)
+                self.assertEqual(monitor.telemetry.temp_count, 2)
+
     def test_stress_refuses_hot_start(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cpu.log"
