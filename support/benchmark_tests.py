@@ -493,6 +493,8 @@ class GraphicsRun:
 GPU_CHARTS = (
     ("GPU temperatures (°C)", "gpu_temp", "°C"),
     ("GPU utilisation (%)", "gpu_usage", "%"),
+    ("CPU temperature (°C)", "cpu_temp", "°C"),
+    ("Total CPU utilisation (%)", "usage", "%"),
     ("GPU clock (MHz)", "gpu_clock", "MHz"),
     ("Reported GPU / board power (W)", "gpu_power", "W"),
     ("VRAM used (MiB)", "gpu_memory", "MiB"),
@@ -509,12 +511,14 @@ def available_gpu_charts(frames):
     return tuple(group for _, group, _ in GPU_CHARTS if group in groups)
 
 
-def gpu_charts(Gtk):
+def gpu_charts(Gtk, cpu_limit=None, cpu_reference=None, gpu_cutoff=None):
     grid = Gtk.Grid(column_spacing=14, row_spacing=14, column_homogeneous=True)
     placeholder = Gtk.Label(label="No supported sensor readings yet", xalign=0, wrap=True)
     placeholder.add_css_class("dim-label")
     grid.attach(placeholder, 0, 0, 2, 1)
-    panels = {group: sensors.graph_panel(Gtk, title, group, unit)
+    panels = {group: sensors.graph_panel(Gtk, title, group, unit,
+              cpu_limit if group == "cpu_temp" else gpu_cutoff if group == "gpu_temp" else None,
+              cpu_reference if group == "cpu_temp" else None)
               for title, group, unit in GPU_CHARTS}
     active = ()
 
@@ -538,7 +542,7 @@ def gpu_charts(Gtk):
 
 
 def gpu_window(run=None, frames=(), summary=None, overview=None, score=None, score_label=None,
-               diagnostic=None):
+               diagnostic=None, cpu_limit=None, cpu_reference=None, gpu_cutoff=None, metrics=()):
     import gi
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, GLib, Gio, Gdk
@@ -558,8 +562,8 @@ def gpu_window(run=None, frames=(), summary=None, overview=None, score=None, sco
         title.add_css_class("title-1")
         if not run:
             status = summary.splitlines()[0]
-            background = "#1672bd" if status.startswith("COMPLETED") else "#c92b35" if status.startswith("FAIL") else "#e4b526"
-            foreground = "#ffffff" if status.startswith(("COMPLETED", "FAIL")) else "#191919"
+            background = "#c92b35" if status.startswith("FAIL") else "#1672bd" if status.startswith("COMPLETED") and "WARNING" not in status else "#e4b526"
+            foreground = "#191919" if background == "#e4b526" else "#ffffff"
             css = Gtk.CssProvider()
             css.load_from_data((".gpu-result-banner { background-color: " + background +
                                 "; color: " + foreground + "; border-radius: 10px;"
@@ -582,12 +586,26 @@ def gpu_window(run=None, frames=(), summary=None, overview=None, score=None, sco
         detail = Gtk.Label(label="", xalign=0, wrap=True, selectable=True)
         if run:
             outer.append(detail)
-        charts, refresh = gpu_charts(Gtk)
+        charts, refresh = gpu_charts(Gtk, run.cpu_limit if run else cpu_limit,
+                                    run.cpu_reference if run else cpu_reference,
+                                    common_gpu_cutoff(run.limits) if run else gpu_cutoff)
         scroll = Gtk.ScrolledWindow(vexpand=True)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         if not run:
             content.append(Gtk.Label(label=overview or summary, xalign=0, wrap=True, selectable=True))
+            if metrics:
+                cards = Gtk.Grid(column_spacing=12, row_spacing=10, column_homogeneous=True)
+                for i, (label, text) in enumerate(metrics):
+                    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                    caption = Gtk.Label(label=label, wrap=True)
+                    caption.add_css_class("dim-label")
+                    value = Gtk.Label(label=text, selectable=True)
+                    value.add_css_class("title-2")
+                    box.append(caption)
+                    box.append(value)
+                    cards.attach(box, i % 3, i // 3, 1, 1)
+                content.append(cards)
             if diagnostic:
                 error = Gtk.Label(label=diagnostic, xalign=0, wrap=True, selectable=True)
                 error.add_css_class("warning")
@@ -617,7 +635,13 @@ def gpu_window(run=None, frames=(), summary=None, overview=None, score=None, sco
                     reading = run.current.get(key)
                     if reading:
                         temperatures.append(f"{reading.label}: {sensors.value_text(reading.value, '°C')} / {limit:g}°C cutoff")
-                detail.set_text(f"{run.elapsed:.0f}s elapsed • {run.api}\n" + "\n".join(temperatures) +
+                cpu = hottest(run.cpu_current, "cpu_sensor")
+                cpu_value = cpu.value if cpu is not None else None
+                cpu_line = (f"CPU: {sensors.value_text(cpu_value, '°C')} / {run.cpu_limit:g}°C cutoff"
+                            + (f" ({run.cpu_reference:g}°C reference)" if run.cpu_reference is not None else ""))
+                warning = load.thermal_notice(cpu_value, run.cpu_limit, run.cpu_reference)
+                detail.set_text(f"{run.elapsed:.0f}s elapsed • {run.api}\n" + cpu_line + "\n" +
+                                "\n".join(temperatures) + ("\n" + warning if warning else "") +
                                 ("\nStopping: " + run.reason if run.reason else ""))
                 refresh(run.recorder.history())
                 if run.repeat:
@@ -660,6 +684,11 @@ def run_graphics(run):
             run.thread.join()
         for sig, handler in previous.items():
             signal.signal(sig, handler)
+
+
+def common_gpu_cutoff(limits):
+    values = set(limits.values())
+    return next(iter(values)) if len(values) == 1 else None
 
 
 def graphics_test(repeat):
@@ -705,9 +734,20 @@ def graphics_test(repeat):
     reason = temperature_stop(current, limits)
     if reason:
         raise RuntimeError(reason)
+    detected, source, reference, reference_source, ceiling = cpu_policy()
+    cpu_choice = load.choose_thermal_limit(detected, "CPU cutoff for graphics workload: " + source,
+                                           ceiling, reference)
+    if cpu_choice is None:
+        return 0
+    cpu_limit, cpu_limit_source = cpu_choice
+    if not load.cpu_temperature_readings():
+        raise RuntimeError("Readable CPU temperature sensors required for monitored graphics tests.")
     command, env, expected = gpu_command(gpu, api, resolution, repeat)
     tool = "vkmark" if api == "Vulkan" else "glmark2-x11"
     cutoff_text = "\n".join(f"{current[key].label}: {limit:g}°C" for key, limit in limits.items())
+    cutoff_text += f"\nCPU: {cpu_limit:g}°C ({cpu_limit_source})"
+    if reference is not None:
+        cutoff_text += f"\nCPU thermal reference: {reference:g}°C ({reference_source})"
     if not dialog("question", "Graphics test — confirm",
                   f"{gpu.name}\n{api} · {resolution}\n"
                   + (f"Continuous rendering: {seconds}s\n" if repeat else "One benchmark suite (10 minute watchdog)\n")
@@ -717,10 +757,13 @@ def graphics_test(repeat):
                   "Close the renderer or cancel the dashboard to stop. This is not a full VRAM or artifact test."):
         return 0
     logpath = make_log("gpu-stress" if repeat else "gpu-benchmark")
-    run = GraphicsRun(gpu, command, env, expected, api, limits, seconds, repeat, logpath)
+    run = GraphicsRun(gpu, command, env, expected, api, limits, seconds, repeat, logpath,
+                      cpu_limit, reference, cpu_limit_source, reference_source)
     run_graphics(run)
     output = logpath.read_text(errors="replace")
     status, score = classify_gpu(output, api, expected, repeat, run.completed, run.code, run.reason, gpu)
+    if status.startswith("COMPLETED") and reference is not None and run.cpu_peak is not None and run.cpu_peak >= reference:
+        status += " — CPU THERMAL WARNING"
     csv_path = sensors.export_history(run.frames, "gpu-history")
     lines = [status, f"GPU: {gpu.name} ({gpu.pci.name})", f"Driver: {gpu.driver}",
              f"API: {api}", f"Backend package: {tool} {package_version(tool)}",
@@ -731,17 +774,36 @@ def graphics_test(repeat):
         lines.append(f"vkmark selection UUID: {expected}")
     diagnostic = None
     if not status.startswith("COMPLETED"):
-        diagnostic = "Renderer output:\n" + backend_diagnostic(output)
-        lines.insert(1, diagnostic)
+        lines.insert(1, "Renderer output:\n" + backend_diagnostic(output))
+        if RENDER_ERROR.search(output) or not run.reason or "exited early" in run.reason:
+            diagnostic = "Renderer output:\n" + backend_diagnostic(output)
+        elif run.reason:
+            diagnostic = run.reason
+        if gpu_score(output, api) is not None:
+            lines.append("Renderer printed a partial score; it is not a completed benchmark.")
     overview = [f"{gpu.name} • {api} • {resolution}",
                 f"Elapsed: {run.elapsed:.1f}s",
                 "Software cutoffs:\n" + cutoff_text]
+    cpu_average = run.cpu_total / run.cpu_count if run.cpu_count else None
+    lines.append(f"CPU hottest sensor: mean {sensors.value_text(cpu_average, '°C')}, "
+                 f"peak {sensors.value_text(run.cpu_peak, '°C')}")
+    peak_gpu = max(run.gpu_peak.values(), default=None)
+    metrics = [("Peak CPU", sensors.value_text(run.cpu_peak, "°C")),
+               ("Average CPU", sensors.value_text(cpu_average, "°C")),
+               ("Elapsed", f"{run.elapsed:.1f}s")]
     for key, cutoff in limits.items():
-        _, average, peak = sensors.stats(run.frames, key)
+        average = run.gpu_total[key] / run.gpu_count[key] if key in run.gpu_count else None
+        peak = run.gpu_peak.get(key)
         item = (f"{current[key].label}: mean {sensors.value_text(average, '°C')}, "
                 f"peak {sensors.value_text(peak, '°C')}")
-        overview.append(item)
         lines.append(item)
+        if len(limits) == 1:
+            metrics.extend([("Average GPU", sensors.value_text(average, "°C")),
+                            ("Peak GPU", sensors.value_text(peak, "°C"))])
+        else:
+            overview.append(item)
+    if len(limits) != 1:
+        metrics.append(("Hottest GPU sensor peak", sensors.value_text(peak_gpu, "°C")))
     lines += [f"CSV: {csv_path}", f"Log: {logpath}",
               "Compare scores only with matching backend version, API, resolution, driver/settings and rendering mode.",
               "No automatic visual artifact detection or full VRAM validation. Driver errors are limited to renderer output."]
@@ -752,7 +814,8 @@ def graphics_test(repeat):
     try:
         gpu_window(frames=run.frames, summary=summary, overview="\n".join(overview),
                    score=score, score_label=("vkmark" if api == "Vulkan" else "glmark2") + " score",
-                   diagnostic=diagnostic)
+                   diagnostic=diagnostic, cpu_limit=cpu_limit, cpu_reference=reference,
+                   gpu_cutoff=common_gpu_cutoff(limits), metrics=metrics)
     except (ImportError, OSError, RuntimeError, ValueError):
         dialog("info", "Graphics result", summary)
     return 0 if status.startswith("COMPLETED") else 1
