@@ -5,8 +5,11 @@ root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
 for script in "$root/install.sh" "$root/uninstall.sh" "$root/tools/"*; do bash -n "$script"; done
 echo "Bash syntax passed."
 listing=$(bash "$root/tools/Tools" --list)
-grep -q "^Rescue " <<< "$listing"
-grep -q "^Sort " <<< "$listing"
+for command in Rescue Sort Mount DriveHealth ToolsUpdate ToolsRepair ToolsVersion; do
+    grep -q "^$command " <<< "$listing"
+done
+/usr/bin/python3 "$root/tests/test_drive_health.py"
+[[ $(bash "$root/tools/Tools" --version) == "$(cat "$root/VERSION")" ]]
 printf "0\n" | bash "$root/tools/Tools" >/dev/null
 echo "Menu discovery and exit passed."
 installed="${XDG_DATA_HOME:-$HOME/.local/share}/linux-workshop-toolkit/.venv/bin/organize"
