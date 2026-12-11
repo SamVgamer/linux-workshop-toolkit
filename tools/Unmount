@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Description: Safely unmount and detach a read-only recovery image.
+# Category: Data Recovery & File Management
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+exec /usr/bin/python3 "$root/support/image_unmount.py" "$@"
