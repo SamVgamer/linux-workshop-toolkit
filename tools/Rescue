@@ -11,7 +11,8 @@ for cmd in ddrescue lsblk blockdev sudo realpath df udisksctl; do
 done
 
 printf '\nLinux Workshop Toolkit - Rescue\n\n'
-lsblk -o NAME,PATH,SIZE,TYPE,MODEL,SERIAL,MOUNTPOINTS
+# Hide loop devices (including Snap mounts) and optical drives.
+lsblk -e 7,11 -o NAME,PATH,SIZE,TYPE,MODEL,SERIAL,MOUNTPOINTS
 printf '\n'
 read -er -p 'Source whole-disk device (e.g. /dev/sdb): ' source || exit 0
 [[ -n $source ]] || exit 0
