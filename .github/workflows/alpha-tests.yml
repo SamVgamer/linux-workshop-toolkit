@@ -25,6 +25,10 @@ jobs:
         run: |
           python3 tests/test_hardware_info.py
           python3 tests/test_tools_menu.py
+      - name: Test recovery safeguards and local file migration
+        run: |
+          command -v rsync || sudo apt-get install -y rsync
+          python3 tests/test_recovery_tools.py
       - name: Test bundled Organize rules and menu
         run: |
           python3 -m venv /tmp/lwt-ci
