@@ -30,6 +30,29 @@ class LauncherTests(unittest.TestCase):
         self.assertNotIn("StressTest",[t.name for t in tools])
         self.assertEqual(launcher.command(tools[0]),["/usr/bin/bash",str(tools[0].path)])
 
+    @unittest.skipIf(os.geteuid()==0,"Non-root GUI session required")
+    def test_sudo_wrapper_scope_and_noninteractive_mode(self):
+        # Replace only the absolute sudo executable in a disposable copy.
+        # Never invoke real sudo or ask for a password in this test.
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            fake=root/"fake-sudo"
+            fake.write_text("#!/bin/bash\nprintf '%s\\n' \"$@\"\n")
+            fake.chmod(0o700)
+            shim=root/"sudo"
+            shim.write_text((ROOT/"assets/gui-bin/sudo").read_text().replace("/usr/bin/sudo",str(fake)))
+            env={**os.environ,"LWT_UI_SOCKET":"/tmp/fixture","LWT_UI_TOKEN":"fixture"}
+            def args(*items,environment=env):
+                return subprocess.check_output(["/bin/bash",str(shim),*items],env=environment,text=True).splitlines()
+            self.assertEqual(args("-v"),["-A","-v"])
+            self.assertEqual(args("--","smartctl","-a","/dev/fixture"),["-A","--","smartctl","-a","/dev/fixture"])
+            self.assertEqual(args("-n","--","dmidecode"),["-n","--","dmidecode"])
+            self.assertEqual(args("--non-interactive","-v"),["--non-interactive","-v"])
+            self.assertEqual(args("-v",environment={**env,"LWT_UI_SOCKET":""}),["-v"])
+            askpass=(ROOT/"assets/gui-bin/askpass").read_text()
+            self.assertIn("exec /usr/bin/zenity --password",askpass)
+            self.assertNotIn("gui_bridge",askpass)
+
     def test_guided_dialog_parsing(self):
         parsed=bridge.parse_dialog(["--list","--title=Choose","--print-column=1",
                                     "--column=Device","--column=Status","--",
@@ -200,7 +223,8 @@ class LauncherTests(unittest.TestCase):
                 (root/name).mkdir(parents=True)
             (root/"VERSION").write_text("0.13.0-alpha\n")
             shutil.copy(ROOT/"tools/Tools",root/"tools/Tools")
-            shutil.copy(ROOT/"assets/gui-bin/zenity",root/"assets/gui-bin/zenity")
+            for helper in ("zenity","sudo","askpass"):
+                shutil.copy(ROOT/"assets/gui-bin"/helper,root/"assets/gui-bin"/helper)
             shutil.copy(ROOT/"support/gui_bridge.py",root/"support/gui_bridge.py")
             script=root/"tools/MemoryInfo"
             script.write_text("""#!/bin/bash
@@ -208,7 +232,9 @@ class LauncherTests(unittest.TestCase):
 # Menu: Memory Info
 # Category: Hardware & Diagnostics
 set -e
-choice=$(zenity --list --title=Select --column=Option --column=Details -- one First two Second)
+test -x "$SUDO_ASKPASS"
+[[ "$(command -v sudo)" == "$(dirname "$SUDO_ASKPASS")/sudo" ]]
+choice=$(zenity --list --title=Select --column=Option --column=Details -- one First two Second three Third four Fourth five Fifth six Sixth seven Seventh eight Eighth nine Ninth ten Tenth)
 [[ $choice == two ]]
 answer=$(zenity --entry --title=Confirm --text='Type FIXTURE to continue')
 [[ $answer == FIXTURE ]]
@@ -237,6 +263,7 @@ printf forbidden > "$(dirname "$0")/forbidden"
                     handled=set()
                     phase="report"
                     session_path=workflow.session.directory
+                    self.assertFalse(controller["terminal_expander"].get_expanded())
                     def tick():
                         nonlocal phase,session_path
                         try:
@@ -246,6 +273,8 @@ printf forbidden > "$(dirname "$0")/forbidden"
                                 if not state["active"]:
                                     self.assertEqual(state["returncode"],0,state["spawn_error"])
                                     self.assertEqual(workflow.mode,"report")
+                                    self.assertFalse(controller["terminal_expander"].get_expanded())
+                                    self.assertFalse(controller["workflow_actions"].get_visible())
                                     self.assertFalse(session_path.exists())
                                     self.assertEqual(handled,{"list","entry","question"})
                                     self.assertTrue(controller["sidebar"].get_sensitive())
@@ -258,9 +287,14 @@ printf forbidden > "$(dirname "$0")/forbidden"
                                 kind=workflow.controls.get("kind")
                                 if kind and kind not in handled:
                                     controls=workflow.controls
+                                    self.assertTrue(controller["workflow_actions"].get_visible())
+                                    self.assertIs(controls["accept"].get_parent(),controller["workflow_actions"])
+                                    self.assertFalse(controller["terminal_expander"].get_expanded())
                                     if kind=="list":
                                         self.assertFalse(controls["accept"].get_sensitive())
+                                        self.assertIs(controls["selection"].get_parent(),workflow.box)
                                         controls["selection"].select_row(controls["selection"].get_row_at_index(1))
+                                        self.assertTrue(controls["accept"].get_sensitive())
                                     if kind=="entry":
                                         controls["entry"].set_text("FIXTURE")
                                     handled.add(kind)
