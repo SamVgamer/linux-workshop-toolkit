@@ -8,10 +8,10 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Stable 1.1.0 candidate
+## Stable 1.1.0 — published
 
 - Approved promotion of the tested parallel engine; default four workers for new settings, saved preferences preserved. Engine API default remains one; Ask, Skip and identical-file skipping remain sequential.
-- Final parallel pause/resume/cancel and worker preference tests added. Stable candidate must pass CI before promotion.
+- Final parallel pause/resume/cancel and worker preference tests added. Stable candidate passed all automated checks in run 403 and was promoted to main at 744c8e133cc98ec3eaa12663a90484567e424884.
 - Hands-on benchmark results are in RELEASES.md and the public README. No private data retained.
 - Live worker adjustment, adaptive concurrency, filename caching and SMB offload deferred beyond this release.
 - Next feature milestones: Super Compress (1.2), then Super Recovery (1.3); Super Duplicate remains exploratory.
@@ -48,7 +48,7 @@ Updated: 2026-12-12 (AWST)
 - Previous SMB/GVFS unsupported-permission warning fix retained; verification, sync and deletion safeguards unchanged.
 
 ## Next session
-1. After stable promotion, select Stable in the channel selector and confirm installation; verify ToolsVersion reports 1.1.0. Close all other toolkit apps before updating.
+1. Stable 1.1.0 is published; select Stable in the channel selector and confirm installation; verify ToolsVersion reports 1.1.0. Close all other toolkit apps before updating.
 2. Test default startup sizing of all three desktop applications on actual GNOME displays; all key actions must be visible without manual expansion. Current sizing uses the smallest connected monitor, which may be conservative on mixed-resolution setups.
 3. Test Super Sort with disposable copies: extension toggle, rule library, catch-all, profile editing, preview, duplicate names, exclusions, copy and verified move; inspect logs. Test setup navigation and repeated console expand/collapse.
 4. Check Super Copy regression on SMB/GVFS, including permission warnings vs genuine failures. Do not use failing original drives.
