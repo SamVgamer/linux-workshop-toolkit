@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.3-alpha (hotfix)
+
+- Configure CPU and GPU software cutoffs independently for both graphics tools. Keep model-rated CPU reference and critical protection margins, and report CPU reference warnings separately from cutoff termination.
+- Display combined CPU/GPU temperature and utilization graphs and key temperature/time metrics. Thermal stops identify the triggering sensor, reading and cutoff; preserve the final watchdog sample and withhold partial benchmark scores.
+- Require readable CPU and selected GPU thermal sensors for monitored graphics workloads; add regression tests for independent cutoffs, exact stop readings and sensor loss. Vulkan completion and desktop layout still need hardware validation.
+
 ## 0.8.2-alpha (hotfix)
 
 - Move CPU and GPU benchmark scores and key result details above the sensor graphs, with expandable full reports and log paths below. Use a matching result banner for GPU results.
