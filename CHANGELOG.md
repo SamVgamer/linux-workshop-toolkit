@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1-alpha (development)
+
+- Use native sudo askpass for guided command authentication, without running the application as root or changing sudoers. Keep explicit noninteractive sudo calls unchanged; no password storage.
+- Keep command output collapsed during ordinary processing, simplify choice rows, remove nested selection scrollers, reset the page scroll on new prompts and pin Continue/Cancel below the content.
+- Align integrated report fields in a two-column grid; add tests for authentication helper scope and pinned action controls.
+
 ## 0.13.0-alpha (development)
 
 - Integrate the remaining toolkit workflows using a private per-command guided UI channel and native keyboard/screen configuration pages. Preserve all 29 commands, existing backends, typed confirmations, sudo, read-only checks and monitor cancellation logic.
