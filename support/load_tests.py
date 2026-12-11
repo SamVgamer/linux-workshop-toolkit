@@ -208,11 +208,9 @@ def memory_result(code, output, reason, requested):
         return "INCOMPLETE", "Memory allocation, locking or tool error."
     # Memtester may reduce its allocation when memory is scarce, or
     # continue without mlock. Do not report an unconditional full pass.
-    match = re.search(r"got\s+([0-9.]+)MB\s+\((\d+)\s+bytes\)", output, re.I)
+    match = re.search(r"got\s+([0-9.]+)MB\s+\((\d+)\s+bytes\),\s*trying mlock\s*\.\.\.\s*locked\.", output, re.I)
     if not match or int(match.group(2)) < requested * 1024 ** 2:
-        return "INCOMPLETE", "Requested allocation could not be confirmed."
-    if not re.search(r"trying mlock\s*\.\.\.\s*locked\.", output, re.I):
-        return "INCOMPLETE", "Memory locking could not be confirmed."
+        return "INCOMPLETE", "Requested locked allocation could not be confirmed."
     if not re.search(r"\bDone\.", output):
         return "INCOMPLETE", "Completion marker was not found."
     return "PASS", "No errors reported in the tested allocated memory."
@@ -240,15 +238,17 @@ def memory_test():
         raise RuntimeError("Available memory has decreased. Choose a smaller amount.")
     logpath = make_log("memory-test")
     print(f"Testing {requested} MiB. See live results with: tail -f {str(logpath)!r}", flush=True)
-    # GNU timeout is inside sudo so its watchdog can terminate memtester
-    # even when the foreground user cannot signal a root-owned process.
-    # Keep stdout in the user's private, already-open log file.
+    # Keep sudo in the terminal foreground so Ctrl+C can be relayed to
+    # the root-owned test. The independent timeout also bounds its lifetime.
+    reason = None
+    command = ["sudo", "-n", "--", "/usr/bin/env", "-u", "MEMTESTER_TEST_MASK", "LC_ALL=C",
+               "/usr/bin/timeout", "--foreground", "-s", "INT", "-k", "5s", "1200s",
+               "/usr/bin/memtester", str(requested) + "M", "1"]
     with logpath.open("wb") as log:
-        code, reason = run_bounded(
-            ["sudo", "-n", "--", "/usr/bin/env", "-u", "MEMTESTER_TEST_MASK", "LC_ALL=C",
-             "/usr/bin/timeout", "-s", "INT", "-k", "5s", "1200s",
-             "/usr/bin/memtester", str(requested) + "M", "1"],
-            log, 1230)
+        try:
+            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode
+        except KeyboardInterrupt:
+            code, reason = -1, "Cancelled; sudo forwards the terminal interrupt."
     output = logpath.read_text(errors="replace")
     if code == 124 or code == 137:
         reason = "Time limit reached or test was killed."
