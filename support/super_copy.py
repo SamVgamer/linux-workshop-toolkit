@@ -382,7 +382,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
         run=state["run"]
         data=run.snapshot()
         state["result"]=data
-        status.set_text("Paused" if data["paused"] else "Waiting for conflict decision" if data["conflict"] else data["phase"])
+        status.set_text("Cancelling…" if data["cancelled"] and not run.finished.is_set() else
+                        "Paused" if data["paused"] else "Waiting for conflict decision" if data["conflict"] else data["phase"])
         scanning=data["phase"]=="Scanning"
         copied=data["copied"]+data["inflight"]
         totals.set_text("Found "+size_text(data["total"]) if scanning else
@@ -432,7 +433,12 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
                       "skip_identical":duplicates.get_active(),"destination":str(target)}
             log=transfer.log_path(paths,target)
             try:
-                save_settings(selected)
+                # Avoid modifying a selected source settings file or a
+                # settings directory contained in a source tree.
+                settings_file=settings_path().resolve()
+                if not any(settings_file==p or p in settings_file.parents for p in
+                           (Path(raw).resolve() for raw in paths)):
+                    save_settings(selected)
             except (OSError,ValueError) as error:
                 print("Super Copy settings not saved: "+str(error),file=sys.stderr)
             run=transfer.Transfer(paths,target,log,selected["policy"],selected["verify"],selected["skip_identical"])
@@ -442,7 +448,6 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
             stack.set_visible_child_name("progress")
             run.start()
             state["timer"]=GLib.timeout_add(250,tick)
-            tick()
         except (OSError,ValueError,RuntimeError) as error:
             config_error.set_text(transfer.readable(error))
 
