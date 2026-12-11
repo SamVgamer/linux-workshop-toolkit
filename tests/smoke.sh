@@ -21,6 +21,9 @@ done
 /usr/bin/python3 "$root/tests/test_memory_recover.py"
 /usr/bin/python3 "$root/tests/test_launcher.py"
 /usr/bin/python3 "$root/tests/test_super_copy.py"
+/usr/bin/python3 "$root/tests/test_super_sort.py"
+! grep -q "^SuperSort " <<< "$listing"
+[[ $(bash "$root/tools/SuperSort" --version) == "$(cat "$root/VERSION")" ]]
 ! grep -q "^SuperCopy " <<< "$listing"
 [[ $(bash "$root/tools/SuperCopy" --version) == "$(cat "$root/VERSION")" ]]
 ! grep -q "^StressTest " <<< "$listing"
