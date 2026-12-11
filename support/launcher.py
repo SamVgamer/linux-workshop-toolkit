@@ -135,7 +135,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     installed_version=version(root)
     state={"category":"Overview","active":False,"tool":None,"checking":False,
            "restart":False,"returncode":None,"spawn_error":None,"native_page":None,
-           "recent":[],"last_query":None}
+           "recent":[],"last_query":None,"close_after":False,"close_dialog":None,
+           "spawn_ready":False,"cancel_pending":False}
     window=Gtk.ApplicationWindow(application=app)
     window.set_title("Linux Workshop Toolkit")
     window.set_default_size(1120,740)
@@ -157,6 +158,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         .lwt-choice-list { border: 1px solid alpha(currentColor,0.18); border-radius: 10px; }
         .lwt-choice-list row { border-radius: 7px; margin: 3px; }
         .lwt-choice-list row:not(:last-child) { border-bottom: 1px solid alpha(currentColor,0.10); }
+        .lwt-metric { padding: 10px 12px; border: 1px solid alpha(currentColor,0.15); border-radius: 10px; }
+        .lwt-table-row { padding: 4px 2px; }
         .lwt-result-good { background: #1672bd; color: white; padding: 12px; border-radius: 10px; }
         .lwt-result-warning { background: #e4b526; color: #191919; padding: 12px; border-radius: 10px; }
         .lwt-result-bad { background: #c92b35; color: white; padding: 12px; border-radius: 10px; }
@@ -283,10 +286,13 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     workflow_scroll=Gtk.ScrolledWindow(vexpand=True,hexpand=True)
     workflow_scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
     workflow_box=views.vertical(Gtk,12)
+    workflow_box.set_margin_end(14)
+    workflow_box.set_margin_bottom(10)
     workflow_scroll.set_child(workflow_box)
     console.append(workflow_scroll)
     workflow_actions=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=10)
     workflow_actions.set_visible(False)
+    workflow_actions.set_halign(Gtk.Align.END)
     console.append(workflow_actions)
     terminal_scroll=Gtk.ScrolledWindow(hexpand=True)
     terminal_scroll.set_min_content_height(180)
@@ -322,6 +328,11 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
 
     workflow=workflow_ui.Workflow(Gtk,GLib,window,workflow_box,terminal_expander,notify,workflow_actions,workflow_scroll)
 
+    def close_if_ready():
+        if state["close_after"] and not state["active"]:
+            window.close()
+        return False
+
     def set_busy(busy):
         state["active"]=busy
         sidebar.set_sensitive(not busy)
@@ -329,6 +340,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         native_back.set_sensitive(not busy)
         logs.set_sensitive(not busy)
         update.set_sensitive(not busy and not state["checking"] and not state["restart"])
+        if not busy and state["close_after"]:
+            GLib.idle_add(close_if_ready)
 
     def clear_native():
         page=state["native_page"]
@@ -343,6 +356,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     def finish(code,error=None):
         if workflow.session is not None:
             workflow.complete(code)
+        state["spawn_ready"]=False
+        state["cancel_pending"]=False
         set_busy(False)
         state["returncode"]=code
         state["spawn_error"]=error
@@ -376,7 +391,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     terminal.connect("child-exited",child_exited)
 
     def launch(tool,force_console=False):
-        if state["active"] or state["restart"]:
+        if state["active"] or state["restart"] or state["close_after"]:
             return
         if state["checking"] and tool.name=="ToolsUpdate":
             notify("An automatic update check is running.")
@@ -414,7 +429,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
                 stack.set_visible_child_name("browse")
                 notify("Could not open integrated view: "+str(error))
             return
-        state.update(tool=tool,returncode=None,spawn_error=None)
+        state.update(tool=tool,returncode=None,spawn_error=None,spawn_ready=False,cancel_pending=False)
         set_busy(True)
         terminal.reset(True,True)
         terminal.set_input_enabled(True)
@@ -435,8 +450,13 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             if error is not None or pid<0:
                 finish(1,"Could not start tool: "+str(error))
             elif state["active"]:
+                state["spawn_ready"]=True
                 console_status.set_text("Running")
                 interrupt.set_sensitive(True)
+                if state["cancel_pending"]:
+                    state["cancel_pending"]=False
+                    cancel_command(None)
+                    return
                 if terminal_expander.get_expanded():
                     terminal.grab_focus()
         try:
@@ -573,25 +593,85 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         if tool:
             launch(tool)
 
+    def cancel_command(_):
+        if not state["active"]:
+            return
+        if stack.get_visible_child_name()=="console":
+            if not workflow.cancel():
+                if state["spawn_ready"]:
+                    terminal.feed_child(b"\x03")
+                else:
+                    state["cancel_pending"]=True
+            interrupt.set_sensitive(False)
+            console_status.set_text("Cancellation requested; waiting for safe exit")
+        else:
+            page=state["native_page"]
+            controller=page.controller if page else None
+            monitor=(controller or {}).get("state",{}).get("monitor")
+            if monitor is not None:
+                monitor.request_cancel()
+            elif page is not None and state["tool"].name=="ScreenTest":
+                page.close()
+            # Information-only reads have no cancellable process: wait for
+            # their existing bounded collection to finish.
+        notify("Waiting for the current utility to finish safely…")
+
     def close_requested(_window):
-        if state["active"]:
-            message="A tool is still running. Finish or cancel it before closing the toolkit."
-            if stack.get_visible_child_name()=="console":
-                console_status.set_text(message)
-            notify(message)
+        if not state["active"]:
+            dialog=state["close_dialog"]
+            state["close_dialog"]=None
+            if dialog is not None:
+                dialog.destroy()
+            clear_native()
+            workflow.dispose()
+            return False
+        if state["close_after"]:
+            notify("Closing when the current utility finishes safely…")
             return True
-        clear_native()
-        workflow.dispose()
-        return False
+        if stack.get_visible_child_name()=="console" and workflow.session is not None and workflow.session.pending:
+            # Reject the outstanding selection or confirmation, then let
+            # the original command unwind normally.
+            state["close_after"]=True
+            cancel_command(None)
+            return True
+        if state["close_dialog"] is not None:
+            state["close_dialog"].present()
+            return True
+        is_management=state["tool"] is not None and state["tool"].name in ("ToolsUpdate","ToolsRepair")
+        is_info=stack.get_visible_child_name()=="native" and state["tool"].name not in ("CPUStressTest","CPUBenchmark","ScreenTest")
+        wait_only=is_management or is_info
+        dialog=Gtk.MessageDialog(transient_for=window,modal=True,
+                                 message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.NONE,
+                                 text="Close Workshop Toolkit?")
+        dialog.set_title("Close application")
+        dialog.set_property("secondary-text",
+            "The current operation will finish before the application closes." if wait_only else
+            "A utility is running. Request cancellation and close after it has safely stopped? Partial recovery files will be retained where supported.")
+        dialog.add_button("Keep open",Gtk.ResponseType.CANCEL)
+        dialog.add_button("Close when finished" if wait_only else "Cancel and close",Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        state["close_dialog"]=dialog
+        def response(obj,answer):
+            state["close_dialog"]=None
+            obj.destroy()
+            if answer!=Gtk.ResponseType.ACCEPT:
+                return
+            state["close_after"]=True
+            if state["active"]:
+                if wait_only:
+                    notify("Closing when the current utility finishes…")
+                else:
+                    cancel_command(None)
+            else:
+                GLib.idle_add(close_if_ready)
+        dialog.connect("response",response)
+        dialog.present()
+        return True
 
     back.connect("clicked",go_back)
     native_back.connect("clicked",go_back)
-    def cancel_command(_):
-        if state["active"] and stack.get_visible_child_name()=="console":
-            if not workflow.cancel():
-                terminal.feed_child(b"\x03")
-            console_status.set_text("Cancellation requested; waiting for safe exit")
     interrupt.connect("clicked",cancel_command)
+    workflow_actions.connect("notify::visible",lambda w,*_:interrupt.set_visible(not w.get_visible()))
     terminal_expander.connect("notify::expanded",lambda w,*_:terminal.grab_focus() if w.get_expanded() and state["active"] else None)
     logs.connect("clicked",open_logs)
     update.connect("clicked",request_update)
@@ -622,7 +702,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
                    "sidebar":sidebar,"rows":rows,"flow":flow,"stack":stack,
                    "back":back,"native_back":native_back,"update":update,"render":render,
                    "workflow":workflow,"interrupt":interrupt,"workflow_actions":workflow_actions,
-                   "workflow_scroll":workflow_scroll,"terminal_expander":terminal_expander}
+                   "workflow_scroll":workflow_scroll,"terminal_expander":terminal_expander,
+                   "close_requested":close_requested}
 
 
 def main():
