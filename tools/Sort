@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Description: Copy and categorise recovered files by type.
+set -euo pipefail
+umask 077
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+gui=0
+if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+    command -v zenity >/dev/null || { echo "Install Zenity: sudo apt install zenity" >&2; exit 1; }
+    gui=1
+fi
+die() {
+    printf "Sort: %s\n" "$*" >&2
+    if (( gui )); then zenity --error --title="Sort" --no-markup --text="$*" --width=480 || true; fi
+    exit 1
+}
+[[ $EUID -ne 0 ]] || die "Run as your normal user, not with sudo."
+config="${XDG_CONFIG_HOME:-$HOME/.config}/linux-workshop-toolkit/organize.yaml"
+[[ -f $config ]] || config="$root/config/organize.yaml"
+[[ -r $config ]] || die "Cannot read toolkit Organize configuration."
+if [[ -x $root/.venv/bin/organize ]]; then
+    organize="$root/.venv/bin/organize"
+elif command -v organize >/dev/null; then
+    organize=$(command -v organize)
+elif [[ -x $HOME/.local/bin/organize ]]; then
+    organize="$HOME/.local/bin/organize"
+else
+    die "Organize is missing. Run bash install.sh from the toolkit repository."
+fi
+printf "\nLinux Workshop Toolkit - Sort\n\n"
+if (( gui )); then
+    source=$(zenity --file-selection --directory --title="Sort - Select source directory") || exit 0
+    output=$(zenity --file-selection --directory --title="Sort - Select output directory") || exit 0
+else
+    read -er -p "Existing source directory: " source || exit 0
+    read -er -p "Existing output directory: " output || exit 0
+fi
+[[ -n $source && -n $output ]] || exit 0
+source=$(realpath -e -- "$source") || die "Source directory does not exist."
+output=$(realpath -e -- "$output") || die "Output directory does not exist."
+[[ -d $source && -r $source && -x $source ]] || die "Source must be a readable directory."
+[[ -d $output && -w $output && -x $output ]] || die "Output must be a writable directory."
+if [[ $source == / || $output == / || $source == "$output" || $output == "$source/"* || $source == "$output/"* ]]; then
+    die "Source and output must be separate, non-overlapping directories."
+fi
+# Avoid following a pre-existing category-directory symlink into the source.
+for category in Documents Spreadsheets Presentations Pictures Videos Audio Archives Email; do
+    [[ ! -L $output/$category ]] || die "Output category is a symbolic link: $category"
+done
+export RECOVERY_SOURCE="$source" RECOVERY_OUTPUT="$output"
+printf "Source: %s\nOutput: %s\nConfiguration: %s\n\n" "$source" "$output" "$config"
+"$organize" check "$config" || die "Organize configuration check failed."
+"$organize" sim "$config" || die "Simulation failed; no copy run was started."
+printf -v summary "Source: %s\n\nOutput: %s\n\nThe bundled rules copy files by category; originals are retained. Review the simulation in the terminal before continuing.\n\nStart copying?" "$source" "$output"
+if (( gui )); then
+    zenity --question --title="Sort - Confirm copy" --no-markup --width=540 --text="$summary" --ok-label="Copy files" --cancel-label="Cancel" || exit 0
+else
+    printf "%s\n" "$summary"
+    read -r -p "Type COPY to continue: " answer || exit 0
+    [[ $answer == COPY ]] || exit 0
+fi
+"$organize" run "$config" || die "Organize reported an error. Review the terminal output; some files may already have been copied."
+printf "\nSort finished. Review the summary above. Output: %s\n" "$output"
+if (( gui )); then
+    zenity --info --title="Sort finished" --no-markup --text="Copy run finished. Review the terminal summary for skipped files or errors." --width=480 || true
+fi
