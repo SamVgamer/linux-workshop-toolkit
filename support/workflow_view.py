@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import socket
 import socketserver
 import struct
 import tempfile
@@ -37,7 +38,7 @@ class Session:
             class Handler(socketserver.StreamRequestHandler):
                 def handle(self):
                     try:
-                        credentials = self.request.getsockopt(1,17,12) # Linux SO_PEERCRED
+                        credentials = self.request.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12)
                         if struct.unpack("3i",credentials)[1] != os.getuid():
                             return
                         raw = self.rfile.readline(bridge.MAX_MESSAGE+1)
@@ -60,6 +61,7 @@ class Session:
                                 try:
                                     session.callback(session,payload,reply)
                                 except Exception as exc:
+                                    session.pending=None
                                     print("Guided workflow error: "+str(exc),flush=True)
                                     reply(accepted=False)
                             return False
@@ -159,12 +161,16 @@ class Workflow:
             self.chooser.destroy()
             self.chooser=None
         handled=self.session.cancel()
+        if handled:
+            self.running("Cancelled — waiting for command to exit.")
         self.notify("Cancellation requested — waiting for the utility to exit.")
-        return handled
+        return handled or self.mode=="progress"
 
     def complete(self,code):
         self.dispose()
         if self.mode not in ("report","prompt-result"):
+            if self.mode=="prompt":
+                self.clear()
             self.box.append(views.label(self.Gtk,
                 "Command finished. Review its output below." if code==0 else
                 f"Command exited with status {code}. Review its output below.","heading"))
