@@ -168,6 +168,28 @@ class SortTests(unittest.TestCase):
                 try:
                     window,controls=copy_app.create_window(gtk_app,Gtk,GLib,Gio,Gdk,Pango,ROOT,sorter=sort_app)
                     window.present()
+                    def descendants(widget):
+                        yield widget
+                        child=widget.get_first_child()
+                        while child is not None:
+                            yield from descendants(child)
+                            child=child.get_next_sibling()
+                    customize=next(w for w in descendants(window) if isinstance(w,Gtk.Button)
+                                   and w.get_label()=="Customize…")
+                    customize.emit("clicked")
+                    windows=Gtk.Window.get_toplevels()
+                    dialog=next(windows.get_item(i) for i in range(windows.get_n_items())
+                                if isinstance(windows.get_item(i),Gtk.Dialog)
+                                and windows.get_item(i).get_title()=="Sorting profile")
+                    widgets=list(descendants(dialog))
+                    next(w for w in widgets if isinstance(w,Gtk.Button) and w.get_label()=="Clear rules").emit("clicked")
+                    next(w for w in widgets if isinstance(w,Gtk.Entry) and w.get_placeholder_text()=="Profile name").set_text("Test profile")
+                    next(w for w in widgets if isinstance(w,Gtk.Entry) and w.get_placeholder_text()=="e.g. jpg,png or invoice*.pdf").set_text("pdf")
+                    next(w for w in widgets if isinstance(w,Gtk.Entry) and w.get_placeholder_text()=="Destination folder, e.g. Documents/Invoices").set_text("Documents")
+                    next(w for w in widgets if isinstance(w,Gtk.Button) and w.get_label()=="Add rule").emit("clicked")
+                    dialog.response(Gtk.ResponseType.ACCEPT)
+                    self.assertEqual(controls["profile"]().name,"Test profile")
+                    self.assertEqual(len(rules.load_profiles()),1)
                     controls["add_paths"]([str(self.source)])
                     controls["destination"].set_text(str(self.dest))
                     self.assertEqual(controls["start"].get_label(),"Preview sort")
