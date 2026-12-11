@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.3-alpha (development)
+
+- Distinguish unsupported Unix permission changes on SMB/GVFS from actual transfer failures. Display a successful completion when this is the only warning, while retaining affected-file counts, errno, and detailed metadata warning records. Keep timestamps, other errors, omissions and retained move originals visible as warnings or incomplete results. No changes to copy, verification, sync or source-deletion safeguards.
+
 ## 0.14.2-alpha (development)
 
 - Fix Super Copy Move stopping on unsupported destination permission or timestamp operations, as encountered on GNOME-mounted SMB shares. Attempt each attribute independently; log explicit unsupported-operation errors as warnings while retaining verification, publication and sync requirements. Other metadata errors still stop Move before source removal.
