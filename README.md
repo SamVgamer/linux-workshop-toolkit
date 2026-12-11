@@ -2,7 +2,25 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.0.0 (first stable release).**
+**Current version: 1.1.0-alpha (Development).**
+
+## Performance example — Super Copy and Super Sort
+
+The shared parallel transfer engine introduced in **v1.1.0-alpha (Development)** can process up to 32 files concurrently. These preliminary hands-on results illustrate the effect of concurrency with SHA-256 verification enabled, without disabling no-overwrite safeguards.
+
+![Horizontal comparison of verified Super Copy and Super Sort throughput at 1, 4, 8, 16 and 32 workers](docs/transfer-performance.svg)
+
+| Concurrent workers | Super Copy elapsed | Super Copy MB/s | Super Sort elapsed | Super Sort MB/s |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 126s | 150 | 118s | 160 |
+| 4 | 60s | 315 | 64s | 295 |
+| 8 | 39s | 484 | 49s | 386 |
+| 16 | 25s | 756 | 27s | 700 |
+| 32 | 21s | 900 | 23s | 821 |
+
+**Test conditions:** approximately 18.89 GB across 6,625 files, Crucial T705 source to Crucial P3 destination, Copy mode, Keep All, identical-file skipping disabled, destination SHA-256 verification enabled. Super Sort renamed 4,408 conflicts per run. All runs reported zero errors or warnings. Throughput is estimated from displayed rounded data totals and elapsed times; worker counts follow the reported testing sequence. Best 32-worker Copy result was 21 seconds (repeat: 22 seconds). An 8-worker SMB-to-NVMe Copy run completed in 161 seconds (~117 MB/s).
+
+This is an illustrative single-system benchmark, not a controlled or independently reproduced performance guarantee. Filesystem caching, storage state, file sizes, network latency and hardware affect performance. Sort preview time is excluded. This Development build includes parallel transfers; the 1.0.1 stable engine remains sequential.
 
 ## Installation
 
