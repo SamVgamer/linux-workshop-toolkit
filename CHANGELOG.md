@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1-alpha (hotfix)
+
+- Fix Vulkan GPU selection: vkmark uses pipelineCacheUUID, not vulkaninfo's deviceUUID. Resolve the identifier through vkmark's device list, uniquely match vendor/device/name, reject ambiguous UUIDs, and confirm the renderer identity in results.
+- Show backend failure messages directly in the GPU result window and retain the backend selection UUID in the report.
+- Add regression tests with different physical-device and pipeline-cache UUIDs, duplicate identifiers, mismatches and diagnostic messages. Real graphics rendering still requires validation.
+
 ## 0.8.0-alpha (development)
 
 - Split the menu into six categories, rename StressTest to CPUStressTest, and retain the old command as a hidden compatibility alias.
