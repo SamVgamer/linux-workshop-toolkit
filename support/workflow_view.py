@@ -166,7 +166,7 @@ class Workflow:
         self.box.append(views.label(self.Gtk,message,"title-3"))
         spinner=self.Gtk.Spinner(spinning=True,halign=self.Gtk.Align.START)
         self.box.append(spinner)
-        self.box.append(views.label(self.Gtk,"Administrator authentication appears in a password dialog when needed. Expand command output to inspect detailed logs.",dim=True))
+        self.box.append(views.label(self.Gtk,"Working on the selected operation.",dim=True))
 
     def cancel(self):
         if self.session is None:
@@ -272,7 +272,8 @@ class Workflow:
         elif kind in ("entry","file-selection"):
             entry=Gtk.Entry(hexpand=True)
             entry.set_text(dialog.get("entry-text",""))
-            self.box.append(entry)
+            if kind!="file-selection":
+                self.box.append(entry)
             self.controls["entry"]=entry
             value=entry.get_text
             if kind=="file-selection":
@@ -311,7 +312,11 @@ class Workflow:
                             self.chooser=None
                     native.connect("response",response)
                     native.show()
-                self.box.append(views.action(Gtk,"Browse…",browse))
+                picker=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=8)
+                entry.set_hexpand(True)
+                picker.append(entry)
+                picker.append(views.action(Gtk,"Browse…",browse))
+                self.box.append(picker)
         elif kind not in ("question","info","warning","error","text-info"):
             self.session.pending=None
             reply(accepted=False)
@@ -337,17 +342,28 @@ class Workflow:
             controls.append(cancel)
         controls.set_visible(True)
         self.controls.update(accept=accept,cancel=cancel,kind=kind)
+        if entry is not None:
+            entry.connect("activate",lambda _:answer(True) if accept.get_sensitive() else None)
 
     def metrics(self,container,items):
         views.clear(container)
-        if items:
-            for title,value in items:
-                row=self.Gtk.Box(orientation=self.Gtk.Orientation.HORIZONTAL,spacing=10)
-                name=views.label(self.Gtk,str(title),dim=True)
-                name.set_hexpand(True)
-                row.append(name)
-                row.append(views.label(self.Gtk,str(value),"title-3"))
-                container.append(row)
+        if not items:
+            return
+        Gtk=self.Gtk
+        cards=Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE,homogeneous=True,
+                          min_children_per_line=1,max_children_per_line=3,
+                          column_spacing=10,row_spacing=10)
+        for title,value in items:
+            card=views.vertical(Gtk,4)
+            card.add_css_class("lwt-metric")
+            caption=views.label(Gtk,str(title),dim=True)
+            caption.set_max_width_chars(26)
+            card.append(caption)
+            result=views.label(Gtk,str(value),"title-2")
+            result.set_max_width_chars(25)
+            card.append(result)
+            cards.append(card)
+        container.append(cards)
 
     def table(self,container,rows):
         views.clear(container)
@@ -356,11 +372,14 @@ class Workflow:
         # Use a horizontal scroller on narrow displays; no clipped numeric columns.
         scroll=self.Gtk.ScrolledWindow()
         scroll.set_policy(self.Gtk.PolicyType.AUTOMATIC,self.Gtk.PolicyType.NEVER)
-        grid=self.Gtk.Grid(column_spacing=12,row_spacing=8)
+        grid=self.Gtk.Grid(column_spacing=16,row_spacing=8)
+        grid.set_margin_end(12)
         for y,row in enumerate(rows):
             for x,value in enumerate(row):
                 widget=views.label(self.Gtk,str(value),"heading" if y==0 else None)
                 widget.set_wrap(False)
+                widget.set_xalign(0 if x==0 or y==0 else 1)
+                widget.add_css_class("lwt-table-row")
                 grid.attach(widget,x,y,1,1)
         scroll.set_child(grid)
         scroll.set_propagate_natural_height(True)
@@ -368,15 +387,20 @@ class Workflow:
 
     def init_charts(self,charts):
         self.refreshers={}
-        self.chart_box=views.vertical(self.Gtk)
+        Gtk=self.Gtk
+        self.chart_box=Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE,homogeneous=True,
+                                   min_children_per_line=1,max_children_per_line=2,
+                                   column_spacing=14,row_spacing=14)
         self.box.append(self.chart_box)
         for title,group,unit,*thresholds in charts:
             cutoff=thresholds[0] if thresholds else None
             reference=thresholds[1] if len(thresholds)>1 else None
             panel,refresh=sensors.graph_panel(self.Gtk,title,group,unit,cutoff,reference)
-            panel.set_visible(False)
-            self.chart_box.append(panel)
-            self.refreshers[group]=(panel,refresh)
+            child=Gtk.FlowBoxChild()
+            child.set_child(panel)
+            self.chart_box.append(child)
+            child.set_visible(False)
+            self.refreshers[group]=(child,refresh)
 
     def update_charts(self,payload,replace=False):
         incoming=[]
@@ -432,6 +456,7 @@ class Workflow:
         self.console.set_expanded(False)
         status=payload.get("status")
         banner=views.label(Gtk,status or payload["title"],"title-1")
+        banner.set_xalign(.5 if status else 0)
         if status:
             banner.add_css_class("lwt-result-good" if status in ("PASS","COMPLETED","Good") else
                                  "lwt-result-bad" if status.startswith(("FAIL","Bad")) else "lwt-result-warning")
