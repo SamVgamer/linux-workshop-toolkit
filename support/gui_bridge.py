@@ -137,7 +137,7 @@ def report(title, summary="", *, sections=(), metrics=(), charts=(), frames=(), 
 
 def progress(title, detail, *, charts=(), frames=(), fraction=None, metrics=(), table=()):
     return exchange({"type":"progress","title":title,"detail":detail,"charts":charts,
-                     "frames":encode_frames(frames,charts),"fraction":fraction,
+                     "frames":encode_frames(frames[-3:],charts),"fraction":fraction,
                      "metrics":metrics,"table":table},timeout=3)
 
 
