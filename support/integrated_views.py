@@ -9,13 +9,14 @@ import threading
 import battery_health as battery
 import benchmark_tests as benchmark
 import hardware_info as hardware
+import interactive_tests as interactive
 import load_tests as load
 import sensor_info as sensors
 from file_transfer import make_log
 
 INTEGRATED = frozenset(("SystemInfo", "MemoryInfo", "DisplayInfo", "USBInfo",
                         "BatteryHealth", "SensorInfo", "CPUStressTest",
-                        "CPUBenchmark", "ToolsVersion"))
+                        "CPUBenchmark", "ToolsVersion", "KeyboardTest", "ScreenTest"))
 
 
 @dataclass
@@ -476,7 +477,14 @@ def cpu_page(Gtk,GLib,name,set_busy,notify):
                                "custom":custom,"error":error})
 
 
-def build_page(Gtk,GLib,name,root,set_busy,notify,standalone):
+def build_page(Gtk,GLib,name,root,set_busy,notify,standalone,window=None,Gdk=None,app=None,on_back=None):
+    if name=="KeyboardTest":
+        panel,dispose=interactive.keyboard_panel(Gtk,Gdk,window,on_back,integrated=True)
+        GLib.idle_add(lambda:(panel.grab_focus(),False)[1])
+        return Page(panel,dispose)
+    if name=="ScreenTest":
+        panel,dispose=interactive.screen_panel(app,Gtk,Gdk,window,set_busy,on_back,integrated=True)
+        return Page(panel,dispose)
     if name in ("CPUStressTest","CPUBenchmark"):
         return cpu_page(Gtk,GLib,name,set_busy,notify)
     if name=="SensorInfo":
