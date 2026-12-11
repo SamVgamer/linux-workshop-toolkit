@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1-alpha (hotfix)
+
+- Separate the automatic and model-rated thermal reference from the technician's custom software stop threshold. Preserve the 110°C software ceiling and a lower exposed CPU thermal-zone critical trip margin. Do not change hardware protections.
+- Show the reference separately, warn near and at the reference, and require confirmation when a custom threshold exceeds it. A higher threshold is not a safe operating rating.
+- Distinguish completed computational tests with thermal warnings from thermal cutoffs and tool failures. Add tests for threshold selection and result classification.
+
 ## 0.7.0-alpha (development)
 
 - Add SensorInfo, a read-only live sensor table with per-channel min/max, terminal snapshot and exportable CSV history.
