@@ -304,7 +304,7 @@ def stats(frames, key):
 PALETTE = [(0.30, .68, .98), (.98, .69, .31), (.38, .83, .63), (.79, .56, .96)]
 
 
-def graph_panel(Gtk, title, group, unit, cutoff=None):
+def graph_panel(Gtk, title, group, unit, cutoff=None, reference=None):
     """GTK/Cairo line chart. Every series has its own identifiable sensor."""
     outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
     heading = Gtk.Label(label=title, xalign=0)
@@ -328,12 +328,15 @@ def graph_panel(Gtk, title, group, unit, cutoff=None):
                 if s.key in r and r[s.key].value is not None]
         if cutoff is not None:
             vals.append(cutoff)
+        if reference is not None:
+            vals.append(reference)
         low = min(0., min(vals)) if vals else 0.
         high = max(1., max(vals)) if vals else 1.
-        if group == "usage":
+        if group in ("usage", "gpu_usage", "gpu_fan_pct"):
             high = max(high, 100.)
-        if group == "cpu_temp":
-            high = max(high, 100.)
+        if group in ("cpu_temp", "gpu_temp") and vals:
+            low = min(40., math.floor((min(vals)-5)/10)*10)
+            high = max(low+20., math.ceil((max(vals)+5)/10)*10)
         if high == low:
             high += 1.
         cr.select_font_face("Sans")
@@ -354,14 +357,15 @@ def graph_panel(Gtk, title, group, unit, cutoff=None):
         span = max(1., last-first)
         def xy(t, value):
             return (left+(t-first)/span*(right-left), bottom-(value-low)/(high-low)*(bottom-top))
-        if cutoff is not None:
-            _, y = xy(first, cutoff)
-            cr.set_source_rgb(.95, .4, .4)
-            cr.set_dash([5, 4])
-            cr.move_to(left, y)
-            cr.line_to(right, y)
-            cr.stroke()
-            cr.set_dash([])
+        for threshold, color in ((reference, (.98, .69, .31)), (cutoff, (.95, .4, .4))):
+            if threshold is not None:
+                _, y = xy(first, threshold)
+                cr.set_source_rgb(*color)
+                cr.set_dash([5, 4])
+                cr.move_to(left, y)
+                cr.line_to(right, y)
+                cr.stroke()
+                cr.set_dash([])
         for i, reading in enumerate(series):
             cr.set_source_rgb(*PALETTE[i])
             cr.set_line_width(1.8)
@@ -403,6 +407,10 @@ def graph_panel(Gtk, title, group, unit, cutoff=None):
             # Keep label text readable and correlate it with line colour.
             name = ("Blue", "Orange", "Green", "Purple")[i]
             lines.append(f"{name}: {reading.label} — {value_text(sample.value if sample else None, unit)}")
+        if reference is not None:
+            lines.append(f"Orange dashed: thermal reference {reference:g}°C")
+        if cutoff is not None:
+            lines.append(f"Red dashed: software cutoff {cutoff:g}°C")
         if total > len(series):
             lines.append(f"{total-len(series)} more channels in CSV")
         legend.set_text("\n".join(lines) or "No supported readings")
@@ -412,7 +420,7 @@ def graph_panel(Gtk, title, group, unit, cutoff=None):
     return outer, refresh
 
 
-def stress_graphs(Gtk, limit):
+def stress_graphs(Gtk, limit, reference=None):
     grid = Gtk.Grid(column_spacing=14, row_spacing=14, column_homogeneous=True)
     updates = []
     for i, (title, group, unit, cutoff) in enumerate([
@@ -422,7 +430,8 @@ def stress_graphs(Gtk, limit):
         ("Reported power (W)", "power", "W", None),
         ("Actual CPU usage (%)", "usage", "%", None),
     ]):
-        panel, update = graph_panel(Gtk, title, group, unit, cutoff)
+        panel, update = graph_panel(Gtk, title, group, unit, cutoff,
+                                    reference if group == "cpu_temp" else None)
         grid.attach(panel, i % 2, i // 2, 2 if i == 4 else 1, 1)
         updates.append(update)
     def refresh(frames):
