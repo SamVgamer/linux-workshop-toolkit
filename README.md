@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.9.0-alpha (development; not a stable release).**
+**Current version: 0.10.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.9.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.10.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -14,7 +14,7 @@ Open a terminal in the extracted directory and run:
 bash install.sh
 ```
 
-Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils, rsync, stress-ng, memtester, PulseAudio client tools, GTK Cairo bindings, vkmark, vulkan-tools, glmark2-x11, mesa-utils, sysbench and fio, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
+Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils, rsync, stress-ng, memtester, PulseAudio client tools, GTK Cairo bindings, vkmark, vulkan-tools, glmark2-x11, mesa-utils, sysbench, fio, TestDisk (PhotoRec), GCC and libc development headers, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
 
 The installer copies the default configuration automatically. Existing toolkit configuration is preserved. Existing commands in `~/.local/bin` are backed up only after you explicitly approve their replacement. Backups can be restored manually.
 
@@ -31,6 +31,7 @@ export PATH="$HOME/.local/bin:$PATH"
 | `Tools` | Interactive numbered category menu; discovers tools automatically |
 | `Sort` | Select source and output folders, preview and copy files into categories |
 | `Rescue` | Create a disk image using GNU ddrescue |
+| `Recover` | Carve files from a raw image into a fresh folder using PhotoRec |
 | `DriveHealth` | Drive Health: graphical SMART status and full report |
 | `BatteryHealth` | Battery Health: simple battery health, cycle count and condition rating |
 | `SystemInfo` | System hardware and operating system overview |
@@ -44,6 +45,7 @@ export PATH="$HOME/.local/bin:$PATH"
 | `CPUBenchmark` | Sysbench CPU throughput with selectable logical CPU set |
 | `GPUBenchmark` | Vulkan or verified Mesa GLX OpenGL performance score |
 | `StorageBenchmark` | Bounded sequential/random filesystem read/write benchmark using fio |
+| `MemoryBenchmark` | Memory transfer bandwidth and randomized dependent-access latency |
 | `MemoryTest` | Limited allocated-memory test using memtester |
 | `KeyboardTest` | Interactive local keyboard event test |
 | `ScreenTest` | Fullscreen solid colour inspection |
@@ -59,7 +61,7 @@ export PATH="$HOME/.local/bin:$PATH"
 | `Tools --version` | Show toolkit version |
 | `Tools --list` | Print tool descriptions without opening the menu |
 
-The menu groups the 27 primary utilities into Hardware & Diagnostics (7), Hardware Testing (5), Stress Testing (2), Benchmarks (3), Data Recovery & File Management (7), and Toolkit Management (3). The compatibility alias `StressTest` is installed but not duplicated in the menu.
+The menu groups the 29 primary utilities into Hardware & Diagnostics (7), Hardware Testing (5), Stress Testing (2), Benchmarks (4), Data Recovery & File Management (8), and Toolkit Management (3). The compatibility alias `StressTest` is installed but not duplicated in the menu.
 
 Graphical prompts use Zenity on desktop sessions; headless sessions use terminal prompts. File and directory choosers use short role-first titles and native confirmation buttons, with full selection instructions in the terminal. Live command output remains visible in the terminal.
 
@@ -149,6 +151,16 @@ Confirm the test size and write budget. A uniquely named private directory conta
 The eight fio workloads use direct I/O, libaio, one job and sequential 1 MiB or random 4 KiB I/O at queue depths 1 and 32. Sequential writes and reads cover the full file; random workloads stop after 15 seconds or at most one file-size of I/O, whichever comes first. The first sequential write initializes the file before any read. Four write workloads are each bounded to one file-size, so requested fio writes are at most 4/16/128 GiB, respectively, plus filesystem overhead and device write amplification. The extended sequential pass may expose cache exhaustion, but does not guarantee it. Writes request an end fsync; reported speed does not necessarily include flush time. Results depend on filesystem, hardware caches, encryption and concurrent activity, and are not directly comparable to raw-disk or different benchmark presets.
 
 The live GTK table and result window show decimal MB/s, IOPS, mean total I/O latency and P99 completion latency for each workload/direction. Live graphs derive interval measurements from fio cumulative JSON reports; unsupported temperature sensors are marked unavailable. Where safely mapped NVMe/drivetemp sensors are accessible without sudo, the benchmark uses a conservative 75°C software ceiling or a lower reported critical threshold minus 5°C. This is not a manufacturer rating. Previously readable sensor loss stops the workload. Each phase has a 30-minute watchdog. Cancel or Ctrl+C requests termination and cleanup. The log includes fio's final JSON statistics and a summary; the CSV retains up to the latest 1,800 samples (roughly 30 minutes at one-second intervals). Partial/failed runs are not reported as completed. Use `StorageBenchmark --text` for terminal progress/results (desktop selection prompts remain available).
+
+### Recover files from an image
+
+`Recover` prompts for a finished raw disk image and an existing writable output directory. Confirm once to scan the entire image with PhotoRec's whole-disk signature carving, default enabled file formats and corruption checks. No original-drive selector, sudo, mounting, or partition repair. It opens the source as a read-only regular-file descriptor and verifies its size and identity during the scan. PhotoRec receives the descriptor path, not a shell-expanded filename. A new private `Recovered-*` folder contains `recup_dir.*` subfolders, PhotoRec logs and the terminal transcript. The output may be on the same filesystem as an image file, but never on the physical drive from which the image was acquired. A free-space warning appears if the image is larger than the available space; a 512 MiB output reserve is checked periodically. This is not a guarantee against filling a disk during a burst of writes. Cancel retains partial files; incomplete sessions are not reported as successful. Review the recovered files, then use Sort on the recovery folder if desired. Never execute unknown carved files.
+
+Whole-image carving deliberately ignores partition boundaries; partition-specific PhotoRec recovery may do better with some filesystems. Original filenames and directory structure are generally not preserved. Fragmented, encrypted, overwritten and trimmed data may not recover. Known compressed/virtual image containers and special files are rejected; this is for raw ddrescue images, not arbitrary disk formats. The progress window shows elapsed time and recognizable PhotoRec pass/sector information, not a fabricated completion percentage. The original image must remain unchanged throughout.
+
+### Memory benchmarking
+
+`MemoryBenchmark` uses selectable CPU affinity and 64 MiB per worker, with 1–32 threads. Two 10-second sequential Sysbench memory phases measure read/write transfer throughput in MiB/s, not a universal peak DRAM bandwidth. A small bundled C helper is compiled in a temporary directory by the installed GCC compiler and measures single-thread randomized dependent loads through a 128 MiB working set with 64-byte spacing. The result in ns includes cache and TLB effects, not pure DRAM timings. Compare matching working sets, thread count, CPU, compiler and backend versions. Memory allocation limits, available-memory reserve, CPU sensor requirement, automatic/custom CPU cutoff, cancellation, stage watchdog, live graphs and CSV/log output are included. No root, no persistent binary, and no RAM integrity claim; use MemoryTest for that purpose.
 
 ### Updates and repair
 
