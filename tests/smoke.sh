@@ -20,6 +20,9 @@ done
 /usr/bin/python3 "$root/tests/test_storage_benchmark.py"
 /usr/bin/python3 "$root/tests/test_memory_recover.py"
 /usr/bin/python3 "$root/tests/test_launcher.py"
+/usr/bin/python3 "$root/tests/test_super_copy.py"
+! grep -q "^SuperCopy " <<< "$listing"
+[[ $(bash "$root/tools/SuperCopy" --version) == "$(cat "$root/VERSION")" ]]
 ! grep -q "^StressTest " <<< "$listing"
 [[ -f $root/tools/StressTest ]]
 [[ $(bash "$root/tools/Tools" --version) == "$(cat "$root/VERSION")" ]]
