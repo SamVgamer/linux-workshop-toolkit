@@ -844,7 +844,8 @@ def stress_test():
     return 0 if status.startswith("PASS") else 1
 
 
-def stress_result_window(status, summary, frames, limit, reference=None, title="Stress Test Result"):
+def stress_result_window(status, summary, frames, limit, reference=None, title="Stress Test Result",
+                         score=None, score_label=None):
     import gi
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, Gio, Gdk
@@ -871,13 +872,26 @@ def stress_result_window(status, summary, frames, limit, reference=None, title="
         banner = Gtk.Label(label=status)
         banner.add_css_class("stress-result")
         outer.append(banner)
+        if score is not None:
+            value = Gtk.Label(label=f"{score:,.2f}", selectable=True)
+            value.add_css_class("title-1")
+            outer.append(value)
+            caption = Gtk.Label(label=score_label or "Benchmark score")
+            caption.add_css_class("dim-label")
+            outer.append(caption)
         scroll = Gtk.ScrolledWindow(vexpand=True)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        overview = "\n".join(line for line in summary.splitlines() if line.startswith((
+            "CPU:", "Mode:", "Threads:", "CPU workers:", "Elapsed:", "Target load",
+            "Peak sampled CPU temperature:", "Average hottest CPU sample:",
+            "Thermal reference:", "Software cutoff:", "Cutoff:", "Stopped:")))
+        body.append(Gtk.Label(label=overview, xalign=0, wrap=True, selectable=True))
         charts, refresh = sensors.stress_graphs(Gtk, limit, reference)
         body.append(charts)
         refresh(frames)
-        detail = Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True)
-        body.append(detail)
+        report = Gtk.Expander(label="Full report, settings and log paths")
+        report.set_child(Gtk.Label(label=summary, xalign=0, wrap=True, selectable=True))
+        body.append(report)
         scroll.set_child(body)
         outer.append(scroll)
         close = Gtk.Button(label="Close")
