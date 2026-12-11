@@ -1,12 +1,20 @@
 # Development handover — Linux Workshop Toolkit
 
-Updated: 2026-12-11 (AWST)
+Updated: 2026-12-12 (AWST)
 
 ## Start here in every new development chat
 - Read this file, WORKFLOW.md, RELEASES.md, README.md and CHANGELOG.md from the current stable branch or active development branch.
 - Inspect actual branch heads, VERSION, source and CI results before claiming work is complete. GitHub is the source of truth, not chat history.
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
+
+## Stable 1.1.0 candidate
+
+- Approved promotion of the tested parallel engine; default four workers for new settings, saved preferences preserved. Engine API default remains one; Ask, Skip and identical-file skipping remain sequential.
+- Final parallel pause/resume/cancel and worker preference tests added. Stable candidate must pass CI before promotion.
+- Hands-on benchmark results are in RELEASES.md and the public README. No private data retained.
+- Live worker adjustment, adaptive concurrency, filename caching and SMB offload deferred beyond this release.
+- Next feature milestones: Super Compress (1.2), then Super Recovery (1.3); Super Duplicate remains exploratory.
 
 ## Published channel checkpoint — 2026-12-11
 - Stable 1.0.1 published on main at 50165d26739bbb566a862d6207b46ee0d838fb5d; [run 388](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48812732981) passed. Includes channel selector only, retains stable sequential transfer engine.
@@ -21,7 +29,7 @@ Updated: 2026-12-11 (AWST)
 - Stable migration requires running the main branch installer once; future stable updates use ToolsUpdate.
 - .deb packaging on hold indefinitely. v1.1 focuses on shared transfer performance and release channel selection.
 - Parallel engine checkpoint 43a566be9c7e5b2a54111725cea7b8baa2c50464 passed run 385; configurable 1–32 workers, default 1; interactive/duplicate-sensitive modes remain sequential. Real storage benchmarking pending.
-- Channel selector implementation in development: Stable/main, Beta/beta, Development/alpha; installed VERSION determines active channel, switches require confirmation, target suffix validated. Stable 1.0.1 maintenance candidate includes channel selector only; validate its exact commit before promotion. Development 1.1.0-alpha passed run 387; alpha publication pending. Beta remains unpublished.
+- Channel selector implementation in development: Stable/main, Beta/beta, Development/alpha; installed VERSION determines active channel, switches require confirmation, target suffix validated. Stable compatibility backport and channel publication must be tested before advertising availability.
 
 ## Completed in 0.16.0-alpha
 - Optional extension subfolders in sorting profiles; uppercase names, NO_EXTENSION bucket, legacy profiles unchanged by default.
@@ -40,7 +48,7 @@ Updated: 2026-12-11 (AWST)
 - Previous SMB/GVFS unsupported-permission warning fix retained; verification, sync and deletion safeguards unchanged.
 
 ## Next session
-1. Existing alpha users run the stable main installer once and confirm ToolsVersion reports 1.0.0. Subsequent stable updates use ToolsUpdate.
+1. After stable promotion, select Stable in the channel selector and confirm installation; verify ToolsVersion reports 1.1.0. Close all other toolkit apps before updating.
 2. Test default startup sizing of all three desktop applications on actual GNOME displays; all key actions must be visible without manual expansion. Current sizing uses the smallest connected monitor, which may be conservative on mixed-resolution setups.
 3. Test Super Sort with disposable copies: extension toggle, rule library, catch-all, profile editing, preview, duplicate names, exclusions, copy and verified move; inspect logs. Test setup navigation and repeated console expand/collapse.
 4. Check Super Copy regression on SMB/GVFS, including permission warnings vs genuine failures. Do not use failing original drives.

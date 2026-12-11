@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.0.1 (stable maintenance release).**
+**Current version: 1.1.0 (stable).**
 
 ## Performance example — Super Copy and Super Sort
 
@@ -20,11 +20,11 @@ The shared parallel transfer engine introduced in **v1.1.0-alpha (Development)**
 
 **Test conditions:** approximately 18.89 GB across 6,625 files, Crucial T705 source to Crucial P3 destination, Copy mode, Keep All, identical-file skipping disabled, destination SHA-256 verification enabled. Super Sort renamed 4,408 conflicts per run. All runs reported zero errors or warnings. Throughput is estimated from displayed rounded data totals and elapsed times; worker counts follow the reported testing sequence. Best 32-worker Copy result was 21 seconds (repeat: 22 seconds). An 8-worker SMB-to-NVMe Copy run completed in 161 seconds (~117 MB/s).
 
-This is an illustrative single-system benchmark, not a controlled or independently reproduced performance guarantee. Filesystem caching, storage state, file sizes, network latency and hardware affect performance. Sort preview time is excluded. Parallel transfers are currently available on the Development channel, not the 1.0.1 stable engine.
+This is an illustrative single-system benchmark, not a controlled or independently reproduced performance guarantee. Filesystem caching, storage state, file sizes, network latency and hardware affect performance. Sort preview time is excluded. Parallel transfers are available in stable 1.1.0. Select 1–32 concurrent files; the default is four for new settings, and saved preferences are retained. Ask, Skip and identical-file skipping use one worker to preserve policy ordering.
 
 ## Installation
 
-Download and extract the [stable branch ZIP](https://github.com/SamVgamer/linux-workshop-toolkit/archive/refs/heads/main.zip), or clone the repository and check out `main`. Existing alpha users must run this installer once to migrate to the stable update channel; the old alpha updater accepts only alpha versions. Existing user configuration is retained.
+Download and extract the [stable branch ZIP](https://github.com/SamVgamer/linux-workshop-toolkit/archive/refs/heads/main.zip), or clone the repository and check out `main`. Users on 1.0.1 or newer can select Stable in Workshop Toolkit and check for updates; older alpha versions may require this installer once. Existing user configuration is retained.
 
 Open a terminal in the extracted directory and run:
 
@@ -99,7 +99,7 @@ All three desktop applications choose initial logical-pixel sizes based on attac
 | `DataTransfer` | Copy into an empty destination with Rsync and logs |
 | `Verify` | Verify file contents and directory entries with SHA-256 |
 | `Unmount` | Detach user-created read-only UDisks images |
-| `ToolsUpdate` | Check the installed release channel or explicitly switch after confirmation |
+| `ToolsUpdate` | Check the stable update channel and install after confirmation |
 | `ToolsRepair` | Reinstall toolkit files from the local cached package |
 | `ToolsVersion` | Show version and installation directory |
 | `Tools --version` | Show toolkit version |

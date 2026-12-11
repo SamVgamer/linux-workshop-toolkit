@@ -1,9 +1,21 @@
 # Changelog
 
+## 1.1.0 (stable)
+
+- Promote the shared verified parallel transfer engine for Super Copy and Super Sort, with 1–32 configurable workers and aggregate progress.
+- Default to four workers for new settings; preserve saved choices. Interactive and duplicate-sensitive conflict policies remain sequential.
+- Preserve release channel switching and all verification, no-overwrite and source removal safeguards.
+- Add final parallel cancellation, pause/resume and worker preference regression tests. Defer adaptive concurrency, live adjustment and other optimisations.
+
 ## 1.0.1 (stable maintenance)
 
-- Add opt-in release channel selection and confirmed switches. Stable remains the default.
-- Retain the v1.0.0 transfer engine; parallel transfers remain development-only.
+- Add explicit release channel selection and confirmed switching while retaining the sequential transfer engine.
+
+## 1.1.0-alpha — development
+
+- Shared bounded parallel transfers, aggregate progress and configurable concurrency.
+- Opt-in release channel selection and confirmed switches; stable remains default for normal installations.
+
 
 ## 1.0.0 (stable)
 

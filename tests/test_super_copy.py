@@ -38,6 +38,102 @@ class EngineTests(unittest.TestCase):
     def records(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
+    def test_parallel_copy_and_move_collisions(self):
+        import json
+        roots=[]
+        for i in range(12):
+            folder=self.root/("parallel-"+str(i))
+            folder.mkdir()
+            path=folder/"same.bin"
+            path.write_bytes(bytes([i])*65536)
+            roots.append(path)
+        result=self.run_job(sources=roots,workers=4,move=True)
+        self.assertEqual(result["phase"],"Completed",result)
+        self.assertEqual(result["done"],12)
+        self.assertEqual(result["verified"],12*65536)
+        self.assertEqual(result["moved_files"],12)
+        self.assertEqual(result["inflight"],0)
+        self.assertEqual(result["verify_inflight"],0)
+        self.assertEqual(result["active_workers"],0)
+        self.assertEqual(result["renamed"],11)
+        self.assertEqual({p.read_bytes()[0] for p in self.dest.iterdir()},set(range(12)))
+        self.assertFalse(any(p.exists() for p in roots))
+        for line in self.log.read_text().splitlines():
+            json.loads(line)
+
+    def test_parallel_failure_retains_unverified_sources(self):
+        roots=[]
+        for i in range(8):
+            p=self.source/("file-"+str(i))
+            p.write_bytes(b"test")
+            roots.append(p)
+        with patch.object(engine,"digest_fd",return_value="bad-digest"):
+            result=self.run_job(sources=roots,workers=4,move=True)
+        self.assertEqual(result["phase"],"Incomplete",result)
+        self.assertTrue(all(p.exists() for p in roots))
+        self.assertEqual(list(self.dest.iterdir()),[])
+        self.assertEqual(result["active_workers"],0)
+
+    def test_parallel_pause_resume_and_cancel(self):
+        import threading
+        entered=threading.Barrier(5)
+        release=threading.Event()
+        second_release=threading.Event()
+        sequence=iter(range(8))
+        real_digest=engine.digest_fd
+        roots=[]
+        for i in range(8):
+            p=self.source/("pause-"+str(i))
+            p.write_bytes(b"test"*16384)
+            roots.append(p)
+        run=engine.Transfer(roots,self.dest,self.log,workers=4,move=True)
+        def controlled(fd,checkpoint,progress=lambda n:None):
+            index=next(sequence)
+            entered.wait(timeout=10)
+            if not (release if index<4 else second_release).wait(10):
+                raise RuntimeError("Test gate timed out")
+            return real_digest(fd,checkpoint,progress)
+        with patch.object(engine,"digest_fd",side_effect=controlled):
+            run.start()
+            try:
+                entered.wait(timeout=10)
+                run.set_paused(True)
+                release.set()
+                time.sleep(.1)
+                self.assertEqual(run.snapshot()["active_workers"],4)
+                self.assertEqual(run.snapshot()["done"],0)
+                self.assertTrue(all(p.exists() for p in roots))
+                run.set_paused(False)
+                # The second batch waits at the same barrier; cancel before
+                # releasing it to ensure remaining originals stay intact.
+                entered.wait(timeout=10)
+                run.request_cancel()
+            finally:
+                run.request_cancel()
+                release.set()
+                second_release.set()
+                run.thread.join(15)
+        self.assertTrue(run.finished.is_set())
+        result=run.snapshot()
+        self.assertEqual(result["phase"],"Cancelled",result)
+        self.assertEqual(result["moved_files"],4)
+        self.assertEqual(result["active_workers"],0)
+        self.assertEqual(len(list(self.dest.iterdir())),4)
+        self.assertEqual(sum(p.exists() for p in roots),4)
+
+    def test_worker_settings_default_and_preservation(self):
+        settings=self.root/"worker-settings.json"
+        self.assertEqual(app.load_settings(settings)["workers"],4)
+        app.save_settings({"workers":32},settings)
+        self.assertEqual(app.load_settings(settings)["workers"],32)
+        app.save_settings({"workers":1},settings)
+        self.assertEqual(app.load_settings(settings)["workers"],1)
+
+    def test_parallel_policy_fallback(self):
+        for options in ({"policy":"ask"},{"skip_identical":True}):
+            run=engine.Transfer([self.source],self.dest,self.log,workers=8,**options)
+            self.assertEqual(run.workers,1)
+
     def test_real_copy_with_keep_all_and_sha256(self):
         content=b"new content"*100
         path=self.source/"Report.pdf"
