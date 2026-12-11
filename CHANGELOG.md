@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0-alpha (development)
+
+- Add a unified native GTK4 launcher with six-category navigation, overview shortcuts, global search and a real embedded VTE terminal for the existing tools.
+- Make `Tools` open the graphical launcher in an interactive graphical session; preserve `Tools --cli`, explicit `--gui`, listings, version reporting and individual commands. Share one dynamic catalogue across both interfaces.
+- Preserve interactive confirmations and sudo prompts; prevent normal launcher close while a child command is running. Keep the existing periodic update policy without auto-installation. Add a per-user application-menu entry and icon, including repair and uninstall integration.
+- Add GUI/PTY integration tests, shared catalogue and search tests, and desktop-entry ownership checks. No changes to the 29 existing utility implementations; `.deb` packaging remains a release-candidate task.
+
 ## 0.10.0-alpha (development)
 
 - Add Recover: select a raw image and output folder; run whole-image PhotoRec carving in a unique output directory, with source-identity checks, space reserve, progress, cancellation and preserved partial files/logs.
