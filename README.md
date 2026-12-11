@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.8.3-alpha (development; not a stable release).**
+**Current version: 0.9.0-alpha (development; not a stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.8.3-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.9.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
 
 Open a terminal in the extracted directory and run:
 
@@ -14,7 +14,7 @@ Open a terminal in the extracted directory and run:
 bash install.sh
 ```
 
-Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils, rsync, stress-ng, memtester, PulseAudio client tools, GTK Cairo bindings, vkmark, vulkan-tools, glmark2-x11, mesa-utils and sysbench, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
+Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils, rsync, stress-ng, memtester, PulseAudio client tools, GTK Cairo bindings, vkmark, vulkan-tools, glmark2-x11, mesa-utils, sysbench and fio, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
 
 The installer copies the default configuration automatically. Existing toolkit configuration is preserved. Existing commands in `~/.local/bin` are backed up only after you explicitly approve their replacement. Backups can be restored manually.
 
@@ -43,6 +43,7 @@ export PATH="$HOME/.local/bin:$PATH"
 | `GPUStressTest` | Timed continuous Vulkan rendering, GPU telemetry and logs |
 | `CPUBenchmark` | Sysbench CPU throughput with selectable logical CPU set |
 | `GPUBenchmark` | Vulkan or verified Mesa GLX OpenGL performance score |
+| `StorageBenchmark` | Bounded sequential/random filesystem read/write benchmark using fio |
 | `MemoryTest` | Limited allocated-memory test using memtester |
 | `KeyboardTest` | Interactive local keyboard event test |
 | `ScreenTest` | Fullscreen solid colour inspection |
@@ -58,7 +59,7 @@ export PATH="$HOME/.local/bin:$PATH"
 | `Tools --version` | Show toolkit version |
 | `Tools --list` | Print tool descriptions without opening the menu |
 
-The menu groups the 26 primary utilities into Hardware & Diagnostics (7), Hardware Testing (5), Stress Testing (2), Benchmarks (2), Data Recovery & File Management (7), and Toolkit Management (3). The compatibility alias `StressTest` is installed but not duplicated in the menu.
+The menu groups the 27 primary utilities into Hardware & Diagnostics (7), Hardware Testing (5), Stress Testing (2), Benchmarks (3), Data Recovery & File Management (7), and Toolkit Management (3). The compatibility alias `StressTest` is installed but not duplicated in the menu.
 
 Graphical prompts use Zenity on desktop sessions; headless sessions use terminal prompts. File and directory choosers use short role-first titles and native confirmation buttons, with full selection instructions in the terminal. Live command output remains visible in the terminal.
 
@@ -138,6 +139,16 @@ Use a normal graphical desktop session with existing working graphics drivers. G
 - **CPUBenchmark:** runs a 30-second Sysbench CPU test with a prime limit of 20000, at full load on the selected logical CPU set. Supports single logical CPU, all logical CPUs, physical-core representatives or custom set. Uses the CPU stress monitor, thermal reference, configurable cutoff and cancellation. Reports completed events per second, selected CPU count, hardware identity, backend version and sensor history. Compare matching settings; a benchmark score is not a stability certification.
 
 The CPU and GPU result windows put the benchmark score and essential test details above the graphs; the full report, settings and log paths are expandable below. GPU graphs only display groups with actual readings, and other reported fans (including shared system cooling on laptops) are identified separately from selected-GPU fans. Missing readings are not treated as zero. CSV history and full logs are saved locally. Failed graphics runs show the actual renderer diagnostic before the graphs. Readings depend on the kernel and graphics driver. AMD hwmon and accessible NVIDIA SMI sensors are supported where available; some Intel and other GPUs lack temperature or activity readings. Driver error reporting is limited to renderer output, not all kernel events. GPU rendering and GUI paths require real hardware validation, even when the synthetic regression tests pass. No GPU tests run automatically.
+
+### Storage benchmarking
+
+`StorageBenchmark` measures a selected writable folder on a mounted local block-backed filesystem, not raw sectors. Choose Quick (1 GiB), Standard (4 GiB), or Extended (32 GiB). The tool displays the resolved filesystem, backing devices, model, transport and associated PCIe/USB link rates when reported. Ambiguous filesystem/device mappings, virtual images, network shares, RAM disks and read-only mounts are excluded. Some Btrfs/FUSE mounts and filesystems without direct I/O support are not supported in this alpha; FAT32 is limited to Quick. No root privileges or raw block-device I/O.
+
+Confirm the test size and write budget. A uniquely named private directory contains an exclusively created temporary file. The tool verifies mount, directory and file identity before each workload and periodically while running, reserves at least 1 GiB of free space, and deletes only its own file and empty scratch directory after normal completion, cancellation or handled failure. Never benchmark a failing recovery drive or unbacked irreplaceable data. Abrupt power loss or forced termination can leave a scratch directory; remove only the identified temporary test data after confirming no benchmark is running. A cleanup error is reported rather than recursively deleting anything.
+
+The eight fio workloads use direct I/O, libaio, one job and sequential 1 MiB or random 4 KiB I/O at queue depths 1 and 32. Sequential writes and reads cover the full file; random workloads stop after 15 seconds or at most one file-size of I/O, whichever comes first. The first sequential write initializes the file before any read. Four write workloads are each bounded to one file-size, so requested fio writes are at most 4/16/128 GiB, respectively, plus filesystem overhead and device write amplification. The extended sequential pass may expose cache exhaustion, but does not guarantee it. Writes request an end fsync; reported speed does not necessarily include flush time. Results depend on filesystem, hardware caches, encryption and concurrent activity, and are not directly comparable to raw-disk or different benchmark presets.
+
+The live GTK table and result window show decimal MB/s, IOPS, mean total I/O latency and P99 completion latency for each workload/direction. Live graphs derive interval measurements from fio cumulative JSON reports; unsupported temperature sensors are marked unavailable. Where safely mapped NVMe/drivetemp sensors are accessible without sudo, the benchmark uses a conservative 75°C software ceiling or a lower reported critical threshold minus 5°C. This is not a manufacturer rating. Previously readable sensor loss stops the workload. Each phase has a 30-minute watchdog. Cancel or Ctrl+C requests termination and cleanup. The log includes fio's final JSON statistics and a summary; the CSV retains up to the latest 1,800 samples (roughly 30 minutes at one-second intervals). Partial/failed runs are not reported as completed. Use `StorageBenchmark --text` for terminal progress/results (desktop selection prompts remain available).
 
 ### Updates and repair
 
