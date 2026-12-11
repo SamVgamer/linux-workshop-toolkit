@@ -73,6 +73,23 @@ def duration_text(value):
     return f"{h}h {m:02d}m" if h else f"{m}m {s:02d}s" if m else f"{s}s"
 
 
+def result_status(data,moving=False):
+    """Distinguish unsupported Unix permissions from other job warnings.
+
+    Do not downgrade actual errors, timestamp loss, omitted entries or
+    retained move originals to a successful result.
+    """
+    phase=data["phase"]
+    unsupported=data.get("unsupported_permissions",0)
+    permission_only=(phase=="Completed with warnings" and unsupported>0
+                     and data["warnings"]==unsupported and not data["errors"]
+                     and not data["excluded"] and
+                     not (moving and (data["skipped"] or data["retained_dirs"])))
+    if permission_only:
+        return "Completed",True
+    return phase,phase=="Completed"
+
+
 def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
     settings=load_settings()
     sources=[]
@@ -363,8 +380,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
 
     def show_result(data):
         clear(result_body)
-        ok=data["phase"]=="Completed"
-        banner=text(data["phase"],"title-1")
+        status_text,ok=result_status(data,state["run"].move)
+        banner=text(status_text,"title-1")
         banner.set_xalign(.5)
         banner.add_css_class("sc-success" if ok else "sc-warning")
         result_body.append(banner)
@@ -376,8 +393,10 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
                             ("Conflicts renamed",str(data["renamed"])),
                             ("Files skipped",str(data["skipped"])),
                             ("Unsupported entries excluded",str(data["excluded"])),
-                            ("Metadata warnings",str(data["metadata_warnings"])),
-                            ("Errors / warnings",f'{data["errors"]} / {data["warnings"]}'),
+                            ("Unsupported Unix permissions",str(data["unsupported_permissions"])),
+                            ("Other metadata warnings",str(data["metadata_warnings"]-data["unsupported_permissions"])),
+                            ("Transfer errors",str(data["errors"])),
+                            ("Other warnings",str(data["warnings"]-data["unsupported_permissions"])),
                             ("Elapsed",duration_text(data["elapsed"]))]
         if state["run"].move:
             rows[2]=("Files transferred",str(data["done"]-data["skipped"]))
@@ -391,8 +410,12 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None):
             line.append(text(value,"heading"))
             summary.append(line)
         result_body.append(summary)
-        if data["metadata_warnings"]:
-            result_body.append(text("Some permissions or timestamps could not be preserved. See the transfer log for the affected files.",dim=True))
+        if data["unsupported_permissions"]:
+            result_body.append(text(
+                f'{data["unsupported_permissions"]:,} file(s): destination does not support setting Unix permissions. '
+                "File contents are unaffected by this metadata limitation. Details are retained in the log.",dim=True))
+        if data["metadata_warnings"]>data["unsupported_permissions"]:
+            result_body.append(text("Other permissions or timestamps could not be preserved. See the transfer log for the affected files.",dim=True))
         if data["reason"]:
             reason=text(transfer.readable(data["reason"]))
             reason.set_selectable(True)
