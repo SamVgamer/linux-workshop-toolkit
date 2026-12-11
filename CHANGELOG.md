@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.3-alpha (development)
+
+- Stress Test now offers Automatic CPU-specific thermal ceilings and explicit technician-verified custom cutoffs; 90°C is only the automatic fallback when no usable limit is exposed.
+- Read supported CPU thermal limits, use the lowest reported ceiling, and retain a 5°C margin below CPU thermal-zone critical trips. Do not change firmware protection settings.
+- Warn within 5°C of the selected cutoff; stop at the selected cutoff or loss of all supported temperature readings.
+- Display average sampled hottest CPU temperature, reported policy clock speeds and exposed thermal-throttle counter changes in the live window and result log. Requested clock readings and counter availability are labelled honestly.
+- Add fixture tests for thermal limit discovery, custom limits, warnings, telemetry and cutoff behavior. Actual hardware validation remains necessary.
+
 ## 0.6.2-alpha (development)
 
 - Add live GTK CPU stress progress with current and peak sampled temperature, the 90°C stop threshold, elapsed time and cancellation.
