@@ -3,4 +3,4 @@
 # through the toolkit's dialog socket, PTY, environment, or log.
 set -euo pipefail
 [[ $EUID -ne 0 ]] || exit 1
-exec /usr/bin/zenity --password --title="Linux Workshop Toolkit - Administrator authentication"
+exec /usr/bin/zenity --password --title="Administrator access"
