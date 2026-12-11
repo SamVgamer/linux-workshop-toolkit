@@ -115,7 +115,8 @@ def config_file():
 
 def read_json(path):
     path=Path(path)
-    with path.open("rb") as handle:
+    fd=os.open(path,transfer.FILE_FLAGS)
+    with os.fdopen(fd,"rb") as handle:
         if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
             raise ValueError("Choose a regular JSON file.")
         raw=handle.read(1024*1024+1)
