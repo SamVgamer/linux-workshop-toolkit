@@ -6,14 +6,14 @@ Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+).
 ## Branches and release workflow
 - main: preserve stable/default branch; do not promote alpha work without agreement.
 - development/vX.Y.Z-alpha: version-specific development branch; preserve previous checkpoints.
-- alpha: advertised pre-release channel used by ToolsUpdate.
+- alpha: legacy pre-release channel; stable installations check main. Existing alpha installations migrate using the stable installer once.
 - Approval of a release scope authorizes implementation, regression testing, in-scope fixes, promotion of validated alpha code and handover closeout without intermediate approval requests. Stop only for material unresolved scope, safety issues or unavailable validation.
 - Start from the latest verified alpha code and inspect current branch heads before editing. Keep changes scoped; preserve prior behavior unless explicitly approved.
 - Maintain VERSION, README.md, CHANGELOG.md and regression tests together for software releases. Documentation-only changes do not need a version bump.
-- Review diffs and run syntax/unit/integration tests. Check GitHub Actions on the exact release commit. Only promote tested release code to alpha; do not claim tests passed before results exist.
+- Review diffs and run syntax/unit/integration tests. Check GitHub Actions on the exact release commit. Only promote tested release code to the appropriate release branch; do not claim tests passed before results exist.
 - Report exact commit/branch, changed files, tests, known limitations and installation instructions. Distinguish automated tests from physical device tests.
-- ToolsUpdate manually checks alpha, requires UPDATE confirmation, and runs install.sh as normal user. Automatic checks use the weekly successful-check interval and daily failed-attempt retry interval. ToolsVersion verifies installed version. Restart running GUI after updating.
-- Keep handover/README.md current on alpha; use this folder for durable decisions and next steps rather than relying on chat memory. Do not store runtime configuration or distribute handover files as application components.
+- ToolsUpdate manually checks main on stable installations, requires UPDATE confirmation, and runs install.sh as normal user. Automatic checks use the weekly successful-check interval and daily failed-attempt retry interval. ToolsVersion verifies installed version. Restart running GUI after updating.
+- Keep handover/README.md current on the active release branch; use this folder for durable decisions and next steps rather than relying on chat memory. Do not store runtime configuration or distribute handover files as application components.
 
 ## Architecture and compatibility
 - Three desktop apps: Linux Workshop Toolkit (Tools), Super Copy (SuperCopy), Super Sort (SuperSort).

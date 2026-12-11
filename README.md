@@ -2,11 +2,11 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 0.16.0-alpha (development; not a stable release).**
+**Current version: 1.0.0 (first stable release).**
 
 ## Installation
 
-Download and extract the development branch ZIP, or clone the repository and check out `development/v0.16.0-alpha`. If the repository is private, GitHub authentication is required to download it.
+Download and extract the [stable branch ZIP](https://github.com/SamVgamer/linux-workshop-toolkit/archive/refs/heads/main.zip), or clone the repository and check out `main`. Existing alpha users must run this installer once to migrate to the stable update channel; the old alpha updater accepts only alpha versions. Existing user configuration is retained.
 
 Open a terminal in the extracted directory and run:
 
@@ -81,7 +81,7 @@ All three desktop applications choose initial logical-pixel sizes based on attac
 | `DataTransfer` | Copy into an empty destination with Rsync and logs |
 | `Verify` | Verify file contents and directory entries with SHA-256 |
 | `Unmount` | Detach user-created read-only UDisks images |
-| `ToolsUpdate` | Check the alpha update channel and install after confirmation |
+| `ToolsUpdate` | Check the stable update channel and install after confirmation |
 | `ToolsRepair` | Reinstall toolkit files from the local cached package |
 | `ToolsVersion` | Show version and installation directory |
 | `Tools --version` | Show toolkit version |
@@ -103,7 +103,7 @@ Informational results are acknowledged by the UI and retained after the worker e
 
 `Tools --cli` retains the original numbered menu. `Tools --gui` opens the launcher even when started from a desktop shortcut. Headless sessions and piped input keep the terminal menu by default. `Tools --list`, `Tools --version`, all individual commands and `StressTest` remain compatible. `--no-update-check` may be combined with `--gui` or `--cli`. The GUI's background update check uses the existing weekly policy without accepting an installation prompt; the update button runs the normal interactive updater with inline confirmation and graphical authentication. Restart the launcher after an update changes its version. Open logs opens the toolkit state log folder in the default file manager.
 
-The user installer registers the application and icon in the per-user desktop menu, preserving unrelated entries. The installer is still the alpha user installation, not a `.deb` package; package-managed installation and updates are planned for the release candidates. GUI layout, privilege prompts and desktop integration still require hands-on validation.
+The user installer registers the application and icon in the per-user desktop menu, preserving unrelated entries. The installer is a per-user installation, not a `.deb` package; package-managed installation and updates are deferred to v1.1. Automated regression checks do not replace physical hardware and desktop validation.
 
 ### Sort
 
@@ -115,7 +115,7 @@ Default configuration: `${XDG_CONFIG_HOME:-$HOME/.config}/linux-workshop-toolkit
 
 ### Rescue
 
-Use a spare test drive during alpha validation. Select an unmounted whole disk, choose an output directory and image name, and confirm the operation. The source is set read-only; ddrescue uses direct access, detected logical sector size, three retries and a mapfile. The recovery image and mapfile are returned to your user ownership on normal exit or handled interruption. A forced kill or power loss can still require manual ownership correction.
+Use a spare test drive during validation. Select an unmounted whole disk, choose an output directory and image name, and confirm the operation. The source is set read-only; ddrescue uses direct access, detected logical sector size, three retries and a mapfile. The recovery image and mapfile are returned to your user ownership on normal exit or handled interruption. A forced kill or power loss can still require manual ownership correction.
 
 Do not disconnect the source or mount the image while imaging. A read-only loop-setup command is printed after completion. Review the mapfile before relying on recovered data. The source remains read-only until disconnected or explicitly changed.
 
@@ -145,7 +145,7 @@ Select a raw disk image (for example, a Rescue .img), then choose a detected fil
 
 ### Clone
 
-**Destructive operation: use disposable test drives during alpha validation.** Select an unmounted whole source disk and a distinct, unmounted writable destination of at least the same byte capacity and matching logical sector size. Check the displayed device paths, sizes, models and serial numbers, then type `ERASE /dev/<destination>` exactly. The privileged worker rechecks disk identity and geometry after authentication, requires exclusive device opens, locks the source read-only, and runs GNU DDrescue with direct input access and three retries. A fresh private directory in `/var/tmp/lwt-clone-*` retains the mapfile and selected device identities; it is returned to the invoking user after the worker exits normally or handles interruption. A forced kill can leave root-owned records.
+**Destructive operation: use disposable test drives during validation.** Select an unmounted whole source disk and a distinct, unmounted writable destination of at least the same byte capacity and matching logical sector size. Check the displayed device paths, sizes, models and serial numbers, then type `ERASE /dev/<destination>` exactly. The privileged worker rechecks disk identity and geometry after authentication, requires exclusive device opens, locks the source read-only, and runs GNU DDrescue with direct input access and three retries. A fresh private directory in `/var/tmp/lwt-clone-*` retains the mapfile and selected device identities; it is returned to the invoking user after the worker exits normally or handles interruption. A forced kill can leave root-owned records.
 
 All previous destination data must be treated as lost. A larger destination is not resized or cleared beyond the source-sized region; unreadable source sectors may retain previous destination bytes. No partition repair, filesystem resizing, automatic resume, or byte-for-byte destination readback is performed. A complete mapfile indicates DDrescue copied the full source domain, not that the destination has been independently verified. Never unplug disks while cloning. The source remains read-only until disconnected or explicitly changed. Physical-device cloning has not yet been validated; do not use important disks for the first test.
 
@@ -161,7 +161,7 @@ Select a read-only loop attachment created by your own user through UDisks. It u
 
 ### Hardware testing
 
-These tools are intended for workshop checks, not certification. Save work before load tests and use known-safe test hardware during alpha validation.
+These tools are intended for workshop checks, not certification. Save work before load tests and use known-safe test hardware during validation.
 
 - **DriveTest:** select a physical disk, start a short or extended firmware SMART self-test, inspect current status/history, or request an abort. Sudo is required. Keep the device powered and connected; firmware tests may continue after closing the tool. Return to Status for the actual result. Do not stress a failing recovery drive before making an image. SMART passthrough and device firmware support vary. No force or captive test mode is used.
 - **CPUStressTest** (also `StressTest`): CPU-only stress-ng test for 1, 5 or 10 minutes, at a selectable target CPU-worker load of 25%, 50%, 75% or 100%. Choose all available logical CPUs (up to 256), one specific logical CPU, one thread per reported physical core, or a custom set of logical CPU IDs/ranges (e.g. `0,2,4-7`). The workload is pinned to the chosen CPU set using taskset, with one worker per selected logical CPU; multiple workers may migrate within that set. CPU load is a target per worker, not a system-wide utilization guarantee. The live GTK dashboard shows temperature, selected-policy clock, measured system and selected-CPU activity, fan RPM and reported power histories, plus current/peak temperature, thermal warnings and progress. The completed result window retains the graphs and per-fan mean/peak readings. The graph displays up to four channels per group; the automatic CSV history retains all collected channels. Optional sensor sampling runs separately from the thermal watchdog, roughly once per second. Missing data remains unavailable. The temperature watchdog runs independently of GUI rendering and samples approximately four times per second. A result log is retained. Requires a supported CPU temperature sensor. Select Automatic for the lowest supported reported CPU-specific limit (Intel coretemp TjMax, AMD k10temp hardware thermal-control threshold, or a CPU thermal zone's critical trip minus 5°C), capped at 110°C. For the exact AMD Ryzen 5 7640U and Ryzen 7 7840U models, use AMD's published 100°C maximum as the rated reference and an upper bound for the automatic cutoff (see AMD product specifications linked in source). If no usable limit or verified model entry is available, Automatic falls back to 90°C. Custom separates the software stop threshold from the rated reference and permits 50–110°C, subject to a lower reported CPU thermal-zone critical trip minus 5°C. Selecting a cutoff above the known thermal reference requires explicit confirmation and does not establish that operation above the rating is safe. Do not intentionally run outside the manufacturer-rated operating range. No firmware limits are changed. The test refuses to start at or above the selected cutoff, warns within 5°C of the lower of the reference and cutoff, warns when the reference is reached, and stops at the cutoff or if all supported sensors disappear. Completed computational tests that reach the thermal reference are labelled PASS — THERMAL WARNING, not a cooling pass. Thermal cutoffs are labelled INCOMPLETE — THERMAL CUTOFF. Reported thresholds may not cover every sensor and are not a safety guarantee. Reports include the average of sampled hottest CPU readings, mean reported cpufreq policy clocks (which may be requested rather than effective frequencies), and increases in exposed thermal-throttle counters; unavailable readings are identified as such. No increase in exposed counters does not establish that throttling never occurred. Cancel, close the progress window or press Ctrl+C to request termination. Save work and maintain cooling. Thermal stops are incomplete tests, not automatic CPU failures; a pass does not certify stability.
@@ -184,7 +184,7 @@ The CPU and GPU result windows put the benchmark score and essential test detail
 
 ### Storage benchmarking
 
-`StorageBenchmark` measures a selected writable folder on a mounted local block-backed filesystem, not raw sectors. Choose Quick (1 GiB), Standard (4 GiB), or Extended (32 GiB). The tool displays the resolved filesystem, backing devices, model, transport and associated PCIe/USB link rates when reported. Ambiguous filesystem/device mappings, virtual images, network shares, RAM disks and read-only mounts are excluded. Some Btrfs/FUSE mounts and filesystems without direct I/O support are not supported in this alpha; FAT32 is limited to Quick. No root privileges or raw block-device I/O.
+`StorageBenchmark` measures a selected writable folder on a mounted local block-backed filesystem, not raw sectors. Choose Quick (1 GiB), Standard (4 GiB), or Extended (32 GiB). The tool displays the resolved filesystem, backing devices, model, transport and associated PCIe/USB link rates when reported. Ambiguous filesystem/device mappings, virtual images, network shares, RAM disks and read-only mounts are excluded. Some Btrfs/FUSE mounts and filesystems without direct I/O support are not supported in this release; FAT32 is limited to Quick. No root privileges or raw block-device I/O.
 
 Confirm the test size and write budget. A uniquely named private directory contains an exclusively created temporary file. The tool verifies mount, directory and file identity before each workload and periodically while running, reserves at least 1 GiB of free space, and deletes only its own file and empty scratch directory after normal completion, cancellation or handled failure. Never benchmark a failing recovery drive or unbacked irreplaceable data. Abrupt power loss or forced termination can leave a scratch directory; remove only the identified temporary test data after confirming no benchmark is running. A cleanup error is reported rather than recursively deleting anything.
 
@@ -204,7 +204,7 @@ Whole-image carving deliberately ignores partition boundaries; partition-specifi
 
 ### Updates and repair
 
-After the initial 0.2 installation, run `ToolsUpdate` to check the `alpha` branch for a new version. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. The alpha channel is pre-release software. While the repository is private, Git must be authenticated on each computer (for example, install the GitHub CLI with `sudo apt install gh`, then run `gh auth login` and `gh auth setup-git` once). ChatGPT's repository access does not authenticate your local Git client. Credentials are handled by Git, not stored by this toolkit.
+Run `ToolsUpdate` to check the `main` branch for a new stable version. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. It rejects pre-release and older versions. Existing alpha installations must first migrate by running the stable installer as described above. Credentials, if needed, are handled by Git, not stored by this toolkit.
 
 Opening the interactive `Tools` menu checks for updates when 7 days have passed since the last successful check. The first launch checks immediately if no prior check has been recorded. If a newer version is found, the updater displays the installed and available versions and asks for explicit confirmation. Declining does not install anything. Automatic checks use existing Git credentials without prompting and time out after 15 seconds (plus up to two seconds for termination); unsuccessful attempts retry on a later menu launch after at least 24 hours. Manual `ToolsUpdate` bypasses the timer. The timestamps are stored per user in the toolkit state directory (`$XDG_STATE_HOME/linux-workshop-toolkit`, or `~/.local/state/linux-workshop-toolkit`). Use `Tools --no-update-check` or set `LWT_NO_UPDATE_CHECK=1` to skip automatic checks. Individual utilities, command listing and noninteractive menu calls do not trigger network requests.
 

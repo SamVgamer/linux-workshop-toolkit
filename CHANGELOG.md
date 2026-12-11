@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0 (stable)
+
+- Promote the 0.16.0-alpha feature set without adding new utilities or changing transfer safeguards.
+- Stable installations check the main branch and accept stable version numbers only. Existing alpha installations migrate using the stable installer once.
+- Retain the per-user installer; defer .deb packaging to v1.1.
+
 ## 0.16.0-alpha (development)
 
 - Add optional extension subfolders to Super Sort profiles, searchable offline rule library with multi-select import, optional Unsorted catch-all and ordering/overlap warnings. Preserve existing profile defaults and transfer safeguards.

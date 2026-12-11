@@ -1,7 +1,7 @@
-name: Alpha smoke tests
+name: Toolkit smoke tests
 on:
   push:
-    branches: ['development/**', alpha]
+    branches: ['development/**', alpha, main]
   workflow_dispatch:
 permissions:
   contents: read

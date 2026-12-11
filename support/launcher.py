@@ -99,7 +99,7 @@ def check_update(root=ROOT):
         result=subprocess.run(["/usr/bin/bash",str(root/"tools"/"ToolsUpdate"),"--auto-check"],
                               stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT,text=True,timeout=35)
-        match=re.search(r"(?m)^Available: ([0-9]+\.[0-9]+\.[0-9]+-alpha)$",result.stdout)
+        match=re.search(r"(?m)^Available: ([0-9]+\.[0-9]+\.[0-9]+)$",result.stdout)
         if match:
             return "Update available: "+match.group(1)
         if result.returncode or "unavailable" in result.stdout.lower():

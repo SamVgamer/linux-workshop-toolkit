@@ -3,17 +3,17 @@
 Updated: 2026-12-11 (AWST)
 
 ## Start here in every new development chat
-- Read this file, WORKFLOW.md, RELEASES.md, README.md and CHANGELOG.md from the current alpha branch.
+- Read this file, WORKFLOW.md, RELEASES.md, README.md and CHANGELOG.md from the current stable branch or active development branch.
 - Inspect actual branch heads, VERSION, source and CI results before claiming work is complete. GitHub is the source of truth, not chat history.
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
 ## Current checkpoint
-- Version: 0.16.0-alpha, promoted to the alpha update channel for hands-on testing; not a stable release.
-- Tested code checkpoint: 5e4d97149ee7ef8e5b584439e5adfcfc6291bd11 on development/v0.16.0-alpha and promoted to alpha before documentation-only closeout.
-- All 14 test suites passed in [GitHub Actions run 374](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48792007269).
-- Previous fallback: development/v0.15.0-alpha at 3d4e73474ace7da72c8986764cf8bbc1e5ab4789. Its standalone sort copy smoke test succeeded; physical layout defects were reported.
-- 0.16.0-alpha installation and physical GUI validation are not yet confirmed.
+- Version 1.0.0 candidate based on tested 0.16.0-alpha code, with stable updater and documentation changes only. Awaiting CI and main promotion.
+- Existing alpha copy smoke test succeeded on a larger workload; extension folders and catch-all output were observed working. No private logs or screenshots retained.
+- Previous tested alpha checkpoint: 5e4d97149ee7ef8e5b584439e5adfcfc6291bd11; all 14 suites passed in run 374.
+- Stable migration requires running the main branch installer once; future stable updates use ToolsUpdate.
+- No additional features in 1.0.0; .deb packaging deferred to 1.1.
 
 ## Completed in 0.16.0-alpha
 - Optional extension subfolders in sorting profiles; uppercase names, NO_EXTENSION bucket, legacy profiles unchanged by default.
@@ -32,7 +32,7 @@ Updated: 2026-12-11 (AWST)
 - Previous SMB/GVFS unsupported-permission warning fix retained; verification, sync and deletion safeguards unchanged.
 
 ## Next session
-1. User runs ToolsUpdate and confirms ToolsVersion reports 0.16.0-alpha.
+1. User runs ToolsUpdate and confirms ToolsVersion reports 1.0.0 after stable installation.
 2. Test default startup sizing of all three desktop applications on actual GNOME displays; all key actions must be visible without manual expansion. Current sizing uses the smallest connected monitor, which may be conservative on mixed-resolution setups.
 3. Test Super Sort with disposable copies: extension toggle, rule library, catch-all, profile editing, preview, duplicate names, exclusions, copy and verified move; inspect logs. Test setup navigation and repeated console expand/collapse.
 4. Check Super Copy regression on SMB/GVFS, including permission warnings vs genuine failures. Do not use failing original drives.
@@ -42,6 +42,6 @@ Updated: 2026-12-11 (AWST)
 - Automated GTK tests use a virtual display, not the user's physical GNOME/Wayland environment.
 - Default recovery profile excludes Windows system directories including AppData; custom profiles can change this.
 - Preview displays up to 200 matching files before conflict renaming; full totals are shown.
-- Package-managed installation (.deb) is planned for release candidates; current installer is per-user alpha.
+- Package-managed installation (.deb) is deferred to v1.1; current installer is per-user.
 - No confirmed roadmap beyond current testing and the documented packaging intention. Do not invent commitments.
 

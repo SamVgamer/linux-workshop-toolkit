@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 die() { printf "Installer: %s\n" "$*" >&2; exit 1; }
 [[ $EUID -ne 0 ]] || die "Run bash install.sh as your normal user. Sudo will be requested for apt only."
-command -v apt-get >/dev/null || die "This alpha installer supports Ubuntu and compatible apt-based systems."
+command -v apt-get >/dev/null || die "This installer supports Ubuntu and compatible apt-based systems."
 src=$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")
 root="${XDG_DATA_HOME:-$HOME/.local/share}/linux-workshop-toolkit"
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}/linux-workshop-toolkit"

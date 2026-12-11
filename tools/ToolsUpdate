@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Description: Download and install a newer alpha toolkit version.
+# Description: Download and install a newer stable toolkit version.
 set -euo pipefail
 umask 077
 [[ $EUID -ne 0 ]] || { echo "Run as your normal user." >&2; exit 1; }
 root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
 repo="https://github.com/SamVgamer/linux-workshop-toolkit.git"
-channel=alpha
+channel=main
 state="${XDG_STATE_HOME:-$HOME/.local/state}/linux-workshop-toolkit"
 reinstall=0
 auto=0
@@ -44,7 +44,7 @@ fi
 write_stamp "$state/last-update-attempt"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-printf "\nChecking Linux Workshop Toolkit alpha channel...\n"
+printf "\nChecking Linux Workshop Toolkit stable channel...\n"
 if (( auto )); then
     # Never ask for credentials automatically. Bound the wait if offline.
     if ! timeout -k 2s 15s env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false GCM_INTERACTIVE=Never \
@@ -54,15 +54,15 @@ if (( auto )); then
     fi
 else
     if ! git clone --depth 1 --single-branch --branch "$channel" -- "$repo" "$tmp/repo"; then
-        printf "\nCould not download the toolkit. While the repository is private, authenticate Git first.\nIf using GitHub CLI: gh auth login && gh auth setup-git\n" >&2
+        printf "\nCould not download the toolkit. Check your network connection and Git access.\nIf using GitHub CLI: gh auth login && gh auth setup-git\n" >&2
         exit 1
     fi
 fi
 [[ -f $tmp/repo/VERSION && -f $tmp/repo/install.sh ]] || { echo "Invalid update payload." >&2; exit 1; }
 current=$(cat "$root/VERSION")
 next=$(cat "$tmp/repo/VERSION")
-if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha$ || ! $next =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha$ ]]; then
-    echo "Unrecognised alpha version; refusing automatic installation." >&2
+if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! $next =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Unrecognised stable version; refusing automatic installation." >&2
     exit 1
 fi
 commit=$(git -C "$tmp/repo" rev-parse HEAD)
@@ -74,10 +74,10 @@ if [[ $current == "$next" && $reinstall == 0 ]]; then
 fi
 newest=$(printf "%s\n%s\n" "$current" "$next" | LC_ALL=C sort -V | tail -n1)
 if [[ $current != "$next" && $newest != "$next" ]]; then
-    echo "The alpha channel advertises an older version; keeping the installed version."
+    echo "The stable channel advertises an older version; keeping the installed version."
     exit 0
 fi
-printf "\nInstalled: %s\nAvailable: %s\nChannel: %s (pre-release)\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
+printf "\nInstalled: %s\nAvailable: %s\nChannel: %s (stable)\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
 if (( auto )); then
     printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
 fi

@@ -18,7 +18,7 @@ class UpdateCheckTests(unittest.TestCase):
         self.tools.mkdir(parents=True)
         source = Path(__file__).resolve().parents[1] / "tools" / "ToolsUpdate"
         shutil.copy(source, self.tools / "ToolsUpdate")
-        (self.tools.parent / "VERSION").write_text("0.3.1-alpha\n")
+        (self.tools.parent / "VERSION").write_text("1.0.0\n")
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.state = self.root / "state" / "linux-workshop-toolkit"
@@ -32,7 +32,7 @@ class UpdateCheckTests(unittest.TestCase):
             "PATH": str(self.bin) + ":" + os.environ["PATH"],
             "LWT_TEST_LOG": str(self.log),
             "LWT_TEST_INSTALLED": str(self.installed),
-            "LWT_TEST_VERSION": "0.3.2-alpha",
+            "LWT_TEST_VERSION": "1.0.1",
             "LWT_NO_UPDATE_CHECK": "0",
         }
         fake = self.bin / "git"
@@ -63,7 +63,7 @@ class UpdateCheckTests(unittest.TestCase):
 
     def test_first_check_and_skip_update(self):
         result = self.call("--auto-check")
-        self.assertIn("0.3.2-alpha", result)
+        self.assertIn("1.0.1", result)
         self.assertIn("new toolkit version", result)
         self.assertEqual(self.log.read_text(), "clone:0\n")
         self.assertFalse(self.installed.exists())
@@ -98,11 +98,21 @@ class UpdateCheckTests(unittest.TestCase):
         self.assertTrue(self.log.exists())
 
     def test_equal_and_older_versions_do_not_install(self):
-        for version in ("0.3.1-alpha", "0.3.0-alpha"):
+        for version in ("1.0.0", "0.16.0"):
             self.env["LWT_TEST_VERSION"] = version
             result = self.call(answer="UPDATE\n")
             self.assertNotIn("new toolkit version", result)
             self.assertFalse(self.installed.exists())
+
+    def test_reject_prerelease_payload(self):
+        self.env["LWT_TEST_VERSION"] = "1.1.0-alpha"
+        result = subprocess.run(
+            ["bash", str(self.tools / "ToolsUpdate")],
+            input="UPDATE\n", text=True, capture_output=True, env=self.env, timeout=25,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unrecognised stable version", result.stderr)
+        self.assertFalse(self.installed.exists())
 
     def test_explicit_confirmation(self):
         self.call("--auto-check", answer="UPDATE\n")

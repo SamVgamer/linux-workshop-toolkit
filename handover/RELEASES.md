@@ -45,11 +45,15 @@ All agreed scope implemented at `5e4d97149ee7ef8e5b584439e5adfcfc6291bd11`; all 
 
 Installation and standalone Super Sort copy workflow observed working. A completed run reported 21 files copied, all transferred bytes verified, six conflicts renamed, unmatched files retained, and no warnings or errors. This is limited smoke validation, not full move/profile or display testing. Layout issues remain as listed above. No raw screenshots, filenames, paths or recovery logs retained.
 
+## 1.0.0 — stable promotion
+
+Approved scope: promote existing 0.16.0-alpha features without further feature development. Stable version and main-branch updater compatibility, documentation and migration instructions are the only release changes. CI pending; physical hardware coverage remains limited. .deb packaging deferred to 1.1.
+
 ## Future milestones
 
 | Idea | Status | Notes |
 | --- | --- | --- |
-| Package-managed installation and updates (.deb) | Agreed | Planned for release candidates in the existing project README; exact release and implementation remain unassigned. |
+| Package-managed installation and updates (.deb) | Agreed | Deferred from 1.0.0 to v1.1 by agreement; implementation details remain unassigned. |
 
 ## Maintaining this register
 
