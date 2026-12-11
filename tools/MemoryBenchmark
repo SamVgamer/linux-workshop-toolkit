@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Description: Measure memory transfer throughput and dependent-access latency.
+# Menu: Memory Benchmark
+# Category: Benchmarks
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+exec /usr/bin/python3 "$root/support/memory_benchmark.py" "$@"
