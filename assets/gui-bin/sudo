@@ -1,0 +1,10 @@
+#!/bin/bash
+# Private per-tool PATH shim: never modify sudoers or bypass -n.
+set -euo pipefail
+if (( EUID == 0 )) || [[ -z ${LWT_UI_SOCKET:-} || -z ${LWT_UI_TOKEN:-} ]]; then
+    exec /usr/bin/sudo "$@"
+fi
+case "${1:-}" in
+    -n|--non-interactive) exec /usr/bin/sudo "$@" ;;
+esac
+exec /usr/bin/sudo -A "$@"
