@@ -23,6 +23,7 @@ CHUNK = 1024 * 1024
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 POLICIES = ("keep_all", "ask", "skip")
+UNSUPPORTED_METADATA = frozenset((errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOTSUP))
 AT_FDCWD = -100
 RENAME_NOREPLACE = 1
 LIBC = ctypes.CDLL(None, use_errno=True)
@@ -421,7 +422,7 @@ class Transfer:
         self.stats=dict(phase="Scanning",total=0,scanned=0,files=0,done=0,copied=0,
                         inflight=0,verified=0,verify_inflight=0,skipped=0,skipped_bytes=0,renamed=0,
                         errors=0,excluded=0,current="",conflict=None,reason=None,
-                        warnings=0,moved=0,moved_files=0,removed_dirs=0,retained_dirs=0)
+                        warnings=0,metadata_warnings=0,moved=0,moved_files=0,removed_dirs=0,retained_dirs=0)
         self.history=deque()
         self.started=0.
         self.last_snapshot=0.
@@ -592,14 +593,25 @@ class Transfer:
             source_unchanged(item,source)
             # Preserve normal permissions and modification time without copying
             # setuid/setgid bits, ownership, ACLs or extended attributes.
-            try:
-                os.fchmod(tempfd,stat.S_IMODE(item.mode)&0o777)
-                os.utime(tempfd,ns=(item.mtime_ns,item.mtime_ns))
-            except OSError as exc:
-                if self.move:
-                    raise ValueError("Cannot preserve basic file metadata; source retained: "+str(exc)) from exc
-                self.increment(warnings=1)
-                self.record(handle,"metadata_warning",source=str(item.source),reason=str(exc))
+            # Some FUSE/GVFS, SMB and other filesystems cannot apply Unix
+            # mode bits or timestamps. Try each attribute independently:
+            # a rejected chmod must not prevent an otherwise supported utime.
+            for attribute,apply in (
+                    ("permissions",lambda:os.fchmod(tempfd,stat.S_IMODE(item.mode)&0o777)),
+                    ("modification time",lambda:os.utime(tempfd,ns=(item.mtime_ns,item.mtime_ns)))):
+                try:
+                    apply()
+                except OSError as exc:
+                    # Only an explicit unsupported-operation error permits
+                    # metadata loss during Move. Actual I/O/permission errors
+                    # still prevent source removal. Copy retains its prior
+                    # best-effort metadata policy.
+                    if self.move and exc.errno not in UNSUPPORTED_METADATA:
+                        raise ValueError(f"Cannot preserve {attribute}; source retained: {exc}") from exc
+                    self.increment(warnings=1,metadata_warnings=1)
+                    self.record(handle,"metadata_warning",source=str(item.source),
+                                attribute=attribute,reason=str(exc),
+                                destination=str(self.destination.joinpath(*item.parts[:-1],name)))
             os.fsync(tempfd)
             verified=False
             if digest:
