@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Description: Compare directory trees and file contents using SHA-256.
+# Menu: Verify
+# Category: Data Recovery & File Management
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+exec /usr/bin/python3 "$root/support/file_transfer.py" Verify "$@"
