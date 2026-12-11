@@ -1,2 +1,71 @@
-# linux-workshop-toolkit
-Modular Linux toolkit designed to simplify everyday IT technician tasks, data recovery, file management and hardware diagnostics.
+# Linux Workshop Toolkit
+
+Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
+
+**Current version: 0.1.0-alpha (development; not a stable release).**
+
+## Installation
+
+Download and extract the development branch ZIP, or clone the repository and check out `development/v0.1.0-alpha`. The repository is currently private, so GitHub authentication is required to download it.
+
+Open a terminal in the extracted directory and run:
+
+```bash
+bash install.sh
+```
+
+Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python and Nano, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
+
+The installer copies the default configuration automatically. Existing toolkit configuration is preserved. Existing commands in `~/.local/bin` are backed up only after you explicitly approve their replacement. Backups can be restored manually.
+
+If the commands aren't found in your existing terminal, run:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `Tools` | Interactive numbered menu; discovers tools automatically |
+| `Sort` | Select source and output folders, preview and copy files into categories |
+| `Rescue` | Create a disk image using GNU ddrescue |
+| `Tools --version` | Show toolkit version |
+| `Tools --list` | Print tool descriptions without opening the menu |
+
+Graphical prompts use Zenity on desktop sessions; headless sessions use terminal prompts. Live command output remains visible in the terminal.
+
+### Sort
+
+The bundled rules copy recognised file types into Documents, Spreadsheets, Presentations, Pictures, Videos, Audio, Archives and Email. They skip common Windows system directories and rename new copies on filename conflicts rather than overwriting. Unmatched files are not copied. Originals are retained.
+
+Choose separate, non-overlapping source and output folders. Sort runs configuration validation and a simulation before asking permission to copy. Review its output, especially any errors or skipped files.
+
+Default configuration: `${XDG_CONFIG_HOME:-$HOME/.config}/linux-workshop-toolkit/organize.yaml`. You may edit this file with Nano; modified rules can change the behaviour of Sort, so keep recovery rules copy-only. The toolkit does not overwrite your original standalone Organize configuration.
+
+### Rescue
+
+Use a spare test drive during alpha validation. Select an unmounted whole disk, choose an output directory and image name, and confirm the operation. The source is set read-only; ddrescue uses direct access, detected logical sector size, three retries and a mapfile. The recovery image and mapfile are returned to your user ownership on normal exit or handled interruption. A forced kill or power loss can still require manual ownership correction.
+
+Do not disconnect the source or mount the image while imaging. A read-only loop-setup command is printed after completion. Review the mapfile before relying on recovered data. The source remains read-only until disconnected or explicitly changed.
+
+## Testing
+
+After installation, from the extracted repository run:
+
+```bash
+bash tests/smoke.sh
+```
+
+This tests Bash syntax, tool discovery and the bundled Sort rules with temporary sample files. It does not touch physical drives. Separately test Rescue on a spare drive and verify output ownership, image mounting and cancellation. A clean Ubuntu VM installation and full recovery test are still required before release.
+
+## Adding a tool
+
+Place a Bash script with an uppercase command name in `tools/`. Include a `# Description: ...` header. The menu discovers it automatically; reinstall to create its direct command link.
+
+## Uninstall
+
+From the repository run `bash uninstall.sh`. The uninstaller removes toolkit-owned links and installed program files only, preserving toolkit configuration, command backups, recovery files and shared system packages. Restore any previous commands from the printed backup location if necessary.
+
+See [CHANGELOG.md](CHANGELOG.md) for development changes.
