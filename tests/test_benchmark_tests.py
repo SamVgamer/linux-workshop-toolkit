@@ -193,8 +193,49 @@ OpenGL renderer string: AMD Radeon Graphics
             "clock": reading("clock", "GPU clock", "gpu_clock", "MHz", 800.),
         }))
         self.assertEqual(bench.available_gpu_charts(frames),
-                         ("gpu_temp", "gpu_usage", "gpu_clock", "fan"))
+                         ("gpu_temp", "gpu_usage", "usage", "gpu_clock", "fan"))
         self.assertEqual(bench.available_gpu_charts(()), ())
+
+    def test_independent_cpu_cutoff_and_exact_stop_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            device = gpu(path)
+            gpu_values = {"edge": sensors.Reading("edge", "GPU edge", "gpu_temp", "°C", 76.)}
+            cool_cpu = {"cpu": sensors.Reading("cpu", "k10temp Tctl", "cpu_sensor", "°C", 99.)}
+            hot_cpu = {"cpu": sensors.Reading("cpu", "k10temp Tctl", "cpu_sensor", "°C", 102.3)}
+            with patch.object(bench, "gpu_readings", return_value=gpu_values), \
+                 patch.object(bench, "physical_devices", return_value=[(device.vendor, device.device, path)]), \
+                 patch.object(bench.load, "cpu_temperature_readings", side_effect=[cool_cpu, hot_cpu]), \
+                 patch.object(bench.subprocess, "Popen") as start, \
+                 patch.object(bench.load, "stop_group") as stop:
+                run = bench.GraphicsRun(device, ["unused"], {}, UUID, "Vulkan",
+                                        {"edge": 85.}, 60, True, path / "log",
+                                        cpu_limit=102., cpu_reference=100.)
+                with patch.object(run.recorder, "start"), patch.object(run.recorder, "stop"):
+                    run.run()
+                start.assert_called_once()
+                stop.assert_called_once_with(start.return_value)
+                self.assertIn("k10temp Tctl reached 102.3°C (limit 102°C)", run.reason)
+                self.assertEqual(run.cpu_peak, 102.3)
+                self.assertEqual(run.gpu_peak["edge"], 76.)
+                self.assertEqual(run.frames[-1][1]["summary:cpu_temp"].value, 102.3)
+                self.assertFalse(run.completed)
+
+    def test_cpu_reference_is_not_custom_stop_threshold(self):
+        device = gpu(Path("/unused"))
+        run = bench.GraphicsRun(device, ["unused"], {}, UUID, "Vulkan",
+                                {"edge": 85.}, 60, True, Path("/unused/log"),
+                                cpu_limit=105., cpu_reference=100.)
+        with patch.object(bench, "gpu_readings", return_value={
+                "edge": sensors.Reading("edge", "GPU edge", "gpu_temp", "°C", 76.)}), \
+             patch.object(bench.load, "cpu_temperature_readings", return_value={
+                "cpu": sensors.Reading("cpu", "Tctl", "cpu_sensor", "°C", 100.5)}):
+            self.assertIsNone(run.sample())
+            self.assertEqual(run.cpu_peak, 100.5)
+        with patch.object(bench, "gpu_readings", return_value={
+                "edge": sensors.Reading("edge", "GPU edge", "gpu_temp", "°C", 76.)}), \
+             patch.object(bench.load, "cpu_temperature_readings", return_value={}):
+            self.assertIn("CPU temperature sensors unavailable", run.sample())
 
     def test_cpu_score_is_explicit(self):
         self.assertEqual(bench.cpu_score("CPU speed:\n    events per second: 1234.56\n"), 1234.56)
@@ -224,7 +265,7 @@ OpenGL renderer string: AMD Radeon Graphics
             readings = {"edge": sensors.Reading("edge", "edge", "gpu_temp", "°C", 60.)}
             with patch.object(bench, "gpu_readings", side_effect=[readings, {}]), \
                  patch.object(bench, "physical_devices", return_value=[(device.vendor, device.device, path)]), \
-                 patch.object(bench.load, "cpu_temperatures", return_value=[40.]), \
+                 patch.object(bench.load, "cpu_temperature_readings", return_value={"cpu": sensors.Reading("cpu", "Tctl", "cpu_sensor", "°C", 40.)}), \
                  patch.object(bench.load, "reported_cpu_limit", return_value=(None, "")), \
                  patch.object(bench.load, "verified_cpu_model_limit", return_value=(None, "")), \
                  patch.object(bench.subprocess, "Popen") as start, \
