@@ -233,7 +233,8 @@ def show_gui(rating, reasons, rows, raw):
         css.load_from_data((
             ".health-status { background-color: " + COLORS[rating] +
             "; color: " + foreground + "; border-radius: 12px; padding: 16px;"
-            " font-size: 26px; font-weight: bold; }").encode())
+            " font-size: 26px; font-weight: bold; }"
+            ".drive-key-value { font-size: 24px; font-weight: bold; }").encode())
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         scroll = Gtk.ScrolledWindow()
@@ -245,6 +246,18 @@ def show_gui(rating, reasons, rows, raw):
         banner = Gtk.Label(label=rating)
         banner.add_css_class("health-status")
         panel.append(banner)
+        metrics = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, homogeneous=True)
+        for title, value in (("Endurance remaining", rows.get("Estimated endurance remaining", "Unavailable")),
+                             ("Temperature", rows.get("Temperature", "Unavailable"))):
+            metric = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            caption = Gtk.Label(label=title, wrap=True)
+            caption.add_css_class("dim-label")
+            field = Gtk.Label(label=str(value), wrap=True, selectable=True)
+            field.add_css_class("drive-key-value")
+            metric.append(caption)
+            metric.append(field)
+            metrics.append(metric)
+        panel.append(metrics)
         for reason in reasons:
             label = Gtk.Label(label="• " + reason, xalign=0, wrap=True)
             panel.append(label)
