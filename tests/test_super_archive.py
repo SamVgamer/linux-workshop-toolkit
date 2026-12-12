@@ -451,6 +451,34 @@ class NautilusProviderTests(ArchiveFixture):
             self.assertEqual(launch.call_args.kwargs["selection"], context.take([str(source)]))
             copy_items["Open in app"].activate()
             self.assertTrue(launch.call_args.kwargs["full_window"])
+            second_folder = self.src/"Second"
+            second_folder.mkdir()
+            mixed = [source,self.src/"space ü.txt",second_folder]
+            records = context.take([str(path) for path in mixed])
+            selected_menu = item_map(provider.get_file_items([File(path) for path in mixed]))
+            background = item_map(provider.get_background_items(File(self.target)))
+            self.assertEqual(provider.get_file_items([]), [])
+            for app in selected_menu:
+                self.assertNotEqual(selected_menu[app].props.name, background[app].props.name)
+                selected_ids = {item.props.name for item in selected_menu[app].props.menu.get_items()}
+                background_ids = {item.props.name for item in background[app].props.menu.get_items()}
+                self.assertFalse(selected_ids & background_ids)
+            item_map(selected_menu["Super Copy"].props.menu.get_items())["Copy"].activate()
+            self.assertEqual(context.recall(desktop.COPY)["sources"],records)
+            menu = item_map(provider.get_background_items(File(self.target)))
+            item_map(menu["Super Copy"].props.menu.get_items())["Paste here"].activate()
+            self.assertEqual(launch.call_args.kwargs["selection"],records)
+            sorter_menu = item_map(selected_menu["Super Sort"].props.menu.get_items())
+            sorter_menu["Select for sorting"].activate()
+            self.assertEqual(context.recall(desktop.SORT)["sources"],records)
+            menu = item_map(provider.get_background_items(File(self.target)))
+            item_map(menu["Super Sort"].props.menu.get_items())["Sort here"].activate()
+            self.assertEqual(launch.call_args.kwargs["selection"],records)
+            compress = item_map(selected_menu["Super Compress"].props.menu.get_items())
+            self.assertNotIn("Extract here",compress)
+            compress["Compress Here"].activate()
+            self.assertEqual(launch.call_args.kwargs["paths"],[str(path) for path in mixed])
+            self.assertEqual(launch.call_args.kwargs["destination"],str(self.src))
             desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"), {"nautilus": False})
             menu = item_map(provider.get_background_items(File(self.target)))
             self.assertNotIn("Super Copy", menu)
@@ -722,6 +750,44 @@ app.run([])
                          [("Selected",),("Selected","content.txt")])
         self.assertTrue((folder/"content.txt").exists())
         self.assertIsNone(desktop.read_json(desktop.config_path(desktop.COMPRESS)))
+
+    def mixed_request(self, mode, destination):
+        for index in (1,2):
+            folder=self.src/f"Selected{index}"
+            folder.mkdir()
+            (folder/f"child{index}.txt").write_text(f"selected {index}")
+        (self.src/"leave.txt").write_text("unselected")
+        paths=[self.src/"Selected1", self.src/"space ü.txt", self.src/"Selected2"]
+        return {"mode":mode,"sources":context.take([str(path) for path in paths]),
+                "destination":context.snapshot(destination,True),"profile_job":True}
+
+    def test_mixed_context_copy_retains_each_selected_item(self):
+        import super_copy
+        request=self.mixed_request("copy",self.target)
+        _window, controls=self.context_window(super_copy.create_window,context=request)
+        self.wait_for(lambda: controls["stack"].get_visible_child_name()=="result")
+        self.assertEqual({path.name for path in self.target.iterdir()},
+                         {"Selected1","Selected2","space ü.txt"})
+        self.assertEqual((self.target/"Selected1"/"child1.txt").read_text(),"selected 1")
+        self.assertEqual((self.target/"Selected2"/"child2.txt").read_text(),"selected 2")
+
+    def test_mixed_context_sort_uses_all_selected_roots(self):
+        import super_copy
+        import super_sort
+        request=self.mixed_request("sort",self.target)
+        _window, controls=self.context_window(super_copy.create_window,sorter=super_sort,context=request)
+        self.wait_for(lambda: controls["stack"].get_visible_child_name()=="result")
+        self.assertEqual({path.name for path in self.target.rglob("*.txt")},
+                         {"child1.txt","child2.txt","space ü.txt"})
+
+    def test_mixed_context_compress_archives_only_selected_items(self):
+        import super_compress
+        request=self.mixed_request("compress",self.src)
+        _window, controls=self.context_window(super_compress.create_window,request=request)
+        self.wait_for(lambda: controls["message"].get_text().startswith("Completed"))
+        tested=archive.inspect_archive(self.src/"Archive.zip",None,noop,noop,verify=True)
+        self.assertEqual({"/".join(item.parts) for item in tested if not item.directory},
+                         {"Selected1/child1.txt","Selected2/child2.txt","space ü.txt"})
 
     def test_archive_app_runs_and_browses(self):
         import gi

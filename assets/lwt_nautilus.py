@@ -1,4 +1,5 @@
 """Linux Workshop Toolkit Nautilus 4 menu provider."""
+import logging
 import os
 from pathlib import Path
 import re
@@ -76,9 +77,19 @@ def local_path(file):
     raise ValueError("This network location has no matching GVFS filesystem mount.")
 
 
+def show_error(message):
+    try:
+        subprocess.Popen(["zenity", "--error", "--no-markup",
+                          "--title=Linux Workshop Toolkit", "--text=" + message],
+                         start_new_session=True)
+    except OSError as error:
+        logging.getLogger(__name__).warning("Could not show Toolkit menu error: %s", error)
+
+
 class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
-    def item(self, app, label, action=None):
-        item = Nautilus.MenuItem(name=f"LWT::{app}::{label}", label=label)
+    def item(self, scope, app, label, action=None):
+        # Nautilus installs both menus in the same view action group.
+        item = Nautilus.MenuItem(name=f"LWT::{scope}::{app}::{label}", label=label)
         if action:
             def activate(_item):
                 try:
@@ -86,31 +97,33 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
                         action()
                     else:
                         restart_notice()
-                except (OSError, ValueError, RuntimeError) as error:
-                    try:
-                        subprocess.Popen(["zenity", "--error", "--no-markup",
-                                          "--title=Linux Workshop Toolkit", "--text=" + str(error)],
-                                         start_new_session=True)
-                    except OSError:
-                        pass
+                except (OSError, ValueError, RuntimeError, GLib.Error) as error:
+                    show_error(str(error))
             item.connect("activate", activate)
         return item
 
     def menus(self, files=None, folder=None):
         if not available():
             return []
-        if LOADED_RELEASE != installed_release():
-            return [self.item("toolkit","Restart Files to refresh Toolkit menus",restart_notice)]
-        try:
-            paths = [local_path(file) for file in files] if files else []
-            if len(paths) > context.MAX_SELECTION:
-                return []
-            destination = local_path(folder) if folder else None
-            if files and len(files) == 1 and files[0].is_directory():
-                destination = paths[0]
-        except (OSError, ValueError, RuntimeError, GLib.Error):
+        scope = "background" if folder is not None else "selection"
+        files = tuple(files or ())
+        if scope == "selection" and not files:
             return []
-        selection = paths
+        if LOADED_RELEASE != installed_release():
+            return [self.item(scope,"toolkit","Restart Files to refresh Toolkit menus",restart_notice)]
+        try:
+            if len(files) > context.MAX_SELECTION:
+                raise ValueError(f"Select at most {context.MAX_SELECTION:,} files and folders.")
+            selection = [local_path(file) for file in files]
+            destination = local_path(folder) if folder is not None else None
+            extractable = files and all(not file.is_directory() for file in files)
+            if len(files) == 1 and not extractable:
+                destination = selection[0]
+        except (OSError, ValueError, RuntimeError, GLib.Error) as error:
+            if files:
+                return [self.item(scope,"toolkit","Toolkit selection unavailable…",
+                                  lambda message=str(error): show_error(message))]
+            return []
         result = []
         for app in context.COMMANDS:
             pref = settings.preferences(app)
@@ -150,22 +163,18 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
                         ROOT, app, mode="compress", paths=selection, destination=common_parent, profile_job=True)
                 actions["Compress to…"] = lambda app=app: context.launch(
                     ROOT, app, mode="compress", paths=selection, profile_job=True, pick_destination=True)
-                if files and all(not file.is_directory() for file in files):
-                    try:
-                        parents = [local_path_from_parent(file) for file in files]
-                        parent = parents[0] if len(set(parents)) == 1 else None
-                    except (OSError, ValueError, RuntimeError, GLib.Error):
-                        parent = None
-                    if parent:
-                        actions["Extract here"] = lambda app=app, parent=parent: context.launch(
-                            ROOT, app, mode="extract", paths=paths, destination=parent, profile_job=True)
-                    actions["Extract to…"] = lambda app=app: context.launch(ROOT, app, mode="extract", paths=paths, profile_job=True)
+                if extractable:
+                    if common_parent and common_parent != "/":
+                        actions["Extract here"] = lambda app=app, parent=common_parent: context.launch(
+                            ROOT, app, mode="extract", paths=selection, destination=parent, profile_job=True)
+                    actions["Extract to…"] = lambda app=app: context.launch(
+                        ROOT, app, mode="extract", paths=selection, profile_job=True)
             actions["Open in app"] = lambda app=app, mode=mode: context.launch(
-                ROOT, app, mode=mode, paths=paths, destination=destination if not paths else None, full_window=True)
+                ROOT, app, mode=mode, paths=selection, destination=destination if not selection else None, full_window=True)
             menu = Nautilus.Menu()
             for label, action in actions.items():
-                menu.append_item(self.item(app, label, action))
-            item = self.item(app, settings.NAMES[app])
+                menu.append_item(self.item(scope, app, label, action))
+            item = self.item(scope, app, settings.NAMES[app])
             item.set_submenu(menu)
             result.append(item)
         return result
@@ -175,7 +184,3 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
 
     def get_background_items(self, folder):
         return self.menus(folder=folder)
-
-
-def local_path_from_parent(file):
-    return str(Path(local_path(file)).parent)

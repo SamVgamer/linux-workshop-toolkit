@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.5-alpha (development)
+
+- Give selected-item and folder-background Nautilus actions separate identifiers and check mixed selections through Copy, Sort and Compress.
+- Show an explanation when a selected location cannot be resolved instead of quietly hiding all source actions.
+
 ## 1.2.4-alpha (development)
 
 - Keep Files jobs on the installed build and discard older menu requests and selections after updating. Check the release of resident Super apps before reusing their workspace.

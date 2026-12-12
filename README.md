@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.2.4-alpha (Development). Stable remains 1.1.0.**
+**Current version: 1.2.5-alpha (Development). Stable remains 1.1.0.**
 
 ## Performance example — Super Copy and Super Sort
 
@@ -80,7 +80,7 @@ Save named profiles to reuse compression format, level, verification, conflict p
 
 Each app has separate desktop notification settings. Completion, warnings, failures and attention are enabled by default. Cancellation is off by default. GNOME notification settings still apply.
 
-Nautilus submenus are enabled by default in the three Super apps. Restart Files after installation to load the provider. After updating, close Files with `nautilus -q`, reopen it, and select your sources again. Right-click a selected file or folder for source actions. Use the background or a selected destination folder for Paste here, Sort here, or Move and Sort here. Super Copy and Super Sort share a toolkit-only selection clipboard.
+Nautilus submenus are enabled by default in the three Super apps. Restart Files after installation to load the provider. After updating, close Files with `nautilus -q`, reopen it, and select your sources again. Right-click one of the highlighted items to use the entire selection, including mixed files and folders. Shift+F10 also opens the selected-item menu. Use the background or a selected destination folder for Paste here, Sort here, or Move and Sort here. Super Copy and Super Sort share a toolkit-only selection clipboard.
 
 Open **Settings → Context Menu Profile** in each app and save the settings for jobs started from Files. Set transfer workers, verification and conflict handling in Copy and Sort. Sort also lets you select a rules profile and choose whether to include subfolders. In Compress, load an existing compression preset or set the format, level, resources, verification, conflict handling, batch settings and archive name directly. Compress can save beside selected items with a common parent or in a configured destination.
 
