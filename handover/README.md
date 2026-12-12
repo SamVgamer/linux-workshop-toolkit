@@ -10,7 +10,7 @@ Updated: 2026-12-12 (AWST)
 
 ## Active v1.3.4-alpha development — 2026-12-12 (AWST)
 
-- The Super Recovery status and progress bar use ddrescue’s reported percentage rescued. The existing image, mapfile, confirmation and authentication workflow is reused.
+- The Super Recovery status and progress bar use ddrescue’s reported percentage rescued. The existing image, mapfile, confirmation and authentication workflow is reused. Code checkpoint `b85c29c57ebeb0fa6c89bd85b7f7f628c5a3eab8` passed [run 482](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48940509898). Tests include real ddrescue output on Ubuntu 26.04 using a disposable file, incomplete log updates, and the GTK progress display. Run `ToolsUpdate` on Development after imaging has finished.
 - On v1.3.3-alpha the user confirmed that imaging started successfully on a physical drive after ejecting its mounted volume. The screenshot showed imaging in progress. A completed physical run has yet to be reported.
 
 ## v1.3.3-alpha development — 2026-12-12 (AWST)

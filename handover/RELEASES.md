@@ -163,7 +163,7 @@ Zenity 4 rejected the custom acceptance button option added by Super Recovery. T
 
 #### 1.3.4-alpha — live imaging percentage
 
-Super Recovery reads the latest percentage rescued from ddrescue’s output and displays it beside the existing counters. The progress bar fills with the same reported value.
+Super Recovery reads the latest percentage rescued from ddrescue’s output and displays it beside the existing counters. The progress bar fills with the same reported value. Code checkpoint `b85c29c57ebeb0fa6c89bd85b7f7f628c5a3eab8` passed [run 482](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48940509898), including a real GNU ddrescue 1.30 run and the live GTK display regression.
 
 ### Release sequence
 
