@@ -6,9 +6,8 @@ import sys
 import subprocess
 from urllib.parse import unquote, urlsplit
 
-import gi
-
-gi.require_version("Nautilus", "4.0")
+# nautilus-python selects the typelib for the running host before loading
+# providers. Keep that selection on both Nautilus 4.0 and 4.1.
 from gi.repository import Gio, GLib, GObject, Nautilus
 
 ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"linux-workshop-toolkit"

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1-alpha (development)
+
+- Fix missing Super menus on Nautilus releases that select the 4.1 API, including Ubuntu 26.04. The provider also accepts the 4.0 API used by Ubuntu 24.04.
+- Match the Super Compress icon frame and visible size to Super Copy and Super Sort.
+
 ## 1.2.0-alpha (development)
 
 - Add Super Compress with single and batch jobs, archive browsing, selective extraction, integrity tests, verified archive creation and saved profiles.

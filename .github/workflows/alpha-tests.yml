@@ -59,9 +59,21 @@ jobs:
       - name: Test archive safety, Nautilus menu integration and GTK archive workflows
         run: |
           sudo apt-get install -y libarchive13t64 gir1.2-nautilus-4.0 zip
-          dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_archive.py
+          dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 LWT_NAUTILUS_API=4.0 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_archive.py
       - name: Test bundled Organize rules and menu
         run: |
           python3 -m venv /tmp/lwt-ci
           /tmp/lwt-ci/bin/python -m pip install organize-tool==3.4.0
           PATH="/tmp/lwt-ci/bin:$PATH" bash tests/smoke.sh
+  nautilus-4-1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load the installed provider with the Ubuntu 26.04 typelib
+        run: |
+          docker run --rm --volume "$PWD:/work:ro" --workdir /work ubuntu:26.04 bash -ec '
+            apt-get update
+            apt-get install -y --no-install-recommends python3-gi gir1.2-nautilus-4.1
+            LWT_NAUTILUS_API=4.1 /usr/bin/python3 tests/test_super_archive.py NautilusProviderTests
+          '

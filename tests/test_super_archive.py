@@ -344,13 +344,23 @@ class ArchiveTests(ArchiveFixture):
         self.assertTrue(desktop.config_path("super-compress").exists())
 
 
-@unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires GTK virtual display")
-class ArchiveGtkTests(ArchiveFixture):
+@unittest.skipUnless(os.environ.get("LWT_NAUTILUS_API"), "requires Nautilus introspection bindings")
+class NautilusProviderTests(ArchiveFixture):
     def test_nautilus_provider_menus_forward_review_requests(self):
         import gi
-        gi.require_version("Nautilus", "4.0")
-        from gi.repository import Gio
-        module_spec = importlib.util.spec_from_file_location("lwt_test_nautilus", ROOT/"assets/lwt_nautilus.py")
+        api = os.environ["LWT_NAUTILUS_API"]
+        # Match the version pinned and imported by the native Python loader.
+        gi.require_version("Nautilus", api)
+        from gi.repository import Gio, Nautilus
+
+        toolkit = Path(os.environ["XDG_DATA_HOME"])/"linux-workshop-toolkit"
+        shutil.copytree(ROOT/"support", toolkit/"support", ignore=shutil.ignore_patterns("__pycache__"))
+        (toolkit/"assets").mkdir()
+        shutil.copy(ROOT/"VERSION", toolkit/"VERSION")
+        shutil.copy(ROOT/"assets"/desktop_integration.EXTENSION, toolkit/"assets")
+        desktop_integration.install(toolkit)
+        module_spec = importlib.util.spec_from_file_location(
+            "lwt_test_nautilus", desktop_integration.extension_path())
         extension = importlib.util.module_from_spec(module_spec)
         module_spec.loader.exec_module(extension)
 
@@ -367,8 +377,11 @@ class ArchiveGtkTests(ArchiveFixture):
         def item_map(items):
             return {item.props.label: item for item in items}
 
-        with patch.object(extension, "ROOT", ROOT), patch.object(extension, "context", context), \
-             patch.object(extension, "settings", desktop), patch.object(context, "launch") as launch:
+        self.assertIs(extension.Nautilus, Nautilus)
+        self.assertEqual(gi.get_required_version("Nautilus"), api)
+        self.assertTrue(extension.available())
+
+        with patch.object(context, "launch") as launch:
             provider = extension.WorkshopToolkitMenus()
             source = self.src/"space ü.txt"
             items = item_map(provider.get_file_items([File(source)]))
@@ -386,6 +399,9 @@ class ArchiveGtkTests(ArchiveFixture):
             self.assertIn("Super Sort", menu)
             self.assertIn("Super Compress", menu)
 
+
+@unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires GTK virtual display")
+class ArchiveGtkTests(ArchiveFixture):
     def test_archive_app_runs_and_browses(self):
         import gi
         gi.require_version("Gtk", "4.0")
