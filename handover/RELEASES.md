@@ -171,7 +171,7 @@ Super Recovery defaults both workflows to `~/Recovery`, places imaging above the
 
 #### 1.3.6-alpha — partition selection and mount reuse
 
-Multiple eligible partitions are shown in a dedicated dialog with filesystem, size and label. Super Recovery can reuse a verified read-only mount on the job's own image attachment and releases the associated partitions before detaching.
+Multiple eligible partitions are shown in a dedicated dialog with filesystem, size and label. Super Recovery can reuse a verified read-only mount on the job's own image attachment and releases the associated partitions before detaching. Code checkpoint `21b32118bec7d5c5ab3041fb4385256fdd829c38` passed [run 493](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48947303452).
 
 ### Release sequence
 

@@ -11,7 +11,7 @@ Updated: 2026-12-12 (AWST)
 ## Active v1.3.6-alpha development — 2026-12-12 (AWST)
 
 - A dedicated modal lists eligible image partitions with their volume labels, filesystems and sizes. There is no default selection when more than one partition is eligible.
-- Super Recovery verifies and reuses a read-only mount when the desktop mounted a partition on the fresh job-owned loop. Cleanup unmounts that loop's partitions before detaching it. The hosted regression reproduces the race using a disposable partitioned image with ext4 and exFAT volumes.
+- Super Recovery verifies and reuses a read-only mount when the desktop mounted a partition on the fresh job-owned loop. Cleanup unmounts that loop's partitions before detaching it. Code checkpoint `21b32118bec7d5c5ab3041fb4385256fdd829c38` passed [run 493](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48947303452). Hosted tests cover the GTK dialog and reproduce the mount race on a disposable image with ext4 and exFAT, checking verified export, release of both image mounts, and an unchanged image digest. Run `ToolsUpdate` on Development.
 
 ## v1.3.5-alpha development — 2026-12-12 (AWST)
 
