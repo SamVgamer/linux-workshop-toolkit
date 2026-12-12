@@ -175,7 +175,7 @@ Multiple eligible partitions are shown in a dedicated dialog with filesystem, si
 
 #### 1.3.7-alpha — verified export progress
 
-Super Recovery shows the percentage complete, measured processing speed and estimated time remaining in its export panel. The metrics cover both copying and verification.
+Super Recovery shows the percentage complete, measured processing speed and estimated time remaining in its export panel. The metrics cover both copying and verification. Code checkpoint `2396b81642912a27380f49e8aed7e628700c285b` passed [run 498](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48948031333).
 
 ### Release sequence
 

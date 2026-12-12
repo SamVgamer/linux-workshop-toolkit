@@ -10,7 +10,7 @@ Updated: 2026-12-12 (AWST)
 
 ## Active v1.3.7-alpha development — 2026-12-12 (AWST)
 
-- The Super Recovery verified-export panel displays percentage, processing speed and time remaining based on the shared transfer engine's copy and verification counters. Scanning stays indeterminate. The display is specific to Super Recovery.
+- The Super Recovery verified-export panel displays percentage, processing speed and time remaining based on the shared transfer engine's copy and verification counters. Scanning stays indeterminate. The display is specific to Super Recovery. Code checkpoint `2396b81642912a27380f49e8aed7e628700c285b` passed [run 498](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48948031333), including the export-metrics regressions and native read-only recovery tests. Run `ToolsUpdate` on Development after active jobs finish.
 
 ## v1.3.6-alpha development — 2026-12-12 (AWST)
 
