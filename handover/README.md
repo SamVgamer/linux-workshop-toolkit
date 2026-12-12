@@ -8,7 +8,14 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.2.5-alpha handover — 2026-12-12 (AWST)
+## Active v1.2.6-alpha handover — 2026-12-12 (AWST)
+
+- Published archive browsing on `alpha` from `development/v1.2.6-alpha`. Code checkpoint `209dc7e9a0a90be04a7cbf3d1c6142735f03c6df` passed [run 446](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48931487143). Stable remains 1.1.0.
+- **Browse Archive…** in Super Compress opens an archive picker. In Files, **Super Compress → Browse Archive** opens the contents of a single supported archive directly. The browser lists names, sizes and folders. Checked entries remain available when switching to Extract.
+- **Preview text** reads a UTF-8 member up to 256 KiB in memory through the bounded archive worker. Browse and preview need no destination and create no extracted files. Archive fingerprints protect a preview from a change between listing and reading.
+- Tests cover the Nautilus 4.0/4.1 action, GTK picker, context launch into the browser, read-only text display, and rejection of binary, missing and oversized members. Run `ToolsUpdate`, confirm UPDATE, and restart Files.
+
+## 1.2.5-alpha release — 2026-12-12 (AWST)
 
 - Published the mixed-selection update on `alpha` from `development/v1.2.5-alpha`. Code checkpoint `9312459675cf5626184f8bf1bf6fc94cc9559eff` passed [run 440](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48930363309). Stable remains 1.1.0.
 - Nautilus selected-item and background actions have distinct IDs. The provider handles the complete selection as one set and shows an explanation when a selected location cannot be resolved.

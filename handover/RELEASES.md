@@ -97,6 +97,10 @@ Files jobs launch the installed build and reject outdated requests and old clipb
 
 Distinct selected-item and folder-background menu IDs keep the complete mixed selection available to Copy, Sort and Compress. Code checkpoint `9312459675cf5626184f8bf1bf6fc94cc9559eff` passed [run 440](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48930363309). Native Files click-through and GTK job regressions used disposable file and folder fixtures.
 
+## 1.2.6-alpha — published archive browser
+
+Super Compress exposes **Browse Archive** in its header and in Files. The browser reads the member list directly and offers an in-memory preview for UTF-8 text files up to 256 KiB. The read-only actions require no destination. Code checkpoint `209dc7e9a0a90be04a7cbf3d1c6142735f03c6df` passed [run 446](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48931487143).
+
 ## Proposed ideas for exploration
 
 ### Super Duplicate — standalone duplicate-file finder
