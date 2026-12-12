@@ -1,4 +1,5 @@
 """Disposable archive, context menu, lifecycle and GTK regression fixtures."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import tarfile
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import warnings
 import zipfile
 import zlib
@@ -135,6 +136,42 @@ class ArchiveTests(ArchiveFixture):
                 with self.assertRaises(ArchiveError):
                     archive.extract(fixture, self.expanded, None, None, "keep_all", noop, noop)
                 self.assertEqual(list(self.expanded.iterdir()), [])
+
+    def test_accepts_tar_current_directory_prefix(self):
+        fixture = self.root/"ordinary.tar"
+        with tarfile.open(fixture, "w") as tar:
+            tar.add(self.src, arcname=".")
+        output = archive.extract(fixture, self.expanded, None, None, "keep_all", noop, noop)
+        self.assertEqual((self.expanded/output/"space ü.txt").read_bytes(),
+                         (self.src/"space ü.txt").read_bytes())
+
+    def test_selective_worker_rejects_archive_changed_since_browsing(self):
+        fixture, _ = self.create()
+        options = self.opts()
+        job = dict(paths=[str(fixture)], operation="browse", options=options)
+        result = archive_jobs.run_job(job, noop, noop, noop)
+        self.create(name="changed")
+        (self.target/"changed.zip").replace(fixture)
+        job.update(operation="extract", destination=context.snapshot(self.expanded, True),
+                   selected=[[self.src.name, "space ü.txt"]], fingerprint=result["fingerprint"])
+        with self.assertRaisesRegex(ArchiveError, "changed after browsing"):
+            archive_jobs.run_job(job, noop, noop, noop)
+        self.assertEqual(list(self.expanded.iterdir()), [])
+
+    def test_abrupt_worker_cleanup_only_removes_its_stage(self):
+        destination = context.snapshot(self.expanded, True)
+        stage = self.expanded/".lwt-extract-fixture"
+        stage.mkdir()
+        relative = stage.name
+        ident = context.snapshot(stage)[1:]
+        (stage/"partial").touch()
+        foreign = self.expanded/"keep"
+        foreign.touch()
+        archive_jobs.cleanup_stage(destination, (relative, [0, 0]))
+        self.assertTrue(stage.exists())
+        archive_jobs.cleanup_stage(destination, (relative, ident))
+        self.assertFalse(stage.exists())
+        self.assertTrue(foreign.exists())
 
     def test_rejects_symlinks_hardlinks_and_special_files(self):
         for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE, tarfile.CHRTYPE):
@@ -265,6 +302,20 @@ class ArchiveTests(ArchiveFixture):
                               ("Completed with warnings", "warning"), ("FAIL", "failure")):
             self.assertEqual(desktop.classify(status), event)
 
+    def test_best_effort_notification_master_and_event_preferences(self):
+        app, gio = Mock(), Mock()
+        desktop.notify(app, gio, desktop.COPY, "completion", "Completed")
+        app.send_notification.assert_called_once()
+        app.send_notification.reset_mock()
+        desktop.notify(app, gio, desktop.COPY, "cancellation", "Cancelled")
+        app.send_notification.assert_not_called()
+        desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"), {"notifications": False})
+        desktop.notify(app, gio, desktop.COPY, "failure", "Failed")
+        app.send_notification.assert_not_called()
+        app.send_notification.side_effect = RuntimeError("notification service unavailable")
+        desktop.notify(app, gio, desktop.SORT, "failure", "Failed")
+        app.send_notification.assert_called_once()
+
     def test_owned_integration_install_repair_and_downgrade(self):
         toolkit = self.root/"linux-workshop-toolkit"
         (toolkit/"assets").mkdir(parents=True)
@@ -295,9 +346,50 @@ class ArchiveTests(ArchiveFixture):
 
 @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires GTK virtual display")
 class ArchiveGtkTests(ArchiveFixture):
+    def test_nautilus_provider_menus_forward_review_requests(self):
+        import gi
+        gi.require_version("Nautilus", "4.0")
+        from gi.repository import Gio
+        module_spec = importlib.util.spec_from_file_location("lwt_test_nautilus", ROOT/"assets/lwt_nautilus.py")
+        extension = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(extension)
+
+        class File:
+            def __init__(self, path):
+                self.path = path
+
+            def get_location(self):
+                return Gio.File.new_for_path(str(self.path))
+
+            def is_directory(self):
+                return self.path.is_dir()
+
+        def item_map(items):
+            return {item.props.label: item for item in items}
+
+        with patch.object(extension, "ROOT", ROOT), patch.object(extension, "context", context), \
+             patch.object(extension, "settings", desktop), patch.object(context, "launch") as launch:
+            provider = extension.WorkshopToolkitMenus()
+            source = self.src/"space ü.txt"
+            items = item_map(provider.get_file_items([File(source)]))
+            copy_items = item_map(items["Super Copy"].props.menu.get_items())
+            copy_items["Cut/Move"].activate()
+            menu = item_map(provider.get_background_items(File(self.target)))
+            item_map(menu["Super Copy"].props.menu.get_items())["Paste here"].activate()
+            request = launch.call_args.kwargs
+            self.assertEqual(request["mode"], "move")
+            self.assertEqual(request["destination"], str(self.target))
+            self.assertFalse(request["quick"])
+            desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"), {"nautilus": False})
+            menu = item_map(provider.get_background_items(File(self.target)))
+            self.assertNotIn("Super Copy", menu)
+            self.assertIn("Super Sort", menu)
+            self.assertIn("Super Compress", menu)
+
     def test_archive_app_runs_and_browses(self):
         import gi
         gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
         from gi.repository import Gdk, Gio, GLib, Gtk, Pango
         import super_compress
         app = Gtk.Application(application_id=super_compress.APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)

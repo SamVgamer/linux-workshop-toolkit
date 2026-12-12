@@ -131,24 +131,27 @@ def settings_button(Gtk, window, name, extra=None):
 
 def run_standalone(app_id, name, create_window, root):
     """Route file manager requests through the registered application."""
+    import argparse
     import sys
-    if sys.argv[1:] == ["--version"]:
-        print((root/"VERSION").read_text().strip())
-        return 0
+
+    parser = argparse.ArgumentParser(description=NAMES[name])
+    parser.add_argument("--version", action="version", version=(root/"VERSION").read_text().strip())
+    parser.add_argument("--context", type=Path, help=argparse.SUPPRESS)
+    parser.parse_args()
     try:
         import gi
         gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
         from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
         if os.geteuid() == 0:
             raise RuntimeError("Run " + NAMES[name] + " as your normal user.")
+        if not Gtk.init_check():
+            raise RuntimeError("GTK display unavailable.")
         app = Gtk.Application(application_id=app_id, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
 
         def command_line(application, command):
-            import argparse
             import desktop_context
-            parser = argparse.ArgumentParser(prog=command.get_arguments()[0])
-            parser.add_argument("--context", type=Path, help=argparse.SUPPRESS)
             try:
                 args = parser.parse_args(command.get_arguments()[1:])
             except SystemExit as error:

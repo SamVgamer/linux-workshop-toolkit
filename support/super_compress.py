@@ -9,7 +9,7 @@ import desktop_context as context
 import desktop_settings as desktop
 import suite_layout
 from archive_backend import FORMATS
-from super_archive import archive_name
+from super_archive import archive_name, volume_group
 from super_copy import duration_text, size_text
 from super_transfer import readable
 
@@ -296,8 +296,9 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             row.connect("toggled", toggled, parts)
             member_list.append(row)
 
-    def render_members(rows, path):
-        state.update(browsed=path, member_rows=rows, selected=set())
+    def render_members(result, path):
+        state.update(browsed=path, member_rows=result["members"], selected=set(),
+                     browse_fingerprint=result["fingerprint"])
         selective.set_active(False)
         show_members(0)
         members.set_expanded(True)
@@ -343,15 +344,14 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             if not checked:
                 raise ValueError("Check archive members before extracting a selection.")
             common["selected"] = checked
+            common["fingerprint"] = state["browse_fingerprint"]
         if mode == "compress" and not batch_toggle.get_active():
             return [dict(common, paths=paths, source_records=records, name=archive_field.get_text())]
         if mode != "compress":
             # Multiple selected RAR parts refer to one job.
-            import super_archive
             groups = {}
             for record in records:
-                volumes = super_archive.rar_volumes(Path(record[0]), lambda: None)
-                groups.setdefault(tuple(volumes), record)
+                groups.setdefault(volume_group(Path(record[0])), record)
             records = list(groups.values())
         return [dict(common, paths=[record[0]], source_records=[record],
                      name=Path(record[0]).name if mode == "compress" else archive_name(Path(record[0])))
@@ -380,7 +380,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                 else:
                     result = outcome["result"]
                     if "members" in result:
-                        render_members(result["members"], job["paths"][0])
+                        render_members(result, job["paths"][0])
                         formatted.append(f"{name} — {result['entries']:,} members")
                     elif "output" in result:
                         if result["output"] is None:

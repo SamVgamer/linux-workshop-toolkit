@@ -113,9 +113,12 @@ else
     read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
 fi
 [[ $answer == UPDATE ]] || exit 0
-bash "$tmp/repo/install.sh"
-if [[ $(cat "$root/VERSION") == "$next" && ! -f $tmp/repo/support/desktop_integration.py &&
-      -f $root/support/desktop_integration.py ]]; then
-    /usr/bin/python3 "$root/support/desktop_integration.py" downgrade "$root" ||
-        printf "The target version is installed. Desktop integration cleanup encountered an error.\n" >&2
-fi
+# Parse installation and cleanup together before the installer replaces this command.
+{
+    bash "$tmp/repo/install.sh"
+    if [[ $(cat "$root/VERSION") == "$next" && ! -f $tmp/repo/support/desktop_integration.py &&
+          -f $root/support/desktop_integration.py ]]; then
+        /usr/bin/python3 "$root/support/desktop_integration.py" downgrade "$root" ||
+            printf "The target version is installed. Desktop integration cleanup encountered an error.\n" >&2
+    fi
+}

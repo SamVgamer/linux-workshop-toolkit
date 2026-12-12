@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import resource
+import shutil
+import stat
 import signal
 import subprocess
 import sys
@@ -13,7 +15,7 @@ import time
 from archive_backend import ArchiveError, FORMATS
 import desktop_settings
 import super_archive as archive
-from super_transfer import Cancelled
+from super_transfer import Cancelled, DIR_FLAGS, fingerprint, identity
 
 DEFAULTS = {"format": "zip", "level": 6, "threads": 4, "jobs": 2,
             "verify": True, "conflict": "keep_all"}
@@ -71,7 +73,7 @@ def report(data):
     print(json.dumps(data, ensure_ascii=True), flush=True)
 
 
-def run_job(job, checkpoint, progress):
+def run_job(job, checkpoint, progress, stage_ready):
     import desktop_context
     if job.get("source_records"):
         for record in job["source_records"]:
@@ -85,24 +87,57 @@ def run_job(job, checkpoint, progress):
             raise ValueError("Enter a short archive name without path separators.")
         target = desktop_context.checked(job["destination"], True)
         output, size = archive.create(paths, target, name, options, checkpoint,
-                                      progress, job["destination"])
+                                      progress, job["destination"], stage_ready)
         return {"output": output, "compressed": size}
     password = job.get("password")
     if operation in ("browse", "test"):
+        expected = archive_fingerprint(paths[0], checkpoint) if operation == "browse" else None
         members = archive.inspect_archive(paths[0], password, checkpoint, progress, operation == "test")
         if operation == "test":
             return {"entries": len(members), "bytes": sum(item.size for item in members)}
-        return {"entries": len(members), "members": [[item.parts, item.size, item.directory]
+        if archive_fingerprint(paths[0], checkpoint) != expected:
+            raise ArchiveError("Archive changed while browsing.")
+        return {"entries": len(members), "fingerprint": expected, "members": [[item.parts, item.size, item.directory]
                                                     for item in members]}
     target = desktop_context.checked(job["destination"], True)
     chosen = job.get("selected")
     if chosen is not None:
+        if archive_fingerprint(paths[0], checkpoint) != job.get("fingerprint"):
+            raise ArchiveError("The archive changed after browsing. Browse it again before extracting.")
         chosen = {tuple(parts) for parts in chosen}
         if not chosen:
             raise ValueError("Select at least one archive member.")
     output = archive.extract(paths[0], target, password, chosen, options["conflict"],
-                             checkpoint, progress, job["destination"])
+                             checkpoint, progress, job["destination"], stage_ready)
     return {"output": output}
+
+
+def archive_fingerprint(path, checkpoint=lambda: None):
+    return [[str(part), *fingerprint(part.lstat())] for part in archive.rar_volumes(path, checkpoint)]
+
+
+def cleanup_stage(destination, stage):
+    """Remove only the worker's identified scratch entry after an abrupt exit."""
+    name, expected = stage
+    if not isinstance(name, str) or "/" in name or not name.startswith((".lwt-extract-", ".lwt-archive-")):
+        return
+    try:
+        fd = os.open(destination[0], DIR_FLAGS)
+        try:
+            if list(identity(os.fstat(fd))) != destination[1:]:
+                return
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if list(identity(info)) != expected:
+                return
+            if stat.S_ISDIR(info.st_mode):
+                shutil.rmtree(name, dir_fd=fd)
+            elif stat.S_ISREG(info.st_mode):
+                os.unlink(name, dir_fd=fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        # Renamed destinations and already-published stages stay untouched.
+        pass
 
 
 def child():
@@ -117,6 +152,7 @@ def child():
             raise Cancelled()
 
     signal.signal(signal.SIGINT, request_cancel)
+    signal.signal(signal.SIGXCPU, request_cancel)
     resource.setrlimit(resource.RLIMIT_AS, (MAX_JOB_MEMORY, MAX_JOB_MEMORY))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     # The OS also bounds backend work when a codec fails to return control.
@@ -135,7 +171,8 @@ def child():
     try:
         job = json.load(sys.stdin)
         report({"ready": True})
-        result = run_job(job, checkpoint, progress)
+        result = run_job(job, checkpoint, progress,
+                         lambda name, ident: report({"stage": [name, ident]}))
         result["elapsed"] = time.monotonic() - started
         report({"result": result})
     except Cancelled:
@@ -185,6 +222,7 @@ class Batch:
     def worker(self, indexed_job):
         index, raw_job = indexed_job
         result = {"cancelled": True}
+        stage = None
         try:
             if self.cancelled.is_set():
                 return
@@ -204,6 +242,8 @@ class Batch:
                             self.processes[index] = (process, True)
                             if self.cancelled.is_set():
                                 self.interrupt(process)
+                        elif "stage" in update:
+                            stage = update["stage"]
                         elif "progress" in update:
                             self.progress[index] = update["progress"]
                         else:
@@ -212,6 +252,8 @@ class Batch:
         except (OSError, ValueError) as error:
             result = {"error": "Could not run archive worker: " + str(error)}
         finally:
+            if stage is not None and raw_job.get("destination"):
+                cleanup_stage(raw_job["destination"], stage)
             with self.lock:
                 self.processes.pop(index, None)
                 self.results[index] = result

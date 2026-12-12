@@ -32,8 +32,14 @@ def member_path(raw, directory):
     if not raw or b"\x00" in raw:
         raise ArchiveError("Archive member has no usable name.")
     name = os.fsdecode(raw)
+    while name.startswith("./"):
+        name = name[2:]
+    if name.startswith("/"):
+        raise ArchiveError("Archive contains an unsafe member path.")
     if directory:
         name = name.rstrip("/")
+        if name in ("", "."):
+            return ()
     parts = tuple(name.split("/"))
     if (len(raw) > 4096 or len(parts) > MAX_DEPTH or "\\" in name or
             any(piece in ("", ".", "..") or ":" in piece or
@@ -53,6 +59,13 @@ def describe(backend, entry):
     if size < 0 or (directory and size != 0) or (not directory and not lib.archive_entry_size_is_set(entry)):
         raise ArchiveError("Archive member has an invalid or unknown expanded size.")
     return Member(member_path(lib.archive_entry_pathname(entry), directory), size, directory)
+
+
+def volume_group(path):
+    part = RAR_PART.fullmatch(path.name) or RAR_LEGACY.fullmatch(path.name)
+    if part or path.suffix.lower() == ".rar":
+        return str(path.parent), (part[1] if part else path.stem).casefold()
+    return str(path), None
 
 
 def rar_volumes(path, checkpoint):
@@ -152,16 +165,22 @@ def walk(backend, fds, compressed, password, checkpoint, progress, action=None, 
     directories = set()
     declared = 0
     path_components = 0
+    entries_read = 0
     processed = 0
     path_bytes = 0
     limit = MAX_BYTES if trusted_size else min(MAX_BYTES, max(64 * CHUNK, compressed * MAX_RATIO))
     with backend.reader(fds, password) as archive:
         for entry in backend.headers(archive):
             checkpoint()
+            entries_read += 1
+            if entries_read > MAX_ENTRIES:
+                raise ArchiveError("Archive exceeds the member limit.")
             item = describe(backend, entry)
+            if not item.parts:
+                continue
             path_components += len(item.parts)
             path_bytes += sum(len(os.fsencode(part)) for part in item.parts)
-            if (len(members) >= MAX_ENTRIES or item.parts in members or
+            if (item.parts in members or
                     path_components > MAX_ENTRIES * 4 or path_bytes > 8 * CHUNK):
                 raise ArchiveError("Archive contains repeated names or exceeds the member limits.")
             for depth in range(1, len(item.parts)):
@@ -217,6 +236,7 @@ def archive_name(path):
 
 def commit(destination, temporary, name, conflict, checkpoint):
     transfer.validate_relative((name,))
+    original = name
     while True:
         checkpoint()
         destination.check_root()
@@ -226,7 +246,7 @@ def commit(destination, temporary, name, conflict, checkpoint):
         except FileExistsError:
             if conflict == "skip":
                 return None
-            name = transfer.next_name(destination.fd, name, checkpoint)
+            name = transfer.next_name(destination.fd, original, checkpoint)
 
 
 @contextmanager
@@ -248,11 +268,13 @@ def inspect_archive(path, password, checkpoint, progress, verify=False):
     return list(members.values())
 
 
-def extract(path, target, password, selected, conflict, checkpoint, progress, expected=None):
+def extract(path, target, password, selected, conflict, checkpoint, progress, expected=None,
+            stage_ready=lambda *_: None):
     backend = Backend()
     with target_directory(target, expected) as (destination, anchored):
         with tempfile.TemporaryDirectory(prefix=".lwt-extract-", dir=anchored) as temporary:
             stage = Path(temporary)
+            stage_ready(stage.name, transfer.identity(stage.stat()))
 
             def unpack(item, chunks):
                 output = stage.joinpath(*item.parts)
@@ -281,7 +303,8 @@ def extract(path, target, password, selected, conflict, checkpoint, progress, ex
             return commit(destination, stage.name, archive_name(path), conflict, checkpoint)
 
 
-def create(paths, target, name, options, checkpoint, progress, expected=None):
+def create(paths, target, name, options, checkpoint, progress, expected=None,
+           stage_ready=lambda *_: None):
     backend = Backend()
     with target_directory(target, expected) as (destination, anchored):
         plan = transfer.build_plan(paths, target, checkpoint, allow_parent_destination=True)
@@ -305,6 +328,7 @@ def create(paths, target, name, options, checkpoint, progress, expected=None):
         digests = {}
         format_ = options["format"]
         try:
+            stage_ready(temp_name, transfer.identity(os.fstat(fd)))
             with backend.writer(fd, format_, options["level"], options["threads"]) as archive:
                 for parts in plan.dirs:
                     checkpoint()

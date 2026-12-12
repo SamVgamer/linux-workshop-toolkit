@@ -46,6 +46,9 @@ class UpdateCheckTests(unittest.TestCase):
             'mkdir -p "$dest"\n'
             'printf "%s\\n" "$LWT_TEST_VERSION" > "$dest/VERSION"\n'
             'echo \'touch "$LWT_TEST_INSTALLED"\' > "$dest/install.sh"\n'
+            'if [[ -n ${LWT_TEST_TARGET_ROOT:-} ]]; then\n'
+            '  echo \'printf "%s\\n" "$LWT_TEST_VERSION" > "$LWT_TEST_TARGET_ROOT/VERSION"\' >> "$dest/install.sh"\n'
+            'fi\n'
         )
         fake.chmod(0o755)
 
@@ -131,12 +134,52 @@ class UpdateCheckTests(unittest.TestCase):
         self.call("--channel","stable",answer="UPDATE\n")
         self.assertTrue(self.installed.exists())
 
+    def test_downgrade_cleans_owned_integration_after_confirmed_install(self):
+        root = self.tools.parent
+        (root/"VERSION").write_text("1.2.0-alpha\n")
+        self.env["LWT_TEST_VERSION"] = "1.1.0"
+        self.env["LWT_TEST_TARGET_ROOT"] = str(root)
+        self.env["XDG_DATA_HOME"] = str(self.root/"desktop")
+        support = root/"support"
+        support.mkdir()
+        original = Path(__file__).resolve().parents[1]/"support"
+        for name in ("desktop_entry.py", "desktop_integration.py"):
+            shutil.copy(original/name, support/name)
+        extension = Path(self.env["XDG_DATA_HOME"])/"nautilus-python/extensions/lwt_nautilus.py"
+        extension.parent.mkdir(parents=True)
+        extension.write_text("# X-LWT-Managed: " + ascii(str(root)) + "\n")
+        other = extension.with_name("foreign.py")
+        other.touch()
+        launcher = self.tools/"SuperCompress"
+        launcher.touch()
+        bin_dir = self.root/".local/bin"
+        bin_dir.mkdir(parents=True)
+        link = bin_dir/"SuperCompress"
+        link.symlink_to(launcher)
+        self.call("--channel", "stable")
+        self.assertTrue(extension.exists())
+        self.assertTrue(link.exists())
+        self.assertEqual((root/"VERSION").read_text().strip(), "1.2.0-alpha")
+        self.call("--channel", "stable", answer="UPDATE\n")
+        self.assertEqual((root/"VERSION").read_text().strip(), "1.1.0")
+        self.assertFalse(extension.exists())
+        self.assertFalse(link.is_symlink())
+        self.assertTrue(other.exists())
+
     def test_development_auto_uses_separate_timer(self):
         (self.tools.parent/"VERSION").write_text("1.1.0-alpha\n")
         self.env["LWT_TEST_VERSION"]="1.1.1-alpha"
         self.stamp("last-update-check",0)
         self.call("--auto-check")
         self.assertTrue((self.state/"last-update-check-alpha").exists())
+
+    def test_development_success_timer_exceeds_attempt_timer(self):
+        (self.tools.parent/"VERSION").write_text("1.2.0-alpha\n")
+        self.env["LWT_TEST_VERSION"]="1.2.0-alpha"
+        self.stamp("last-update-check-alpha", 2 * 86400)
+        self.stamp("last-update-attempt-alpha", 2 * 86400)
+        self.call("--auto-check")
+        self.assertFalse(self.log.exists())
 
     def test_opt_out(self):
         self.env["LWT_NO_UPDATE_CHECK"] = "1"

@@ -338,6 +338,8 @@ class Workflow:
                 self.mode="prompt-result"
             else:
                 self.running("Continuing…" if accepted else "Cancelled — waiting for command to exit.")
+                if not accepted:
+                    self.report_status="Cancelled"
         accept.connect("clicked",lambda _:answer(True))
         cancel.connect("clicked",lambda _:answer(False))
         controls.append(accept)
