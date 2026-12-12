@@ -216,7 +216,7 @@ print("graphical authorization requested")
             zenity.write_text("""#!/usr/bin/python3
 import sys
 assert sys.argv[1:] == ["--file-selection", "--directory", "--title=Choose folder for disk image and mapfile",
-                        "--ok-label=Save here", "--filename=/original/"]
+                        "--filename=/original/"]
 print("image destination chooser opened")
 """)
             zenity.chmod(0o700)
@@ -303,6 +303,36 @@ signal.pause()
                 self.assertEqual(imaging.child.wait(15), 0, imaging.tail())
                 self.assertEqual(imaging.poll(), 0)
             self.assertEqual(imaging.tail(), "0")
+
+
+    @unittest.skipUnless(os.environ.get("LWT_ZENITY_INTEGRATION") == "1", "requires Zenity and an X11 display")
+    def test_native_zenity_displays_the_imaging_folder_picker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            imaging_support.prepare_shims(path)
+            command = [str(path / "zenity"), "--file-selection", "--directory", "--title=Destination",
+                       f"--filename={path}/", "--timeout=8"]
+            with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as picker:
+                try:
+                    until = time.monotonic() + 6
+                    visible = False
+                    while picker.poll() is None and time.monotonic() < until:
+                        windows = subprocess.run(
+                            ["xdotool", "search", "--onlyvisible", "--name",
+                             "^Choose folder for disk image and mapfile$"],
+                            check=False, capture_output=True, text=True, timeout=2)
+                        if windows.returncode == 0 and windows.stdout.strip():
+                            visible = True
+                            break
+                        time.sleep(.1)
+                    stdout, stderr = picker.communicate(timeout=12)
+                    self.assertTrue(visible, stderr)
+                    self.assertEqual(picker.returncode, 5, stderr)
+                    self.assertEqual(stdout, "")
+                finally:
+                    if picker.poll() is None:
+                        picker.terminate()
+                        picker.communicate(timeout=5)
 
 
 class MountChecksTests(unittest.TestCase):

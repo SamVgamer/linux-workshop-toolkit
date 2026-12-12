@@ -90,14 +90,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Check the Nautilus provider and detached sudo-rs authentication on Ubuntu 26.04
+      - name: Test Nautilus, sudo-rs and the Zenity destination picker on Ubuntu 26.04
         run: |
           docker run --rm --volume "$PWD:/work:ro" --workdir /work ubuntu:26.04 bash -ec '
             apt-get update
-            apt-get install -y --no-install-recommends python3-gi gir1.2-nautilus-4.1 sudo-rs passwd
+            apt-get install -y --no-install-recommends python3-gi gir1.2-nautilus-4.1 sudo-rs passwd zenity xvfb xauth xdotool dbus-daemon
             LWT_NAUTILUS_API=4.1 /usr/bin/python3 tests/test_super_archive.py NautilusProviderTests
             /usr/bin/sudo --version | grep -qi sudo-rs
             useradd --no-create-home --groups sudo recoveryfixture
             printf "%s\n" "recoveryfixture:fixture-password" | chpasswd
             runuser -u recoveryfixture -- env LWT_ASKPASS_INTEGRATION=1 /usr/bin/python3 tests/test_super_recovery.py ImagingTests.test_native_sudo_rs_authenticates_without_a_terminal
+            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSK_RENDERER=cairo LWT_ZENITY_INTEGRATION=1 /usr/bin/python3 tests/test_super_recovery.py ImagingTests.test_native_zenity_displays_the_imaging_folder_picker
           '

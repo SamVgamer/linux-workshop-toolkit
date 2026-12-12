@@ -8,7 +8,12 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.3.2-alpha development — 2026-12-12 (AWST)
+## Active v1.3.3-alpha development — 2026-12-12 (AWST)
+
+- Zenity rejected the custom acceptance button label on the imaging destination chooser. Super Recovery now only renames the picker and keeps Zenity’s normal buttons. The regression opens the real Ubuntu 26.04 dialog through the Super Recovery wrapper and checks the visible title.
+- Run `ToolsUpdate` on Development and reopen Super Recovery. The standalone app continues to use the existing Rescue command.
+
+## v1.3.2-alpha development — 2026-12-12 (AWST)
 
 - Physical-drive imaging uses process-private wrappers to ask sudo for graphical authentication and to clarify the image and mapfile destination. The existing Rescue command and shared askpass helper keep their existing behavior.
 - The main window shows a short imaging status. **View imaging log…** opens a separate dialog and closing it returns to the same recovery layout. Code checkpoint `f154781bc1d56b628e6caafd07a8f830c37c3b1d` passed [run 472](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48938948856), including actual detached sudo-rs authentication on Ubuntu 26.04 with a disposable account, destination chooser argument tests, cancellation, and the GTK window layout. Physical-drive imaging still needs a hands-on check. Run `ToolsUpdate` on Development and reopen Super Recovery.

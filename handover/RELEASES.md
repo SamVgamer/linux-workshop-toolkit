@@ -157,6 +157,10 @@ The Settings menu labels the desktop-notification preference. Physical-drive ima
 
 Super Recovery explicitly passes the sudo askpass option through its private launch environment. Its destination picker labels the files it will save. The main window shows a short status and keeps the full imaging log in a separate window opened on demand. Code checkpoint `f154781bc1d56b628e6caafd07a8f830c37c3b1d` passed [run 472](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48938948856), including Ubuntu 26.04 sudo-rs authentication without a terminal.
 
+#### 1.3.3-alpha — restore the imaging destination picker
+
+Zenity 4 rejected the custom acceptance button option added by Super Recovery. The private launcher now keeps Zenity’s default button labels and passes through the other existing directory-picker arguments with a descriptive title.
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.

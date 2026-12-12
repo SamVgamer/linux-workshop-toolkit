@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3-alpha (development)
+
+- Restore Super Recovery’s imaging destination picker on Zenity 4. Keep the descriptive title and use Zenity’s default button label.
+
 ## 1.3.2-alpha (development)
 
 - Explicitly request graphical sudo authentication when Super Recovery starts the existing Rescue command.

@@ -22,8 +22,7 @@ def prepare_shims(directory):
         "zenity": f'''if [ "$#" -ge 3 ] && [ "$1" = --file-selection ] &&
     [ "$2" = --directory ] && [ "$3" = --title=Destination ]; then
     shift 3
-    set -- --file-selection --directory '--title=Choose folder for disk image and mapfile' \
-        '--ok-label=Save here' "$@"
+    set -- --file-selection --directory '--title=Choose folder for disk image and mapfile' "$@"
 fi
 exec {quote(SYSTEM_ZENITY)} "$@"''',
     }
