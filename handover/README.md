@@ -13,7 +13,8 @@ Updated: 2026-12-12 (AWST)
 - Built standalone Super Recovery on `development/v1.3.0-alpha` from Stable 1.2.0 checkpoint `62a5f5e5b60bb342a3b2d72ee62c58136e718379`. Existing Toolkit commands and recovery backends are reused through their existing interfaces. Shared installation and desktop registration add the new app.
 - Standard temporarily mounts a reviewed raw image read-only through UDisks. Deep hands its read-only image to the existing PhotoRec controller. Both export verified copies or use a selected Super Sort profile. The acquisition shortcut opens the existing Rescue workflow in a terminal. Select its image and mapfile when Rescue finishes.
 - Preserve images, mapfiles, raw carved data and logs. Jobs record stage, profile and results in a private folder. Profiles control method, export mode, sorting rules, recursion and worker count. Stage records are available for review. App-level resume, encrypted filesystem support and bypassing incomplete mapfiles are outside this alpha.
-- Validation uses synthetic images and files, including a real PhotoRec scan, a UDisks read-only ext4 attachment, verified copy and sort, mapfile revalidation, replacement/low-space failures and GTK review. Physical-drive imaging remains a hands-on check.
+- Candidate `8c48694125578ecf636d8434e13d94c73f921455` passed [run 462](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48937099768), including synthetic ext4 recovery through UDisks, automatic detach, real PhotoRec carving and verified sorting, GTK review, and the existing Toolkit regressions. An isolated installation confirmed the new launcher and verified that a downgrade disables it. Physical-drive imaging remains a hands-on check.
+- On Development run `ToolsUpdate`, confirm UPDATE, and open Super Recovery. From Stable use `ToolsUpdate --channel development` to switch explicitly.
 
 ## Stable 1.2.0 release — 2026-12-12 (AWST)
 
