@@ -11,7 +11,7 @@ Updated: 2026-12-12 (AWST)
 ## Active v1.3.1-alpha development — 2026-12-12 (AWST)
 
 - Super Recovery puts notification preferences under Settings. Physical-drive imaging opens the existing Rescue dialogs and captures its progress in the app. A dedicated Cancel imaging action sends an interrupt to the private Rescue process group and waits for the existing cleanup. Logs stay in the user state directory.
-- The Toolkit’s existing Rescue command and graphical authentication helper are reused through their current interfaces. Validate the terminal-free launch and GTK workflow with fixtures. Physical-drive imaging remains a hands-on check.
+- The Toolkit’s existing Rescue command and graphical authentication helper are reused through their current interfaces. Code checkpoint `489364808e8833d3f05577c9aad8ed4046f2daad` passed [run 467](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48938013348). The regressions check the detached process, graphical authentication handoff, safe interruption, notification preference and imaging results in GTK. Physical-drive imaging remains a hands-on check. Run `ToolsUpdate` on Development and reopen Super Recovery.
 
 ## v1.3.0-alpha development — 2026-12-12 (AWST)
 

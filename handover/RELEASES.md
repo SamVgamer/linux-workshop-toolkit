@@ -151,7 +151,7 @@ Status: v1.3 alpha implements standalone recovery orchestration on `development/
 
 #### 1.3.1-alpha — Super Recovery usability update
 
-The Settings menu labels the desktop-notification preference. Physical-drive imaging keeps Rescue’s normal drive selection, confirmation and authentication, and puts command output in Super Recovery. The original Toolkit Rescue command is reused; the standalone app owns its launcher and monitoring.
+The Settings menu labels the desktop-notification preference. Physical-drive imaging keeps Rescue’s normal drive selection, confirmation and authentication, and puts command output in Super Recovery. The standalone app owns launch and monitoring for the existing Toolkit Rescue command. Code checkpoint `489364808e8833d3f05577c9aad8ed4046f2daad` passed [run 467](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48938013348).
 
 ### Release sequence
 
