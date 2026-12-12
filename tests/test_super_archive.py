@@ -498,7 +498,9 @@ class NautilusProviderTests(ArchiveFixture):
             self.assertEqual(launch.call_args.kwargs["paths"],[str(path) for path in mixed])
             self.assertEqual(launch.call_args.kwargs["destination"],str(self.src))
             self.assertNotIn("Browse Archive",compress)
-            fixture,_=self.create("zip","browser")
+            fixture=self.target/"browser.zip"
+            with zipfile.ZipFile(fixture,"w") as writer:
+                writer.writestr("notes.txt","Browse fixture")
             archive_menu=item_map(provider.get_file_items([File(fixture)]))
             browse=item_map(archive_menu["Super Compress"].props.menu.get_items())["Browse Archive"]
             browse.activate()
