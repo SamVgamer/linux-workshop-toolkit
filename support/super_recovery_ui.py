@@ -2,14 +2,13 @@
 
 import os
 from pathlib import Path
-import shutil
-import subprocess
 import sys
 
 import desktop_settings as desktop
 import sort_rules
 from suite_layout import size_window
 import super_recovery as recovery
+from super_recovery_imaging import Imaging
 from super_recovery_mount import Attachment
 from super_transfer import readable
 
@@ -24,16 +23,22 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     size_window(window, Gdk, (700, 700))
     header = Gtk.HeaderBar()
     window.set_titlebar(header)
-    notify = Gtk.ToggleButton(icon_name="notification-symbolic", tooltip_text="Desktop notifications")
-    notify.set_active(desktop.preferences("super-recovery")["notifications"])
-    header.pack_end(notify)
+    settings = Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text="Settings")
+    settings.update_property([Gtk.AccessibleProperty.LABEL], ["Settings"])
+    preferences = Gtk.Popover()
+    preferences.set_child(Gtk.CheckButton(
+        label="Desktop notifications", active=desktop.preferences("super-recovery")["notifications"],
+        margin_start=12, margin_end=12, margin_top=8, margin_bottom=8))
+    notify = preferences.get_child()
+    settings.set_popover(preferences)
+    header.pack_end(settings)
     layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     window.set_child(layout)
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
     for edge in ("top", "bottom", "start", "end"):
         getattr(body, "set_margin_" + edge)(16)
     layout.append(Gtk.ScrolledWindow(child=body, vexpand=True))
-    state = {"job": None, "dialog": None, "chooser": None, "folder": None}
+    state = {"job": None, "dialog": None, "chooser": None, "folder": None, "imaging": None}
 
     def label(container, title):
         widget = Gtk.Label(label=title, xalign=0, wrap=True)
@@ -77,20 +82,29 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     image = path_field("Raw disk image", Gtk.FileChooserAction.OPEN)
     mapfile = path_field("ddrescue mapfile (optional)", Gtk.FileChooserAction.OPEN)
 
-    # Rescue retains its normal terminal, source confirmation and authentication.
     def launch_rescue(_):
+        if state["imaging"] is not None or state["job"] is not None:
+            return
         try:
-            terminal = shutil.which("x-terminal-emulator")
-            if not terminal:
-                raise ValueError("Open the existing Rescue command in a terminal, then select its image and mapfile here.")
-            child = subprocess.Popen([terminal, "-e", str(ROOT / "tools" / "Rescue")],
-                                     start_new_session=True)
-            GLib.timeout_add_seconds(1, lambda: child.poll() is None)
-            status.set_text("After Rescue finishes, select its image and mapfile above.")
+            state_dir = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+            if not state_dir.is_absolute():
+                raise ValueError("The state directory must be an absolute path.")
+            imaging = Imaging(ROOT, state_dir / "linux-workshop-toolkit" / "super-recovery")
         except (OSError, ValueError) as error:
             status.set_text(readable(str(error)))
+            return
+        state["imaging"] = imaging
+        setup.set_sensitive(False)
+        start.set_sensitive(False)
+        cancel_image.set_sensitive(True)
+        cancel_image.set_visible(True)
+        imaging_details.set_visible(True)
+        imaging_details.set_expanded(True)
+        progress.set_visible(True)
+        status.set_text("Choose the source and confirm in the Rescue dialogs.")
+        GLib.timeout_add(250, imaging_tick)
 
-    button(setup, "Image a physical drive with Rescue…", launch_rescue)
+    image_drive = button(setup, "Image a physical drive…", launch_rescue)
     output = path_field("Recovery output folder", Gtk.FileChooserAction.SELECT_FOLDER)
     label(setup, "Recovery profile")
     profile_row = Gtk.Box(spacing=8)
@@ -193,6 +207,55 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     progress = Gtk.ProgressBar(visible=False)
     body.append(progress)
     status = label(body, "")
+    imaging_details = Gtk.Expander(label="Imaging details", visible=False)
+    imaging_log = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
+                               wrap_mode=Gtk.WrapMode.WORD_CHAR)
+    imaging_details.set_child(Gtk.ScrolledWindow(child=imaging_log, min_content_height=145))
+    body.append(imaging_details)
+
+    def imaging_tick():
+        imaging = state["imaging"]
+        code = imaging.poll()
+        try:
+            details = imaging.tail()
+        except OSError as error:
+            details = readable(str(error))
+        buffer = imaging_log.get_buffer()
+        if details != buffer.get_text(*buffer.get_bounds(), False):
+            buffer.set_text(details)
+            imaging_log.scroll_to_iter(buffer.get_end_iter(), 0, False, 0, 0)
+        if code is None:
+            progress.pulse()
+            return True
+
+        state["imaging"] = None
+        setup.set_sensitive(True)
+        start.set_sensitive(True)
+        cancel_image.set_visible(False)
+        progress.set_visible(False)
+        if imaging.interrupted:
+            message = "Imaging stopped. Keep any partial image and mapfile together."
+        elif code:
+            message = f"Rescue exited with status {code}. Review the imaging log."
+        elif "Mapfile reports all blocks rescued." in details:
+            message = "Imaging completed. Select the image and mapfile above."
+        elif "Review the mapfile" in details:
+            message = "Rescue finished with unreadable or unfinished blocks. Review the mapfile."
+        else:
+            message = "Rescue closed. Review the imaging log for details."
+        status.set_text(readable(f"{message}\nLog: {imaging.log}"))
+        return False
+
+    def cancel_imaging(_):
+        imaging = state["imaging"]
+        if imaging is None:
+            return
+        try:
+            imaging.cancel()
+            cancel_image.set_sensitive(False)
+            status.set_text("Waiting for Rescue to stop and release the image and mapfile.")
+        except OSError as error:
+            status.set_text(readable(str(error)))
 
     def save_notifications(widget):
         try:
@@ -320,10 +383,15 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     start.add_css_class("suggested-action")
     cancel = button(actions, "Cancel recovery", stop)
     cancel.set_visible(False)
+    cancel_image = button(actions, "Cancel imaging", cancel_imaging)
+    cancel_image.set_visible(False)
     open_result = button(actions, "Open job folder", open_folder)
     open_result.set_visible(False)
 
     def close(_):
+        if state["imaging"] is not None:
+            status.set_text("Finish imaging or use Cancel imaging before closing Super Recovery.")
+            return True
         if state["job"] is not None:
             stop(None)
             return True
@@ -335,6 +403,8 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     return window, {
         "image": image, "mapfile": mapfile, "output": output, "method": method,
         "review": start, "status": status, "state": state, "open_result": open_result,
+        "settings": settings, "notifications": notify, "image_drive": image_drive,
+        "imaging_log": imaging_log, "cancel_image": cancel_image,
     }
 
 

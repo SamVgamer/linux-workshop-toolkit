@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1-alpha (development)
+
+- Put Super Recovery’s desktop notification preference under a clearly labelled Settings control.
+- Show physical-drive imaging progress and results inside Super Recovery while preserving Rescue’s guided prompts and graphical authentication.
+
 ## 1.3.0-alpha (development)
 
 - Add standalone Super Recovery with a source and destination review, named profiles, progress, cancellation and private output folders with stage records.

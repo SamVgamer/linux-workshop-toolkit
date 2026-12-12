@@ -8,7 +8,12 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.3.0-alpha development — 2026-12-12 (AWST)
+## Active v1.3.1-alpha development — 2026-12-12 (AWST)
+
+- Super Recovery puts notification preferences under Settings. Physical-drive imaging opens the existing Rescue dialogs and captures its progress in the app. A dedicated Cancel imaging action sends an interrupt to the private Rescue process group and waits for the existing cleanup. Logs stay in the user state directory.
+- The Toolkit’s existing Rescue command and graphical authentication helper are reused through their current interfaces. Validate the terminal-free launch and GTK workflow with fixtures. Physical-drive imaging remains a hands-on check.
+
+## v1.3.0-alpha development — 2026-12-12 (AWST)
 
 - Built standalone Super Recovery on `development/v1.3.0-alpha` from Stable 1.2.0 checkpoint `62a5f5e5b60bb342a3b2d72ee62c58136e718379`. Existing Toolkit commands and recovery backends are reused through their existing interfaces. Shared installation and desktop registration add the new app.
 - Standard temporarily mounts a reviewed raw image read-only through UDisks. Deep hands its read-only image to the existing PhotoRec controller. Both export verified copies or use a selected Super Sort profile. The acquisition shortcut opens the existing Rescue workflow in a terminal. Select its image and mapfile when Rescue finishes.

@@ -149,6 +149,10 @@ Status: v1.3 alpha implements standalone recovery orchestration on `development/
 - Explore persistent stage checkpoints, safe resume, capacity checks, explicit handling of partial images, encryption, mount failures and disconnections. Stop for unsafe or unresolved conditions rather than blindly continuing.
 - No unattended destructive operations; validate on disposable fixtures.
 
+#### 1.3.1-alpha — Super Recovery usability update
+
+The Settings menu labels the desktop-notification preference. Physical-drive imaging keeps Rescue’s normal drive selection, confirmation and authentication, and puts command output in Super Recovery. The original Toolkit Rescue command is reused; the standalone app owns its launcher and monitoring.
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.

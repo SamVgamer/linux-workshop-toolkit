@@ -15,8 +15,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 import desktop_entry
+import desktop_settings
 import sort_rules
 import super_recovery as recovery
+from super_recovery_imaging import Imaging
 from super_recovery_mount import Attachment, BLOCK, FILESYSTEM, LOOP, PARTITION
 
 
@@ -191,6 +193,70 @@ class JobTests(unittest.TestCase):
         self.assertGreaterEqual(job.result["verified"], len(png))
 
 
+class ImagingTests(unittest.TestCase):
+    def test_rescue_has_no_terminal_and_keeps_private_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools = root / "tools"
+            tools.mkdir()
+            helper = root / "assets/gui-bin/askpass"
+            helper.parent.mkdir(parents=True)
+            helper.touch()
+            helper.chmod(0o700)
+            worker = tools / "Rescue"
+            worker.write_text(r"""#!/usr/bin/python3
+import os
+import sys
+assert os.getsid(0) == os.getpid() and not sys.stdin.isatty()
+assert sys.stdin.read() == ""
+assert os.environ["SUDO_ASKPASS"].endswith("/assets/gui-bin/askpass")
+assert "LWT_UI_SOCKET" not in os.environ
+print("\x1b[2Jrescued: 321 kB", end="\r")
+print("Mapfile reports all blocks rescued.")
+""")
+            worker.chmod(0o700)
+            with patch.dict(os.environ, {"DISPLAY": "fixture", "LWT_UI_SOCKET": "unrelated"}):
+                imaging = Imaging(root, root / "logs")
+                self.assertEqual(imaging.child.wait(5), 0, imaging.tail())
+            self.assertIn("rescued: 321 kB", imaging.tail())
+            self.assertNotIn("\x1b", imaging.tail())
+            self.assertEqual(stat.S_IMODE(imaging.log.stat().st_mode), 0o600)
+
+    def test_cancel_signals_and_waits_for_rescue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            worker = root / "tools/Rescue"
+            worker.parent.mkdir()
+            helper = root / "assets/gui-bin/askpass"
+            helper.parent.mkdir(parents=True)
+            helper.touch()
+            helper.chmod(0o700)
+            worker.write_text("""#!/usr/bin/python3
+import signal
+import sys
+def finish(*_):
+    print("cleanup complete", flush=True)
+    sys.exit(130)
+signal.signal(signal.SIGINT, finish)
+print("started", flush=True)
+signal.pause()
+""")
+            worker.chmod(0o700)
+
+            with patch.dict(os.environ, {"DISPLAY": "fixture"}):
+                imaging = Imaging(root, root / "logs")
+                until = time.monotonic() + 5
+                try:
+                    while "started" not in imaging.tail() and time.monotonic() < until:
+                        time.sleep(.02)
+                    self.assertIn("started", imaging.tail())
+                finally:
+                    imaging.cancel()
+                    self.assertEqual(imaging.child.wait(5), 130, imaging.tail())
+            self.assertTrue(imaging.interrupted)
+            self.assertIn("cleanup complete", imaging.tail())
+
+
 class MountChecksTests(unittest.TestCase):
     def test_only_reviewed_readonly_loop_and_its_partitions_are_accepted(self):
         mount = Attachment.__new__(Attachment)
@@ -247,6 +313,51 @@ class NativeMountTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires a GTK display")
 class RecoveryGtkTests(unittest.TestCase):
+    def test_imaging_and_notification_settings_stay_in_the_app(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk, Gio, GLib, Gtk
+        import super_recovery_ui as ui
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
+            app = Gtk.Application(application_id=f"{ui.APP_ID}.{self._testMethodName}",
+                                  flags=Gio.ApplicationFlags.NON_UNIQUE)
+            self.assertTrue(app.register())
+            window, controls = ui.create_window(app, Gtk, Gdk, Gio, GLib)
+            self.addCleanup(window.destroy)
+            window.present()
+            self.assertEqual(controls["settings"].get_icon_name(), "emblem-system-symbolic")
+            self.assertTrue(controls["notifications"].get_active())
+            controls["notifications"].set_active(False)
+            self.assertFalse(desktop_settings.preferences("super-recovery")["notifications"])
+
+            class Finished:
+                interrupted = False
+                log = Path(tmp) / "rescue.log"
+
+                def poll(self):
+                    return 0
+
+                def tail(self):
+                    return "Mapfile reports all blocks rescued."
+
+            with patch.object(ui, "Imaging", return_value=Finished()) as launch:
+                controls["image_drive"].emit("clicked")
+                launch.assert_called_once()
+                self.assertFalse(controls["review"].is_sensitive())
+                loop = GLib.MainContext.default()
+                until = time.monotonic() + 5
+                while controls["state"]["imaging"] is not None and time.monotonic() < until:
+                    while loop.pending():
+                        loop.iteration(False)
+                    time.sleep(.01)
+                self.assertIsNone(controls["state"]["imaging"])
+            self.assertTrue(controls["review"].is_sensitive())
+            self.assertIn("Imaging completed", controls["status"].get_text())
+            buffer = controls["imaging_log"].get_buffer()
+            self.assertIn("all blocks rescued", buffer.get_text(*buffer.get_bounds(), False))
+
     def test_launcher_reviews_image_before_starting(self):
         import gi
         gi.require_version("Gtk", "4.0")
@@ -258,7 +369,8 @@ class RecoveryGtkTests(unittest.TestCase):
             directory = Path(tmp)
             image = directory / "sample.dd"
             image.write_bytes(b"\0" * 4096)
-            app = Gtk.Application(application_id=ui.APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+            app = Gtk.Application(application_id=f"{ui.APP_ID}.{self._testMethodName}",
+                                  flags=Gio.ApplicationFlags.NON_UNIQUE)
             self.assertTrue(app.register())
             window, controls = ui.create_window(app, Gtk, Gdk, Gio, GLib)
             self.addCleanup(window.destroy)
