@@ -8,7 +8,15 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.2.7-alpha handover — 2026-12-12 (AWST)
+## Stable 1.2.0 release — 2026-12-12 (AWST)
+
+- Approved promotion of the complete v1.2.7-alpha feature set as the v1.2.0 feature release. The user confirmed the GNOME Files archive viewer worked. The stable package uses the tested alpha source at `67a267da7918701947405ba53acbe6d29e7bcc18` with the stable version and release documentation. The previous stable checkpoint is `9c2c18e753c4d62d358263f280974459f7134ec3`.
+- Super Compress, read-only archive browsing in GNOME Files, mixed selections, compact context jobs and per-app profiles are on Stable. GNOME Files browsing requires the GVfs archive backend. The built-in viewer remains available for fallback and selective extraction.
+- Stable 1.1.0 users run `ToolsUpdate`. Development users run `ToolsUpdate --channel stable` or select Stable in the launcher. Confirm with UPDATE, then reopen toolkit apps and restart Files.
+- Isolated installs verified the upgrade from Stable 1.1.0 and explicit switch from Development 1.2.7-alpha. Both required UPDATE, installed the new provider, and preserved user configuration and an unrelated Nautilus extension. The Development switch also retained its compression profiles.
+- Release preparation and CI are tracked on [development/v1.2.0-stable](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/alpha-tests.yml?query=branch%3Adevelopment%2Fv1.2.0-stable). Development remains on the v1.2.7-alpha checkpoint.
+
+## 1.2.7-alpha release — 2026-12-12 (AWST)
 
 - Published native archive browsing on `alpha` from `development/v1.2.7-alpha`. Code checkpoint `6800e1edbc7df3d55bebd94e2936afeddea3eb48` passed [run 451](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48933603026). Stable remains 1.1.0.
 - Both **Browse Archive** actions open supported archives as read-only folders in GNOME Files after Super Compress validates the archive. The context action closes its progress window when Files opens. Eject the archive in Files when finished.

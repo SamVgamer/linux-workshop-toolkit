@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (stable)
+
+- Add Super Compress with verified archive creation, batch jobs, integrity tests, selective extraction and reusable compression profiles.
+- Open supported archives through **Browse Archive** in GNOME Files as read-only folders. Use the built-in browser for fallback and small text previews.
+- Add Nautilus menus for Super Copy, Super Sort and Super Compress. Use mixed selections, saved context profiles and compact progress windows. **Move and Sort** requires confirmation and verifies files before removing originals.
+- Add per-app notification preferences and register the Super Compress launcher and Files integration during install and repair.
+
 ## 1.2.7-alpha (development)
 
 - Open **Browse Archive** in GNOME Files as a read-only folder from Super Compress and from the Files context menu.

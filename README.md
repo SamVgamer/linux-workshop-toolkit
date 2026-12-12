@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.2.7-alpha (Development). Stable remains 1.1.0.**
+**Current stable version is 1.2.0.**
 
 ## Performance example — Super Copy and Super Sort
 
@@ -90,7 +90,7 @@ Open **Settings → Context Menu Profile** in each app and save the settings for
 
 Files actions go straight to compact progress once the destination is known. They use the enabled context profile when available and the regular saved options until you configure one. **Compress Here** writes the archive beside the selected items and **Compress to…** opens a destination picker. Choose a folder when needed, and confirm moves before verified originals are removed. Sort uses the saved rules after checking the selection and destination. Use **Open in app** for full review, custom one-off options, or archive passwords. Expanded details and logs are available on the compact result. Local paths and supported mounted locations are accepted.
 
-Switch to Development in Workshop Toolkit and confirm the update to install the published alpha. Switch back to Stable through the same selector to downgrade and remove the Super Compress and Nautilus integration while keeping your preferences. Close other toolkit apps before updating and restart after installation.
+Super Compress and the Files menus are available on Stable. If you tested them on Development, select **Stable** in Workshop Toolkit or run `ToolsUpdate --channel stable`. Confirm with `UPDATE` to switch while keeping your preferences. Finish active jobs, close the other toolkit apps before updating, and restart Files after installation.
 
 ## Commands
 
@@ -249,7 +249,7 @@ Whole-image carving deliberately ignores partition boundaries; partition-specifi
 
 ### Updates and repair
 
-Run `ToolsUpdate` to check the `main` branch for a new stable version. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. It rejects pre-release and older versions. Existing alpha installations must first migrate by running the stable installer as described above. Credentials, if needed, are handled by Git, not stored by this toolkit.
+Run `ToolsUpdate` to check your installed channel. Stable tracks `main` and accepts only stable version numbers. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. Use `ToolsUpdate --channel stable` to switch from Development. Git handles any required credentials.
 
 Opening the interactive `Tools` menu checks for updates when 7 days have passed since the last successful check. The first launch checks immediately if no prior check has been recorded. If a newer version is found, the updater displays the installed and available versions and asks for explicit confirmation. Declining does not install anything. Automatic checks use existing Git credentials without prompting and time out after 15 seconds (plus up to two seconds for termination); unsuccessful attempts retry on a later menu launch after at least 24 hours. Manual `ToolsUpdate` bypasses the timer. The timestamps are stored per user in the toolkit state directory (`$XDG_STATE_HOME/linux-workshop-toolkit`, or `~/.local/state/linux-workshop-toolkit`). Use `Tools --no-update-check` or set `LWT_NO_UPDATE_CHECK=1` to skip automatic checks. Individual utilities, command listing and noninteractive menu calls do not trigger network requests.
 

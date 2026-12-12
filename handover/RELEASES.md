@@ -105,6 +105,10 @@ Super Compress exposes **Browse Archive** in its header and in Files. The browse
 
 Both **Browse Archive** actions open supported archives as read-only folders in GNOME Files using GVfs. Super Compress keeps its built-in browser for fallback, text previews and selective extraction. Code checkpoint `6800e1edbc7df3d55bebd94e2936afeddea3eb48` passed [run 451](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48933603026), including a real read-only GVfs mount with a ZIP filename containing spaces, punctuation and Unicode.
 
+## 1.2.0 — stable feature release
+
+The user approved promotion after confirming the v1.2.7-alpha archive browser in Files. Stable 1.2.0 includes Super Compress, the read-only Files archive viewer, and the finished Nautilus integration for all three Super apps. The release uses the tested v1.2.7-alpha checkpoint `67a267da7918701947405ba53acbe6d29e7bcc18` with stable version and documentation changes. See the [stable release branch checks](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/alpha-tests.yml?query=branch%3Adevelopment%2Fv1.2.0-stable).
+
 ## Proposed ideas for exploration
 
 ### Super Duplicate — standalone duplicate-file finder
