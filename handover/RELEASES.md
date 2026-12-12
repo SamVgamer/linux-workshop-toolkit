@@ -139,7 +139,7 @@ Status: Agreed as the next new standalone application after the current transfer
 
 ### Super Recovery — standalone recovery orchestration
 
-Status: Agreed as the second new standalone application, following Super Compress. Detailed implementation scope remains to be refined.
+Status: v1.3 development started on `development/v1.3.0-alpha`. The first checkpoint establishes the PhotoRec destination preflight for existing raw images. Standalone orchestration and physical-drive acquisition remain future stages.
 
 - Reusable named recovery profiles define imaging, recovery method, sorting or structure-preserving copy, resource settings and retention preferences.
 - Select physical source drive or existing image, destination and profile; confirm source identity and preflight checks before starting.

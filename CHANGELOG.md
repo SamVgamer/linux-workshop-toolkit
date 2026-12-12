@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0-alpha (development)
+
+- Start the Super Recovery work on the existing-image workflow. Recover rechecks the approved output directory and its free-space reserve before starting PhotoRec.
+
 ## 1.2.0 (stable)
 
 - Add Super Compress with verified archive creation, batch jobs, integrity tests, selective extraction and reusable compression profiles.

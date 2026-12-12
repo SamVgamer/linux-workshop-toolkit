@@ -1,5 +1,7 @@
 """Image-only PhotoRec carving with isolated output and read-only input."""
 import argparse
+from contextlib import contextmanager
+from dataclasses import dataclass
 import errno
 import fcntl
 import os
@@ -19,6 +21,7 @@ import time
 
 from file_transfer import dialog, graphical, select_folder
 from load_tests import stop_group
+from super_transfer import DIR_FLAGS, identity
 
 PHOTOREC = "/usr/bin/photorec"
 RESERVE = 512 * 1024**2
@@ -68,6 +71,33 @@ def open_image(path):
 def available(path):
     space = os.statvfs(path)
     return space.f_bavail * space.f_frsize
+
+
+@dataclass(frozen=True)
+class RecoveryOutput:
+    path: Path
+    identity: tuple[int, int]
+
+    @classmethod
+    def inspect(cls, selected):
+        path = Path(selected).resolve(strict=True)
+        output = cls(path, identity(path.stat()))
+        with output.open() as fd:
+            return output, available(fd)
+
+    @contextmanager
+    def open(self):
+        if not self.path.is_dir() or not os.access(self.path, os.W_OK | os.X_OK):
+            raise ValueError("Choose a writable output directory.")
+        fd = os.open(self.path, DIR_FLAGS)
+        try:
+            if identity(os.fstat(fd)) != self.identity:
+                raise ValueError("Recovery output directory changed. Select it again.")
+            if available(fd) < RESERVE:
+                raise ValueError("Insufficient output space; reserve at least 512 MiB.")
+            yield fd
+        finally:
+            os.close(fd)
 
 
 def command(fd):
@@ -136,11 +166,14 @@ class Recovery:
                 self.reason = "Cancelled before start"
                 return
             self.verify_source()
-            if available(self.output) < RESERVE:
-                raise ValueError("Insufficient output space; reserve at least 512 MiB.")
             prefix = time.strftime("Recovered-%Y%m%d-%H%M%S-")
-            self.job = Path(tempfile.mkdtemp(prefix=prefix, dir=self.output))
-            job_identity = (self.job.stat().st_dev, self.job.stat().st_ino)
+            with self.output.open() as output_fd:
+                created = Path(tempfile.mkdtemp(prefix=prefix, dir=f"/proc/self/fd/{output_fd}"))
+                job_identity = identity(created.stat())
+                job = self.output.path / created.name
+                if identity(job.lstat()) != job_identity:
+                    raise ValueError("Recovery output directory changed before PhotoRec started.")
+                self.job = job
             master, slave = pty.openpty()
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 100, 0, 0))
             env = {**os.environ, "LC_ALL": "C", "TERM": "xterm",
@@ -159,8 +192,7 @@ class Recovery:
                         break
                     if self.elapsed-last_check >= 2:
                         self.verify_source()
-                        current = self.job.stat()
-                        if (current.st_dev, current.st_ino) != job_identity:
+                        if identity(self.job.lstat()) != job_identity:
                             raise ValueError("Recovery output directory changed.")
                         if available(self.job) < RESERVE:
                             self.reason = "Output free-space reserve reached; partial files retained."
@@ -300,17 +332,12 @@ def main():
         selected = select_folder("Recovery output", "Choose a writable folder for recovered files.")
         if selected is None:
             return 0
-        output = Path(selected).resolve(strict=True)
-        if not output.is_dir() or not os.access(output, os.W_OK | os.X_OK):
-            raise ValueError("Choose a writable output directory.")
-        free = available(output)
-        if free < RESERVE:
-            raise ValueError("Insufficient output space (512 MiB reserve).")
+        output, free = RecoveryOutput.inspect(selected)
         warning = ("\nWARNING: available space is smaller than the image; recovery may stop early."
                    if free < expected[2]+RESERVE else "")
         if not dialog("question", "Confirm image recovery",
                       f"Image: {path}\nSize: {expected[2]/1024**3:.2f} GiB\n"
-                      f"Output: {output}\nAvailable: {free/1024**3:.2f} GiB\n\n"
+                      f"Output: {output.path}\nAvailable: {free/1024**3:.2f} GiB\n\n"
                       "Scan the entire raw image using PhotoRec. A new Recovered-* subfolder is created. "
                       "The original image is read-only input; never choose the original source drive as output. "
                       "File carving does not restore original filenames or folders. Encrypted and fragmented data may not recover."
