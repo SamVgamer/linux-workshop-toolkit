@@ -25,6 +25,14 @@ Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+).
 - Keep setup compact, monitor-aware initial sizing, and primary actions pinned outside scrollable content. Avoid requiring manual window expansion for normal use. Preserve native authentication and file choosers where appropriate.
 - Installer is per-user; preserve settings and existing commands, require explicit approval for replacement, use sudo only for required system operations. No credential storage or sudoers changes.
 
+## Shared desktop integration rules
+
+- All apps have independent notification settings; applicable Super apps have independent Nautilus menu toggles and configurable context defaults. Native notifications are best-effort and must never change operation outcomes.
+- Context-menu entry points must use the existing safety gates, preserve normal clipboard behavior, validate source/destination identity, and default to review. Quick start must not bypass mandatory confirmations or previews.
+- Future Super apps inherit shared desktop integration. Installer, repair, uninstall and channel downgrade must safely manage only owned integration files and preserve user settings.
+- Archive features must preserve originals by default, verify outputs, guard extraction against traversal, unsafe links/special files, resource abuse and overwrites; do not expose passwords or private file data.
+- Approved v1.2 scope authorizes full implementation and validated alpha publication without additional intermediate permission. Stable promotion requires separate agreement.
+
 ## File and recovery safety
 - Recovery work: use an image or disposable test data, not failing original media for sorting or file transfers. ddrescue, read-only mounting and existing destructive-operation confirmations must remain intact.
 - Copy defaults to retaining originals. Never overwrite existing destination files; number conflicts or skip according to selected policy. SHA-256 verification default on copy; mandatory on move.
