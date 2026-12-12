@@ -10,10 +10,12 @@ Updated: 2026-12-12 (AWST)
 
 ## Active v1.2 handover — 2026-12-12 (AWST)
 
-- Development branch: `development/v1.2.0-alpha`. Stable main and 1.1.0 are preserved.
-- Candidate includes shared desktop preferences and notifications, Nautilus menus with reviewed context requests, independent selection clipboard, Super Compress, installer lifecycle and a prerelease timer regression fix.
-- Synthetic regression fixtures exercise seven creation formats, RAR and RAR5 stored extraction, encrypted ZIP, unsafe paths and member types, conflict policies, cancellation, identity changes, bounded jobs, profiles, and integration ownership. GitHub Actions and channel publication are tracked below as each is verified.
-- Physical GNOME/Wayland and live SMB testing remain hands-on. Encrypted and multipart RAR support depends on the installed libarchive decoder.
+- **1.2.0-alpha is published on `alpha`.** Development continues on `development/v1.2.0-alpha`. Validated code checkpoint `1654ff63186928aaaefdbbea59f6922605ee7f2e` passed all Ubuntu checks in [run 414](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48920175806). Stable 1.1.0 remains on main at `9c2c18e753c4d62d358263f280974459f7134ec3`.
+- Added Super Compress, per-app desktop settings and notifications, Nautilus menus, a toolkit-only clipboard, and installer lifecycle integration. Copy review remains the default. Move confirmation and Sort preview/revalidation apply to context actions.
+- The automated suite covers verified creation and extraction for all seven formats, stored RAR/RAR5 fixtures, encrypted ZIP, bad member paths and types, resource limits, cancellation, batch jobs, profile/settings persistence, notification preferences, real GTK/Nautilus API interactions and confirmed downgrade cleanup. A local eight-volume RAR5 regression fixture also passed integrity testing and extraction.
+- The actual install, cached repair, Stable downgrade and uninstall scripts passed in an isolated user directory using pre-provisioned dependencies, an apt stub and an unmodified stable checkout served through a local Git fixture. Settings and unrelated extensions were retained in lifecycle tests.
+- Select Development in Workshop Toolkit, confirm with UPDATE, close and restart. `ToolsVersion` should report 1.2.0-alpha. Restart Nautilus if it was open during installation.
+- Physical GNOME/Wayland, desktop notification delivery, and live SMB/GVFS validation remain hands-on. Encrypted RAR/RAR5 remains unvalidated. Extraction requires atomic no-replace directory rename on the destination filesystem.
 
 ## Stable 1.1.0 — published
 
@@ -55,11 +57,11 @@ Updated: 2026-12-12 (AWST)
 - Previous SMB/GVFS unsupported-permission warning fix retained; verification, sync and deletion safeguards unchanged.
 
 ## Next session
-1. Stable 1.1.0 is published; select Stable in the channel selector and confirm installation; verify ToolsVersion reports 1.1.0. Close all other toolkit apps before updating.
-2. Test default startup sizing of all three desktop applications on actual GNOME displays; all key actions must be visible without manual expansion. Current sizing uses the smallest connected monitor, which may be conservative on mixed-resolution setups.
-3. Test Super Sort with disposable copies: extension toggle, rule library, catch-all, profile editing, preview, duplicate names, exclusions, copy and verified move; inspect logs. Test setup navigation and repeated console expand/collapse.
-4. Check Super Copy regression on SMB/GVFS, including permission warnings vs genuine failures. Do not use failing original drives.
-5. Record feedback and agree the next release scope before changing version or promoting code.
+
+1. On a physical GNOME session, test the three Nautilus submenus, independent toggles, context review, verified Copy quick start, Move confirmation, Sort preview, archive member selection and native notifications. Use disposable files.
+2. Test Super Compress on a mounted SMB/GVFS share, including atomic directory publication and conflict handling. Record which mount types support the required operations.
+3. Test the installed Development-to-Stable path on Ubuntu and confirm `ToolsVersion` reports 1.1.0 after switching. Keep configuration and unrelated extensions intact.
+4. Record alpha feedback and fix verified issues on the development branch. Stable promotion requires separate approval.
 
 ## Known boundaries
 - Automated GTK tests use a virtual display, not the user's physical GNOME/Wayland environment.
