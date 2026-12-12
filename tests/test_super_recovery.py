@@ -216,19 +216,48 @@ class ImagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "source.raw"
-            image = root / "output.raw"
+            image = root / "output.img"
             mapfile = root / "output.map"
             source.write_bytes(b"Disposable imaging fixture." * 32768)
             run = subprocess.run(["ddrescue", str(source), str(image), str(mapfile)],
                                  env=dict(os.environ, LC_ALL="C"), capture_output=True, check=True, timeout=15)
             with (root / "rescue.log").open("wb") as log:
+                log.write(f"Image: {image}\nMapfile: {mapfile}\n".encode())
                 log.write(run.stdout)
+                log.write(b"\nMapfile reports all blocks rescued.\n")
             reader = Imaging.__new__(Imaging)
+            reader.interrupted = False
             reader.log = root / "rescue.log"
             counters, percent = imaging_support.imaging_progress(reader.tail())
             self.assertIn("bad areas:", counters)
             self.assertEqual(percent, 100)
             self.assertEqual(image.read_bytes(), source.read_bytes())
+            with patch.object(reader, "poll", return_value=0):
+                self.assertEqual(reader.completed_files(), (image, mapfile))
+
+    def test_prefills_only_the_completed_matching_pair_from_this_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "Disk with spaces.img"
+            mapfile = image.with_suffix(".map")
+            image.write_bytes(b"\0" * 4096)
+            mapfile.write_text("0x0000 + 1\n0x0000 0x1000 +\n")
+            reader = Imaging.__new__(Imaging)
+            reader.log = root / "rescue.log"
+            reader.interrupted = False
+            reader.log.write_text(f"Image: {image}\nMapfile: {mapfile}\n"
+                                  + "Progress line\n" * 6000 + "Mapfile reports all blocks rescued.\n")
+
+            with patch.object(reader, "poll", return_value=0):
+                self.assertNotIn(str(image), reader.tail())
+                self.assertEqual(reader.completed_files(), (image, mapfile))
+                reader.interrupted = True
+                self.assertIsNone(reader.completed_files())
+                reader.interrupted = False
+                mapfile.write_text("0x0000 + 1\n0x0000 0x1000 -\n")
+                self.assertIsNone(reader.completed_files())
+            with patch.object(reader, "poll", return_value=1):
+                self.assertIsNone(reader.completed_files())
 
     def test_rescue_has_no_terminal_and_keeps_private_output(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -249,9 +278,9 @@ print("graphical authorization requested")
             sudo.chmod(0o700)
             zenity = root / "fake-zenity"
             zenity.write_text("""#!/usr/bin/python3
-import sys
+import os, sys
 assert sys.argv[1:] == ["--file-selection", "--directory", "--title=Choose folder for disk image and mapfile",
-                        "--filename=/original/"]
+                        f"--filename={os.environ['HOME']}/Recovery/"]
 print("image destination chooser opened")
 """)
             zenity.chmod(0o700)
@@ -270,13 +299,14 @@ print("\x1b[2Jrescued: 321 kB", end="\r")
 print("Mapfile reports all blocks rescued.")
 """)
             worker.chmod(0o700)
-            with patch.dict(os.environ, {"DISPLAY": "fixture", "LWT_UI_SOCKET": "unrelated"}), \
+            with patch.dict(os.environ, {"DISPLAY": "fixture", "LWT_UI_SOCKET": "unrelated", "HOME": tmp}), \
                     patch.multiple(imaging_support, SYSTEM_SUDO=str(sudo), SYSTEM_ZENITY=str(zenity)):
                 imaging = Imaging(root, root / "logs")
                 shim_dir = Path(imaging.shims.name)
                 self.assertEqual(imaging.child.wait(5), 0, imaging.tail())
                 self.assertEqual(imaging.poll(), 0)
             self.assertFalse(shim_dir.exists())
+            self.assertTrue((root / "Recovery").is_dir())
             self.assertIn("graphical authorization requested", imaging.tail())
             self.assertIn("image destination chooser opened", imaging.tail())
             self.assertNotIn("fixture-response", imaging.tail())
@@ -305,7 +335,7 @@ signal.pause()
 """)
             worker.chmod(0o700)
 
-            with patch.dict(os.environ, {"DISPLAY": "fixture"}):
+            with patch.dict(os.environ, {"DISPLAY": "fixture", "HOME": tmp}):
                 imaging = Imaging(root, root / "logs")
                 until = time.monotonic() + 5
                 try:
@@ -333,7 +363,7 @@ signal.pause()
             # Synthetic account credential exists only in the disposable test container.
             helper.write_text("#!/bin/sh\nprintf 'fixture-password\\n'\n")
             helper.chmod(0o700)
-            with patch.dict(os.environ, {"DISPLAY": "fixture"}):
+            with patch.dict(os.environ, {"DISPLAY": "fixture", "HOME": tmp}):
                 imaging = Imaging(root, root / "logs")
                 self.assertEqual(imaging.child.wait(15), 0, imaging.tail())
                 self.assertEqual(imaging.poll(), 0)
@@ -344,7 +374,9 @@ signal.pause()
     def test_native_zenity_displays_the_imaging_folder_picker(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
-            imaging_support.prepare_shims(path)
+            output = path / "Recovery folder"
+            output.mkdir()
+            imaging_support.prepare_shims(path, output)
             command = [str(path / "zenity"), "--file-selection", "--directory", "--title=Destination",
                        f"--filename={path}/", "--timeout=8"]
             with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as picker:
@@ -433,7 +465,7 @@ class RecoveryGtkTests(unittest.TestCase):
         from gi.repository import Gdk, Gio, GLib, Gtk
         import super_recovery_ui as ui
 
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp, "HOME": tmp}):
             app = Gtk.Application(application_id=f"{ui.APP_ID}.{self._testMethodName}",
                                   flags=Gio.ApplicationFlags.NON_UNIQUE)
             self.assertTrue(app.register())
@@ -441,6 +473,9 @@ class RecoveryGtkTests(unittest.TestCase):
             self.addCleanup(window.destroy)
             window.present()
             self.assertEqual(controls["settings"].get_icon_name(), "emblem-system-symbolic")
+            self.assertEqual(controls["output"].get_text(), str(Path(tmp) / "Recovery"))
+            self.assertEqual(controls["image_drive"].get_next_sibling(),
+                             controls["image"].get_parent())
             self.assertTrue(controls["notifications"].get_active())
             controls["notifications"].set_active(False)
             self.assertFalse(desktop_settings.preferences("super-recovery")["notifications"])
@@ -453,6 +488,9 @@ class RecoveryGtkTests(unittest.TestCase):
 
                 def poll(self):
                     return 0 if self.finished else None
+
+                def completed_files(self):
+                    return Path(tmp) / "Example.img", Path(tmp) / "Example.map"
 
                 def tail(self):
                     if self.finished:
@@ -482,6 +520,10 @@ class RecoveryGtkTests(unittest.TestCase):
                 self.assertIsNone(controls["state"]["imaging"])
             self.assertTrue(controls["review"].is_sensitive())
             self.assertIn("Imaging completed", controls["status"].get_text())
+            self.assertEqual(controls["image"].get_text(), str(Path(tmp) / "Example.img"))
+            self.assertEqual(controls["mapfile"].get_text(), str(Path(tmp) / "Example.map"))
+            self.assertIsNone(controls["state"]["job"])
+            self.assertIsNone(controls["state"]["dialog"])
             self.assertIsNone(controls["state"]["log_dialog"])
             geometry = (window.get_width(), window.get_height())
             controls["view_log"].emit("clicked")
@@ -500,7 +542,7 @@ class RecoveryGtkTests(unittest.TestCase):
         from gi.repository import Gdk, Gio, GLib, Gtk
         import super_recovery_ui as ui
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HOME": tmp}):
             directory = Path(tmp)
             image = directory / "sample.dd"
             image.write_bytes(b"\0" * 4096)
@@ -511,14 +553,15 @@ class RecoveryGtkTests(unittest.TestCase):
             self.addCleanup(window.destroy)
             window.present()
             controls["image"].set_text(str(image))
-            controls["output"].set_text(str(directory))
+            self.assertFalse((directory / "Recovery").exists())
             controls["review"].emit("clicked")
             dialog = controls["state"]["dialog"]
             self.assertIsNotNone(dialog, controls["status"].get_text())
             self.assertIsNone(controls["state"]["job"])
             dialog.response(Gtk.ResponseType.CANCEL)
             self.assertIsNone(controls["state"]["job"])
-            self.assertEqual(list(directory.iterdir()), [image])
+            self.assertEqual(set(directory.iterdir()), {image, directory / "Recovery"})
+            self.assertEqual(list((directory / "Recovery").iterdir()), [])
 
 
 if __name__ == "__main__":

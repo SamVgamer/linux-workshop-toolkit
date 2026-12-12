@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.5-alpha (development)
+
+- Place **Image a physical drive…** above the image and mapfile fields.
+- Default both imaging and recovery output to `~/Recovery` and fill in the matching image and mapfile after verified imaging completion.
+
 ## 1.3.4-alpha (development)
 
 - Show ddrescue’s live percentage rescued beside the imaging counters and use it to fill the progress bar.

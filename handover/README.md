@@ -8,7 +8,12 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.3.4-alpha development — 2026-12-12 (AWST)
+## Active v1.3.5-alpha development — 2026-12-12 (AWST)
+
+- **Image a physical drive…** is above the image and mapfile fields. The standalone app defaults both output folders to `~/Recovery`.
+- Super Recovery fills the image and mapfile paths after a successful Rescue run whose outputs match and whose mapfile covers the complete image. The recovery review remains a separate action. Tests cover long logs, incomplete maps, the actual ddrescue map format, and the GTK handoff.
+
+## v1.3.4-alpha development — 2026-12-12 (AWST)
 
 - The Super Recovery status and progress bar use ddrescue’s reported percentage rescued. The existing image, mapfile, confirmation and authentication workflow is reused. Code checkpoint `b85c29c57ebeb0fa6c89bd85b7f7f628c5a3eab8` passed [run 482](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48940509898). Tests include real ddrescue output on Ubuntu 26.04 using a disposable file, incomplete log updates, and the GTK progress display. Run `ToolsUpdate` on Development after imaging has finished.
 - On v1.3.3-alpha the user confirmed that imaging started successfully on a physical drive after ejecting its mounted volume. The screenshot showed imaging in progress. A completed physical run has yet to be reported.

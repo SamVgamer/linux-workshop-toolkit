@@ -165,6 +165,10 @@ Zenity 4 rejected the custom acceptance button option added by Super Recovery. T
 
 Super Recovery reads the latest percentage rescued from ddrescue’s output and displays it beside the existing counters. The progress bar fills with the same reported value. Code checkpoint `b85c29c57ebeb0fa6c89bd85b7f7f628c5a3eab8` passed [run 482](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48940509898), including a real GNU ddrescue 1.30 run and the live GTK display regression.
 
+#### 1.3.5-alpha — imaging handoff and output defaults
+
+Super Recovery defaults both workflows to `~/Recovery`, places imaging above the image fields, and fills in the image and matching mapfile after successful imaging. The original Rescue command retains its existing behavior.
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.

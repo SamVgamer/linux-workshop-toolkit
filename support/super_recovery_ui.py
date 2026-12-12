@@ -8,7 +8,7 @@ import desktop_settings as desktop
 import sort_rules
 from suite_layout import size_window
 import super_recovery as recovery
-from super_recovery_imaging import Imaging, imaging_progress
+from super_recovery_imaging import Imaging, default_output_directory, imaging_progress
 from super_recovery_mount import Attachment
 from super_transfer import readable
 
@@ -54,6 +54,15 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
 
     def chooser(title, action, entry):
         picker = Gtk.FileChooserNative.new(title, window, action, "Select", "Cancel")
+        if action == Gtk.FileChooserAction.SELECT_FOLDER:
+            current = Path(entry.get_text())
+            if current == default_output_directory():
+                try:
+                    current.mkdir(mode=0o700, exist_ok=True)
+                except OSError:
+                    current = Path.home()
+            if current.is_absolute() and current.is_dir():
+                picker.set_current_folder(Gio.File.new_for_path(str(current)))
         state["chooser"] = picker
 
         def response(widget, answer):
@@ -80,9 +89,6 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         setup.append(row)
         return entry
 
-    image = path_field("Raw disk image", Gtk.FileChooserAction.OPEN)
-    mapfile = path_field("ddrescue mapfile (optional)", Gtk.FileChooserAction.OPEN)
-
     def launch_rescue(_):
         if state["imaging"] is not None or state["job"] is not None:
             return
@@ -107,7 +113,11 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         GLib.timeout_add(250, imaging_tick)
 
     image_drive = button(setup, "Image a physical drive…", launch_rescue)
+    image = path_field("Raw disk image", Gtk.FileChooserAction.OPEN)
+    mapfile = path_field("ddrescue mapfile (optional)", Gtk.FileChooserAction.OPEN)
+    label(setup, "Recovery output folder")
     output = path_field("Recovery output folder", Gtk.FileChooserAction.SELECT_FOLDER)
+    output.set_text(str(default_output_directory()))
     label(setup, "Recovery profile")
     profile_row = Gtk.Box(spacing=8)
     setup.append(profile_row)
@@ -280,7 +290,13 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         elif code:
             message = f"Rescue exited with status {code}. See the imaging log."
         elif "Mapfile reports all blocks rescued." in details:
-            message = "Imaging completed. Select the image and mapfile above."
+            files = imaging.completed_files()
+            if files is None:
+                message = "Imaging completed. Select the image and mapfile above."
+            else:
+                image.set_text(str(files[0]))
+                mapfile.set_text(str(files[1]))
+                message = "Imaging completed. The image and mapfile are ready to review."
         elif "Review the mapfile" in details:
             message = "Rescue finished with unreadable or unfinished blocks. Review the mapfile."
         else:
@@ -380,7 +396,10 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         try:
             if not image.get_text() or not output.get_text():
                 raise ValueError("Select a raw disk image and a recovery output folder.")
-            plan = recovery.review(image.get_text(), output.get_text(), mapfile.get_text(), current_profile())
+            destination = Path(output.get_text())
+            if destination == default_output_directory():
+                destination.mkdir(mode=0o700, exist_ok=True)
+            plan = recovery.review(image.get_text(), destination, mapfile.get_text(), current_profile())
         except (OSError, ValueError) as error:
             status.set_text(readable(str(error)))
             return
