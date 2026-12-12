@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import sys
+import threading
 
 import desktop_settings as desktop
 import sort_rules
@@ -63,7 +64,8 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         getattr(body, "set_margin_" + edge)(16)
     layout.append(Gtk.ScrolledWindow(child=body, vexpand=True))
     state = {"job": None, "dialog": None, "chooser": None, "folder": None, "imaging": None,
-             "latest_imaging": None, "log_dialog": None, "log_view": None, "partition_dialog": None}
+             "latest_imaging": None, "latest_job": None, "log_dialog": None, "log_view": None,
+             "log_kind": None, "log_request": None, "backend_log": "", "partition_dialog": None}
 
     def label(container, title):
         widget = Gtk.Label(label=title, xalign=0, wrap=True)
@@ -131,6 +133,8 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         cancel_image.set_sensitive(True)
         cancel_image.set_visible(True)
         view_log.set_visible(True)
+        view_recovery_log.set_visible(False)
+        open_result.set_visible(False)
         progress.set_fraction(0)
         progress.set_visible(True)
         status.set_text("Choose the source drive in Rescue.")
@@ -287,7 +291,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         except OSError as error:
             return readable(str(error))
 
-    def write_imaging_log(details):
+    def write_log(details):
         view = state["log_view"]
         if view is None:
             return
@@ -296,33 +300,65 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
             buffer.set_text(details)
             view.scroll_to_iter(buffer.get_end_iter(), 0, False, 0, 0)
 
-    def show_imaging_log(_):
+    def refresh_recovery_log():
+        if state["log_kind"] != "recovery":
+            return False
+        job = state["latest_job"]
+        if state["log_request"] is None:
+            request = object()
+            state["log_request"] = request
+
+            def deliver(details):
+                if state["log_request"] is request:
+                    state["log_request"] = None
+                    if state["latest_job"] is job:
+                        state["backend_log"] = details
+                return False
+
+            def read():
+                GLib.idle_add(deliver, job.backend_logs())
+
+            # Reading from an external or stalled disk must not block GTK.
+            threading.Thread(target=read, name="lwt-recovery-log", daemon=True).start()
+        write_log(readable("\n\n".join(filter(None, (job.log_text(), state["backend_log"])))))
+        return True
+
+    def show_log(kind):
         if state["log_dialog"] is not None:
             state["log_dialog"].present()
             return
-        dialog = Gtk.Dialog(title="Imaging log", transient_for=window, modal=True, destroy_with_parent=True)
-        size_window(dialog, Gdk, (640, 420))
+        title = "Imaging log" if kind == "imaging" else "Recovery log"
+        dialog = Gtk.Dialog(title=title, transient_for=window,
+                            modal=kind == "imaging", destroy_with_parent=True)
+        size_window(dialog, Gdk, (700, 440))
         dialog.add_button("Close", Gtk.ResponseType.CLOSE)
         view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
                             wrap_mode=Gtk.WrapMode.WORD_CHAR)
         dialog.get_content_area().append(Gtk.ScrolledWindow(child=view, vexpand=True, hexpand=True))
-        state.update(log_dialog=dialog, log_view=view)
-        write_imaging_log(imaging_details(state["latest_imaging"]))
+        state.update(log_dialog=dialog, log_view=view, log_kind=kind, backend_log="")
+        if kind == "imaging":
+            write_log(imaging_details(state["latest_imaging"]))
+        else:
+            refresh_recovery_log()
 
         def close_log(widget, *_):
-            state.update(log_dialog=None, log_view=None)
+            state.update(log_dialog=None, log_view=None, log_kind=None)
             widget.destroy()
             return True
 
         dialog.connect("close-request", close_log)
         dialog.connect("response", close_log)
         dialog.present()
+        if kind == "recovery":
+            GLib.timeout_add_seconds(1, lambda: refresh_recovery_log()
+                                     if state["log_dialog"] is dialog else False)
 
     def imaging_tick():
         imaging = state["imaging"]
         code = imaging.poll()
         details = imaging_details(imaging)
-        write_imaging_log(details)
+        if state["log_kind"] == "imaging":
+            write_log(details)
         if code is None:
             counters, percent = imaging_progress(details)
             if percent is None:
@@ -390,7 +426,11 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
 
     def open_folder(_):
         try:
-            uri = state["folder"].as_uri()
+            job = state["job"]
+            folder = job.folder if job is not None else state["folder"]
+            if folder is None:
+                return
+            uri = folder.as_uri()
             Gio.AppInfo.launch_default_for_uri(uri, window.get_display().get_app_launch_context())
         except (GLib.Error, OSError) as error:
             status.set_text(readable(str(error)))
@@ -404,7 +444,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         job = state["job"]
         stage = job.stage
         detail = ""
-        if isinstance(job.controller, recovery.Transfer) and stage == "Verifying recovered files":
+        if isinstance(job.controller, recovery.Transfer) and stage == "Exporting recovered files":
             fraction, detail = export_progress(job.controller.snapshot())
             if fraction is None:
                 progress.pulse()
@@ -412,15 +452,21 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
                 progress.set_fraction(fraction)
         elif isinstance(job.controller, recovery.Recovery) and stage == "Carving with PhotoRec":
             progress.pulse()
-            detail = f"{job.controller.status} · {job.controller.files:,} files recovered"
+            detail = f"{job.controller.status} · {duration_text(job.controller.elapsed)} elapsed"
         else:
             progress.pulse()
         if (stage == "Choose a filesystem" and not job.finished.is_set()
                 and not job.selected.is_set() and not job.cancelled.is_set()
                 and state["partition_dialog"] is None):
             choose_partition(job)
-        status.set_text(readable("\n".join(filter(None, (stage, detail, job.message)))))
         if not job.finished.is_set():
+            waiting = ""
+            if job.cancelled.is_set():
+                waiting = "Cancellation requested. Waiting for the active operation to return."
+            elif stage != "Choose a filesystem" and job.quiet_seconds() >= 30:
+                waiting = f"No new progress reported for {duration_text(job.quiet_seconds())}. See the recovery log."
+            status.set_text(readable("\n".join(filter(None, (stage, detail, waiting, job.message)))))
+            open_result.set_visible(job.folder is not None)
             return True
 
         progress.set_visible(False)
@@ -487,7 +533,9 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
             if answer != Gtk.ResponseType.ACCEPT:
                 return
             job = recovery.Job(plan, lambda path, fd: Attachment(Gio, GLib, path, fd))
-            state["job"] = job
+            state.update(job=job, latest_job=job, backend_log="")
+            view_recovery_log.set_visible(True)
+            view_log.set_visible(False)
             setup.set_sensitive(False)
             start.set_sensitive(False)
             open_result.set_visible(False)
@@ -507,8 +555,10 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     cancel.set_visible(False)
     cancel_image = button(actions, "Cancel imaging", cancel_imaging)
     cancel_image.set_visible(False)
-    view_log = button(actions, "View imaging log…", show_imaging_log)
+    view_log = button(actions, "View imaging log…", lambda _: show_log("imaging"))
     view_log.set_visible(False)
+    view_recovery_log = button(actions, "View recovery log…", lambda _: show_log("recovery"))
+    view_recovery_log.set_visible(False)
     open_result = button(actions, "Open job folder", open_folder)
     open_result.set_visible(False)
 
@@ -528,7 +578,8 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         "image": image, "mapfile": mapfile, "output": output, "method": method,
         "review": start, "status": status, "state": state, "open_result": open_result,
         "settings": settings, "notifications": notify, "image_drive": image_drive,
-        "view_log": view_log, "cancel_image": cancel_image, "progress": progress,
+        "view_log": view_log, "view_recovery_log": view_recovery_log,
+        "cancel_image": cancel_image, "progress": progress,
     }
 
 

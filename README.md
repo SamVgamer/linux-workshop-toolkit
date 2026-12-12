@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.2.0.** This Development branch contains v1.3.7-alpha.
+**Current stable version is 1.2.0.** This Development branch contains v1.3.8-alpha.
 
 ## Performance example — Super Copy and Super Sort
 
@@ -87,7 +87,7 @@ Open **Super Recovery** or run `SuperRecovery` on Development. Select a raw disk
 - **Standard** temporarily attaches the image through UDisks, verifies the loop and filesystem mount are read-only, then exports recovered files. If the image contains multiple eligible partitions, choose one by label, filesystem and size in the partition dialog. A verified read-only mount from the same image can be reused if the desktop mounts it first.
 - **Deep** runs PhotoRec on the read-only image and retains the raw carved files and logs. It exports a verified copy or a verified sort based on a selected Super Sort profile. File carving generally cannot recover the original names and folder structure.
 
-Save named profiles for recovery mode, copy or sorting rules, recursion and export workers. Each run creates a private output folder with a stage record and transfer log. While exporting, Super Recovery shows processing speed, percentage complete and estimated time remaining for copy and verification. The verified export needs free space in addition to the raw PhotoRec output. Use the job folder to review partial results and logs if a run stops. This alpha keeps images, mapfiles, raw output and logs. It starts fresh jobs and leaves stage records for inspection. A failed mount can be reviewed before explicitly choosing Deep; the app does not repair or unlock a filesystem.
+Save named profiles for recovery mode, copy or sorting rules, recursion and export workers. Each run creates a private output folder under **Recovery jobs** in the selected destination. **View recovery log…** shows the current stage and the latest PhotoRec or verified export output during the run. The job folder contains its stage record and logs when the run ends. Super Recovery reports when the active stage has stopped sending progress updates. While exporting, Super Recovery shows processing speed, percentage complete and estimated time remaining for copy and verification. The verified export needs free space in addition to the raw PhotoRec output. Use the job folder to review partial results and logs if a run stops. This alpha keeps images, mapfiles, raw output and logs. It starts fresh jobs and leaves stage records for inspection. A failed mount can be reviewed before explicitly choosing Deep; the app does not repair or unlock a filesystem.
 
 ### Desktop settings and Nautilus
 

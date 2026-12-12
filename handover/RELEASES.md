@@ -177,6 +177,10 @@ Multiple eligible partitions are shown in a dedicated dialog with filesystem, si
 
 Super Recovery shows the percentage complete, measured processing speed and estimated time remaining in its export panel. The metrics cover both copying and verification. Code checkpoint `2396b81642912a27380f49e8aed7e628700c285b` passed [run 498](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48948031333).
 
+#### 1.3.8-alpha — recovery diagnostics and output grouping
+
+Both recovery modes expose a live log, current stage and quiet-period feedback in Super Recovery. New runs and their logs are grouped under **Recovery jobs**. Existing run folders remain available at their original paths.
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.

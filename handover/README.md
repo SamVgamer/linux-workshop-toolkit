@@ -8,7 +8,13 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.3.7-alpha development — 2026-12-12 (AWST)
+## Active v1.3.8-alpha development — 2026-12-12 (AWST)
+
+- Standard and Deep expose a live recovery log with job stages, worker activity, and bounded excerpts from PhotoRec or verified export. The app distinguishes quiet periods, cancellation waiting, and detaching the read-only image. Log-file reads run outside GTK.
+- New job folders are grouped under **Recovery jobs** in the selected destination. Existing recovery outputs are kept in place.
+- A reported stall on a large image with 32 export workers motivated the diagnostics. Standard with 32 workers and native Deep carving use disposable fixtures. A matching stall on the reported image has yet to be reproduced.
+
+## v1.3.7-alpha development — 2026-12-12 (AWST)
 
 - The Super Recovery verified-export panel displays percentage, processing speed and time remaining based on the shared transfer engine's copy and verification counters. Scanning stays indeterminate. The display is specific to Super Recovery. Code checkpoint `2396b81642912a27380f49e8aed7e628700c285b` passed [run 498](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48948031333), including the export-metrics regressions and native read-only recovery tests. Run `ToolsUpdate` on Development after active jobs finish.
 

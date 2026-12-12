@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -35,9 +36,26 @@ class RecoveryOutputTests(unittest.TestCase):
             first = output.create_job()
             second = output.create_job()
             self.assertNotEqual(first, second)
+            self.assertEqual(list(destination.iterdir()), [destination / "Recovery jobs"])
             for job in (first, second):
-                self.assertEqual(job.parent, destination)
+                self.assertEqual(job.parent, destination / "Recovery jobs")
                 self.assertEqual(stat.S_IMODE(job.stat().st_mode), 0o700)
+
+    def test_existing_jobs_are_preserved_and_group_symlinks_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            destination = root / "Recovery"
+            destination.mkdir()
+            previous = destination / "Recovered-old"
+            previous.mkdir()
+            unrelated = root / "unrelated"
+            unrelated.mkdir()
+            (destination / "Recovery jobs").symlink_to(unrelated, target_is_directory=True)
+            output, _ = recovery.RecoveryOutput.inspect(destination)
+            with self.assertRaises(OSError):
+                output.create_job()
+            self.assertTrue(previous.is_dir())
+            self.assertEqual(list(unrelated.iterdir()), [])
 
     def test_replacement_after_review_leaves_both_directories_empty(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -103,6 +121,8 @@ class JobTests(unittest.TestCase):
         tree = self.root / "mounted"
         tree.mkdir()
         (tree / "file.txt").write_bytes(b"Fixture")
+        for index in range(50):
+            (tree / f"sample-{index}.txt").write_bytes(b"x" * 4096)
         skipped = tree / "lost+found"
         skipped.mkdir()
         steps = []
@@ -126,15 +146,23 @@ class JobTests(unittest.TestCase):
             yield Mounted()
             steps.append("released")
 
-        plan = recovery.review(self.image, self.dest, None, recovery.Profile())
+        plan = recovery.review(self.image, self.dest, None, recovery.Profile(workers=32))
         job = recovery.Job(plan, attach)
         can_access = os.access
         with patch.object(recovery.os, "access", side_effect=lambda path, mode: path != skipped and can_access(path, mode)):
-            job.run()
+            job.thread.start()
+            if not job.finished.wait(15):
+                job.stop()
+                job.thread.join(5)
+                self.fail("The verified export did not finish.")
+            job.thread.join(5)
         self.assertEqual(job.stage, "Completed with warnings", job.message)
         self.assertEqual((job.folder / "Recovered files/file.txt").read_bytes(), b"Fixture")
         self.assertEqual(job.result["excluded"], 1)
-        self.assertEqual(job.result["verified"], 7)
+        self.assertEqual(job.result["verified"], 50 * 4096 + 7)
+        self.assertEqual(job.result["done"], 51)
+        self.assertIn("Releasing the read-only image", (job.folder / "recovery.log").read_text())
+        self.assertIn("Verified export", job.backend_logs())
         self.assertEqual(steps, ["volume", ("volume", tree), "released"])
         self.assertEqual(json.loads((job.folder / "job.json").read_text())["stage"], "Completed with warnings")
 
@@ -179,7 +207,7 @@ class JobTests(unittest.TestCase):
                + chunk(b"IDAT", zlib.compress(rows, 0)) + chunk(b"IEND", b""))
         self.image.write_bytes(b"\0" * 1048576 + png + b"\0" * 1048576)
         original = hashlib.sha256(self.image.read_bytes()).digest()
-        profile = recovery.Profile(method="deep", organization="sort", sort_profile=sort_rules.DEFAULT.name)
+        profile = recovery.Profile(method="deep", organization="sort", sort_profile=sort_rules.DEFAULT.name, workers=32)
         plan = recovery.review(self.image, self.dest, None, profile)
         job = recovery.Job(plan, None)
         job.thread.start()
@@ -194,6 +222,9 @@ class JobTests(unittest.TestCase):
         self.assertTrue(any(item.read_bytes() == png for item in raw))
         self.assertTrue(any(item.read_bytes() == png for item in exported))
         self.assertGreaterEqual(job.result["verified"], len(png))
+        self.assertIn("PhotoRec log", job.backend_logs())
+        self.assertIn("PhotoRec console", job.backend_logs())
+        self.assertIn("Carving with PhotoRec", (job.folder / "recovery.log").read_text())
 
 
 class ImagingTests(unittest.TestCase):
@@ -688,6 +719,72 @@ class RecoveryGtkTests(unittest.TestCase):
                 finally:
                     job.stop()
                     job.thread.join(5)
+
+    def test_recovery_log_is_available_while_the_worker_is_waiting(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk, Gio, GLib, Gtk
+        import super_recovery_ui as ui
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HOME": tmp, "XDG_CONFIG_HOME": tmp}):
+            directory = Path(tmp)
+            image = directory / "sample.dd"
+            image.write_bytes(b"\0" * 4096)
+            app = Gtk.Application(application_id=f"{ui.APP_ID}.{self._testMethodName}",
+                                  flags=Gio.ApplicationFlags.NON_UNIQUE)
+            self.assertTrue(app.register())
+            window, controls = ui.create_window(app, Gtk, Gdk, Gio, GLib)
+            self.addCleanup(window.destroy)
+            window.present()
+            controls["image"].set_text(str(image))
+            release = threading.Event()
+
+            class FixtureAttachment:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_):
+                    pass
+
+                def volumes(self, _checkpoint):
+                    return (("/fixture/one", "Data · exfat · 1 GB"),)
+
+                def open(self, _volume):
+                    release.wait(8)
+                    raise ValueError("Fixture released")
+
+            def wait_for(predicate):
+                loop = GLib.MainContext.default()
+                until = time.monotonic() + 5
+                while not predicate() and time.monotonic() < until:
+                    while loop.pending():
+                        loop.iteration(False)
+                    time.sleep(.01)
+
+            with patch.object(ui, "Attachment", return_value=FixtureAttachment()):
+                controls["review"].emit("clicked")
+                controls["state"]["dialog"].response(Gtk.ResponseType.ACCEPT)
+                job = controls["state"]["job"]
+                try:
+                    wait_for(lambda: job.stage == "Mounting the filesystem read-only")
+                    self.assertEqual(job.stage, "Mounting the filesystem read-only")
+                    self.assertTrue(controls["view_recovery_log"].get_visible())
+                    with patch.object(job, "quiet_seconds", return_value=45):
+                        wait_for(lambda: "No new progress reported for 45s" in controls["status"].get_text())
+                        self.assertIn("No new progress reported for 45s", controls["status"].get_text())
+                    controls["view_recovery_log"].emit("clicked")
+                    dialog = controls["state"]["log_dialog"]
+                    self.assertFalse(dialog.get_modal())
+                    buffer = controls["state"]["log_view"].get_buffer()
+                    self.assertIn("Mounting the filesystem read-only", buffer.get_text(*buffer.get_bounds(), False))
+                    dialog.close()
+                    self.assertFalse(job.finished.is_set())
+                finally:
+                    release.set()
+                    job.thread.join(5)
+                    wait_for(lambda: controls["state"]["job"] is None)
+                self.assertTrue(controls["view_recovery_log"].get_visible())
 
     def test_launcher_reviews_image_before_starting(self):
         import gi

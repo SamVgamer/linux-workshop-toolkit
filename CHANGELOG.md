@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.8-alpha (development)
+
+- Add a live recovery log and job folder access for Standard and Deep recovery, with stage and quiet-period feedback.
+- Group new runs under **Recovery jobs** in the selected output folder. Keep existing runs in place.
+
 ## 1.3.7-alpha (development)
 
 - Show live processing speed, percentage complete and estimated time remaining for Super Recovery’s verified export.

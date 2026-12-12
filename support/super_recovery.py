@@ -1,5 +1,6 @@
 """Standalone image recovery workflows and reviewed output preparation."""
 
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from fnmatch import fnmatchcase
@@ -12,7 +13,7 @@ import time
 
 from desktop_settings import config_path, read_json, write_json
 from disk_clone import map_complete
-from image_recover import RESERVE, Recovery, available, file_identity, open_image
+from image_recover import ANSI, RESERVE, Recovery, available, file_identity, open_image
 import sort_rules
 from super_transfer import DIR_FLAGS, Cancelled, Transfer, build_plan, identity, mount_id
 
@@ -47,11 +48,23 @@ class RecoveryOutput:
     def create_job(self):
         prefix = time.strftime("Recovered-%Y%m%d-%H%M%S-")
         with self._checked_directory() as (fd, _):
-            created = Path(tempfile.mkdtemp(prefix=prefix, dir=f"/proc/self/fd/{fd}"))
-            job = self.path / created.name
-            if identity(job.lstat()) != identity(created.stat()):
-                raise ValueError("Recovery output directory changed before the job started.")
-            return job
+            try:
+                os.mkdir("Recovery jobs", mode=0o700, dir_fd=fd)
+            except FileExistsError:
+                pass
+            group = self.path / "Recovery jobs"
+            group_fd = os.open(group.name, DIR_FLAGS, dir_fd=fd)
+            try:
+                expected = identity(os.fstat(group_fd))
+                if identity(group.lstat()) != expected or mount_id(group_fd) != mount_id(fd):
+                    raise ValueError("The recovery jobs folder changed or is on a different mount.")
+                created = Path(tempfile.mkdtemp(prefix=prefix, dir=f"/proc/self/fd/{group_fd}"))
+                job = group / created.name
+                if identity(job.lstat()) != identity(created.stat()):
+                    raise ValueError("Recovery output directory changed before the job started.")
+                return job
+            finally:
+                os.close(group_fd)
 
 
 @dataclass(frozen=True)
@@ -172,6 +185,22 @@ def mounted_sources(root, checkpoint, include_directory):
     return sources, excluded
 
 
+def log_excerpt(path):
+    """Read the last part of a backend log without following a replaced file."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                return ""
+            data = os.pread(fd, 8192, max(0, info.st_size - 8192))
+        finally:
+            os.close(fd)
+    except OSError:
+        return ""
+    return ANSI.sub(b"", data).decode("utf-8", errors="replace").replace("\r", "\n").strip()
+
+
 class Job:
     def __init__(self, plan, attach):
         self.plan = plan
@@ -181,6 +210,12 @@ class Job:
         self.message = ""
         self.result = None
         self.controller = None
+        self.carving = None
+        self.activity_lock = threading.Lock()
+        self.events = deque(maxlen=160)
+        self.last_progress = time.monotonic()
+        self.last_sample = None
+        self.last_report = 0.
         self.volumes = ()
         self.selection = None
         self.selected = threading.Event()
@@ -189,7 +224,66 @@ class Job:
         self.thread = threading.Thread(target=self.run, name="lwt-super-recovery")
 
     def stop(self):
-        self.cancelled.set()
+        if not self.cancelled.is_set():
+            self.cancelled.set()
+            self.log("Cancellation requested. Waiting for the active operation to return.")
+
+    def log(self, message, progress=False):
+        with self.activity_lock:
+            self.events.append(f"{time.strftime('%H:%M:%S')}  {message}")
+            if progress:
+                self.last_progress = time.monotonic()
+
+    def log_text(self):
+        with self.activity_lock:
+            return "\n".join(self.events)
+
+    def quiet_seconds(self):
+        with self.activity_lock:
+            return time.monotonic() - self.last_progress
+
+    def backend_logs(self):
+        folder = self.folder
+        if folder is None:
+            return ""
+        sources = [("Verified export", folder / "transfer.jsonl")]
+        if self.carving is not None and self.carving.job is not None:
+            raw = self.carving.job
+            sources.extend((("PhotoRec log", raw / "photorec.log"),
+                            ("PhotoRec console", raw / "terminal.log")))
+        sections = []
+        for label, path in sources:
+            excerpt = log_excerpt(path)
+            if excerpt:
+                sections.append(f"{label}\n{excerpt}")
+        return "\n\n".join(sections)
+
+    def sample(self, controller):
+        if isinstance(controller, Transfer):
+            data = controller.snapshot()
+            verified = data["verified"] + data["verify_inflight"]
+            phase = data["phase"]
+            current = data["current"]
+            workers = data["active_workers"]
+            if phase == "Scanning":
+                detail = f"{phase} · {data['scanned']:,} source files found"
+            else:
+                detail = (f"{phase} · {workers} active workers · {data['done']:,} files exported"
+                          f" · {data['processed']:,} bytes processed · {verified:,} bytes verified")
+            if current:
+                detail += f" · Last file reported {current}"
+            sample = (phase, current, data["scanned"], data["done"], data["processed"], verified)
+        else:
+            detail = controller.status
+            sample = (detail, controller.files, controller.bytes)
+        now = time.monotonic()
+        if sample != self.last_sample:
+            with self.activity_lock:
+                self.last_progress = now
+            self.last_sample = sample
+        if now - self.last_report >= 10:
+            self.last_report = now
+            self.log(detail)
 
     def choose(self, index):
         if not self.selected.is_set() and 0 <= index < len(self.volumes):
@@ -202,6 +296,7 @@ class Job:
 
     def record(self, stage):
         self.stage = stage
+        self.log(stage, progress=True)
         if self.folder is not None:
             write_json(self.folder / "job.json", dict(
                 schema=1, stage=stage, source=str(self.plan.image),
@@ -211,11 +306,18 @@ class Job:
     def execute(self, controller):
         self.checkpoint()
         self.controller = controller
+        self.last_sample = None
+        self.last_report = 0.
         controller.start()
         try:
             while not controller.finished.wait(.15):
                 if self.cancelled.is_set():
                     controller.request_cancel()
+                self.sample(controller)
+            self.sample(controller)
+        except BaseException:
+            controller.request_cancel()
+            raise
         finally:
             controller.thread.join()
         self.checkpoint()
@@ -223,6 +325,7 @@ class Job:
     def carve(self, fd):
         self.record("Carving with PhotoRec")
         run = Recovery(self.plan.image, fd, self.plan.expected, self.folder)
+        self.carving = run
         self.execute(run)
         if run.reason or run.code != 0 or run.job is None:
             raise ValueError(run.reason or "PhotoRec did not finish. Review the recovery log.")
@@ -233,7 +336,8 @@ class Job:
 
     def organize(self, sources, excluded=()):
         self.checkpoint()
-        self.record("Verifying recovered files")
+        self.record("Exporting recovered files")
+        self.log(f"Requested export workers {self.plan.profile.workers}")
         output = self.folder / "Recovered files"
         output.mkdir(mode=0o700)
         if not sources:
@@ -285,11 +389,13 @@ class Job:
             sources, excluded = mounted_sources(source, self.checkpoint, include_directory)
             self.organize(sources, excluded)
             mount.verify(self.selection, source)
+            self.record("Releasing the read-only image")
         self.volumes = ()
 
     def run(self):
         fd = None
         final = "Incomplete"
+        self.log(f"{self.plan.profile.method.title()} recovery from {self.plan.image}", progress=True)
         try:
             self.checkpoint()
             _, fd, expected = open_image(self.plan.image)
@@ -318,8 +424,17 @@ class Job:
             if fd is not None:
                 os.close(fd)
             try:
+                if self.message:
+                    self.log(self.message)
                 self.record(final)
             except (OSError, ValueError) as error:
                 self.stage = "Incomplete"
                 self.message = f"{self.message} Could not save the job record. {error}".strip()
+                self.log(self.message)
+            if self.folder is not None:
+                try:
+                    with (self.folder / "recovery.log").open("x", encoding="utf-8", errors="backslashreplace") as log:
+                        log.write(self.log_text() + "\n")
+                except OSError as error:
+                    self.log(f"Could not save the recovery log. {error}")
             self.finished.set()
