@@ -39,7 +39,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         getattr(body, "set_margin_" + edge)(16)
     layout.append(Gtk.ScrolledWindow(child=body, vexpand=True))
     state = {"job": None, "dialog": None, "chooser": None, "folder": None, "imaging": None,
-             "latest_imaging": None, "log_dialog": None, "log_view": None}
+             "latest_imaging": None, "log_dialog": None, "log_view": None, "partition_dialog": None}
 
     def label(container, title):
         widget = Gtk.Label(label=title, xalign=0, wrap=True)
@@ -206,16 +206,52 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     organization.connect("notify::selected", show_rule_controls)
     show_rule_controls()
 
-    volume_row = Gtk.Box(spacing=8, visible=False)
-    body.append(volume_row)
-    volume_picker = Gtk.DropDown(hexpand=True)
-    volume_row.append(volume_picker)
+    def dismiss_partition_dialog():
+        dialog = state["partition_dialog"]
+        if dialog is not None:
+            state["partition_dialog"] = None
+            dialog.destroy()
 
-    def select_volume(_):
-        state["job"].choose(volume_picker.get_selected())
-        volume_row.set_visible(False)
+    def choose_partition(job):
+        dialog = Gtk.Dialog(title="Choose a partition to recover", transient_for=window,
+                            modal=True, destroy_with_parent=True)
+        size_window(dialog, Gdk, (550, 320))
+        dialog.add_button("Cancel recovery", Gtk.ResponseType.CANCEL)
+        accept = dialog.add_button("Recover this partition", Gtk.ResponseType.ACCEPT)
+        accept.set_sensitive(False)
+        content = dialog.get_content_area()
+        content.set_spacing(10)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(content, "set_margin_" + edge)(12)
+        label(content, "Select a partition. Super Recovery reads it through a read-only mount.")
+        partitions = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        partitions.add_css_class("boxed-list")
+        for _, description in job.volumes:
+            row = Gtk.Label(label=readable(description), xalign=0, wrap=True,
+                            margin_start=12, margin_end=12, margin_top=10, margin_bottom=10)
+            partitions.append(row)
+        content.append(Gtk.ScrolledWindow(child=partitions, vexpand=True))
+        state["partition_dialog"] = dialog
 
-    button(volume_row, "Mount read-only", select_volume)
+        def respond(_widget, response):
+            row = partitions.get_selected_row()
+            if response == Gtk.ResponseType.ACCEPT:
+                if row is None:
+                    return
+                job.choose(row.get_index())
+                dismiss_partition_dialog()
+            else:
+                stop(None)
+
+        def closed(_widget):
+            stop(None)
+            return True
+
+        partitions.connect("row-selected", lambda _list, row: accept.set_sensitive(row is not None))
+        dialog.connect("response", respond)
+        dialog.connect("close-request", closed)
+        dialog.present()
+
     progress = Gtk.ProgressBar(visible=False)
     body.append(progress)
     status = label(body, "")
@@ -336,7 +372,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     def stop(_):
         state["job"].stop()
         cancel.set_sensitive(False)
-        volume_row.set_visible(False)
+        dismiss_partition_dialog()
 
     def tick():
         job = state["job"]
@@ -355,17 +391,17 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
             detail = f"{job.controller.status} · {job.controller.files:,} files recovered"
         else:
             progress.pulse()
-        if stage == "Choose a filesystem" and not job.selected.is_set() and not job.cancelled.is_set():
-            if not volume_row.get_visible():
-                volume_picker.set_model(Gtk.StringList.new([label for _, label in job.volumes]))
-                volume_row.set_visible(True)
+        if (stage == "Choose a filesystem" and not job.finished.is_set()
+                and not job.selected.is_set() and not job.cancelled.is_set()
+                and state["partition_dialog"] is None):
+            choose_partition(job)
         status.set_text(readable("\n".join(filter(None, (stage, detail, job.message)))))
         if not job.finished.is_set():
             return True
 
         progress.set_visible(False)
         cancel.set_visible(False)
-        volume_row.set_visible(False)
+        dismiss_partition_dialog()
         setup.set_sensitive(True)
         start.set_sensitive(True)
         state.update(job=None, folder=job.folder)

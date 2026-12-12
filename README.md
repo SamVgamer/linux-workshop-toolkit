@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.2.0.** This Development branch contains v1.3.5-alpha.
+**Current stable version is 1.2.0.** This Development branch contains v1.3.6-alpha.
 
 ## Performance example — Super Copy and Super Sort
 
@@ -84,7 +84,7 @@ Save named profiles to reuse compression format, level, verification, conflict p
 
 Open **Super Recovery** or run `SuperRecovery` on Development. Select a raw disk image and an existing output folder. If you are starting from a physical drive, **Image a physical drive…** opens the existing Rescue dialogs and shows the percentage rescued and the imaging counters in Super Recovery. In the **Choose folder for disk image and mapfile** dialog, choose the parent folder, then name the image. Select **View imaging log…** to open the optional detailed log. Open **Settings** in the header to change desktop notifications. Imaging and recovery output default to `~/Recovery`. After a successful image with a complete mapfile, the app fills in both paths so you can review the recovery. Super Recovery checks that a supplied mapfile describes a completed rescue covering the image size. Finish imaging before beginning recovery.
 
-- **Standard** temporarily attaches the image through UDisks, verifies the loop and filesystem mount are read-only, then exports recovered files. Choose the desired filesystem if the image contains more than one eligible volume.
+- **Standard** temporarily attaches the image through UDisks, verifies the loop and filesystem mount are read-only, then exports recovered files. If the image contains multiple eligible partitions, choose one by label, filesystem and size in the partition dialog. A verified read-only mount from the same image can be reused if the desktop mounts it first.
 - **Deep** runs PhotoRec on the read-only image and retains the raw carved files and logs. It exports a verified copy or a verified sort based on a selected Super Sort profile. File carving generally cannot recover the original names and folder structure.
 
 Save named profiles for recovery mode, copy or sorting rules, recursion and export workers. Each run creates a private output folder with a stage record and transfer log. The verified export needs free space in addition to the raw PhotoRec output. Use the job folder to review partial results and logs if a run stops. This alpha keeps images, mapfiles, raw output and logs. It starts fresh jobs and leaves stage records for inspection. A failed mount can be reviewed before explicitly choosing Deep; the app does not repair or unlock a filesystem.

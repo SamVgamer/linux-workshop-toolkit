@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import stat
 import subprocess
@@ -456,6 +457,68 @@ class NativeMountTests(unittest.TestCase):
         self.assertEqual(job.result["verified"], len(fixture))
 
 
+    def test_desktop_automounted_partitions_are_reused_and_released(self):
+        from gi.repository import Gio, GLib
+
+        source = self.root / "contents"
+        source.mkdir()
+        fixture = b"Recovered after a concurrent desktop mount."
+        (source / "readme.txt").write_bytes(fixture)
+        partitions = [self.root / "standard.ext4", self.root / "sibling.exfat"]
+        for partition in partitions:
+            with partition.open("wb") as raw:
+                raw.truncate(24 * 1024**2)
+        subprocess.run(["mkfs.ext4", "-q", "-F", "-L", "Recovered data", "-d", str(source),
+                        str(partitions[0])], check=True)
+        subprocess.run(["mkfs.exfat", "-L", "Sibling", str(partitions[1])], check=True, capture_output=True)
+        with self.image.open("wb") as raw:
+            raw.truncate(56 * 1024**2)
+        subprocess.run(["sfdisk", "--no-reread", "--no-tell-kernel", str(self.image)],
+                       input="label: gpt\nstart=2048,size=49152,type=L\nstart=53248,size=49152,type=U\n",
+                       text=True, check=True, capture_output=True)
+        with self.image.open("r+b") as raw:
+            for partition, offset in zip(partitions, (2048, 53248)):
+                raw.seek(offset * 512)
+                with partition.open("rb") as contents:
+                    shutil.copyfileobj(contents, raw)
+        original = hashlib.sha256(self.image.read_bytes()).digest()
+        plan = recovery.review(self.image, self.dest, None, recovery.Profile())
+        attachments = []
+
+        def attach(path, fd):
+            item = Attachment(Gio, GLib, path, fd)
+            attachments.append(item)
+            return item
+
+        job = recovery.Job(plan, attach)
+        job.thread.start()
+        paths = []
+        try:
+            until = time.monotonic() + 15
+            while job.stage != "Choose a filesystem" and not job.finished.is_set() and time.monotonic() < until:
+                time.sleep(.05)
+            self.assertEqual(job.stage, "Choose a filesystem", job.message)
+            self.assertEqual(len(job.volumes), 2)
+            selected = next(i for i, (_, label) in enumerate(job.volumes) if "Recovered data" in label)
+            for choice in job.volumes:
+                mounted, = attachments[0].call(choice[0], FILESYSTEM, "Mount", "(a{sv})",
+                                                 ({"options": GLib.Variant("s", "ro")},))
+                paths.append(mounted)
+            self.assertTrue(all(os.path.ismount(path) for path in paths))
+            job.choose(selected)
+            self.assertTrue(job.finished.wait(15), job.message)
+        finally:
+            if not job.finished.is_set():
+                job.stop()
+            job.thread.join(10)
+        self.assertTrue(job.stage.startswith("Completed"), job.message)
+        self.assertFalse(attachments[0].attached(attachments[0].objects()))
+        self.assertTrue(all(not os.path.ismount(path) for path in paths))
+        self.assertEqual(hashlib.sha256(self.image.read_bytes()).digest(), original)
+        self.assertEqual((job.folder / "Recovered files/readme.txt").read_bytes(), fixture)
+        self.assertEqual(job.result["verified"], len(fixture))
+
+
 @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires a GTK display")
 class RecoveryGtkTests(unittest.TestCase):
     def test_imaging_and_notification_settings_stay_in_the_app(self):
@@ -534,6 +597,63 @@ class RecoveryGtkTests(unittest.TestCase):
             dialog.close()
             self.assertIsNone(controls["state"]["log_dialog"])
             self.assertEqual((window.get_width(), window.get_height()), geometry)
+
+    def test_partition_selection_opens_a_modal_and_requires_a_selection(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk, Gio, GLib, Gtk
+        import super_recovery_ui as ui
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HOME": tmp, "XDG_CONFIG_HOME": tmp}):
+            directory = Path(tmp)
+            image = directory / "sample.dd"
+            image.write_bytes(b"\0" * 4096)
+            app = Gtk.Application(application_id=f"{ui.APP_ID}.{self._testMethodName}",
+                                  flags=Gio.ApplicationFlags.NON_UNIQUE)
+            self.assertTrue(app.register())
+            window, controls = ui.create_window(app, Gtk, Gdk, Gio, GLib)
+            self.addCleanup(window.destroy)
+            window.present()
+            controls["image"].set_text(str(image))
+
+            class FixtureAttachment:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_):
+                    pass
+
+                def volumes(self, _checkpoint):
+                    return (("/fixture/one", "Data · exfat · 1 GB"), ("/fixture/two", "Boot · vfat · 32 MB"))
+
+            def wait_for(predicate):
+                loop = GLib.MainContext.default()
+                until = time.monotonic() + 5
+                while not predicate() and time.monotonic() < until:
+                    while loop.pending():
+                        loop.iteration(False)
+                    time.sleep(.01)
+
+            with patch.object(ui, "Attachment", return_value=FixtureAttachment()):
+                controls["review"].emit("clicked")
+                controls["state"]["dialog"].response(Gtk.ResponseType.ACCEPT)
+                job = controls["state"]["job"]
+                try:
+                    wait_for(lambda: controls["state"]["partition_dialog"] is not None)
+                    dialog = controls["state"]["partition_dialog"]
+                    self.assertIsNotNone(dialog, controls["status"].get_text())
+                    self.assertTrue(dialog.get_modal())
+                    self.assertEqual(dialog.get_title(), "Choose a partition to recover")
+                    self.assertFalse(dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT).get_sensitive())
+                    self.assertFalse(job.selected.is_set())
+                    dialog.close()
+                    wait_for(lambda: controls["state"]["job"] is None)
+                    self.assertEqual(job.stage, "Cancelled")
+                    self.assertIsNone(controls["state"]["partition_dialog"])
+                finally:
+                    job.stop()
+                    job.thread.join(5)
 
     def test_launcher_reviews_image_before_starting(self):
         import gi

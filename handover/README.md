@@ -8,7 +8,12 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.3.5-alpha development — 2026-12-12 (AWST)
+## Active v1.3.6-alpha development — 2026-12-12 (AWST)
+
+- A dedicated modal lists eligible image partitions with their volume labels, filesystems and sizes. There is no default selection when more than one partition is eligible.
+- Super Recovery verifies and reuses a read-only mount when the desktop mounted a partition on the fresh job-owned loop. Cleanup unmounts that loop's partitions before detaching it. The hosted regression reproduces the race using a disposable partitioned image with ext4 and exFAT volumes.
+
+## v1.3.5-alpha development — 2026-12-12 (AWST)
 
 - **Image a physical drive…** is above the image and mapfile fields. The standalone app defaults both output folders to `~/Recovery`.
 - Super Recovery fills the image and mapfile paths after a successful Rescue run whose outputs match and whose mapfile covers the complete image. The recovery review remains a separate action. Code checkpoint `6023bf79c5a3664e2da1cb8501027ac0d57db234` passed [run 487](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48941851531), including long logs, incomplete maps, an actual ddrescue-generated pair, the native destination picker, and the GTK handoff. Run `ToolsUpdate` on Development after active jobs finish.

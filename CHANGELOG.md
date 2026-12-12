@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.6-alpha (development)
+
+- Present a dedicated partition selection dialog with the volume label, filesystem and size.
+- Reuse verified read-only mounts of the job’s own image and unmount its partitions before detaching.
+
 ## 1.3.5-alpha (development)
 
 - Place **Image a physical drive…** above the image and mapfile fields.

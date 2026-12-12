@@ -24,7 +24,6 @@ class Attachment:
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         self.image, self.fd = image, fd
         self.loop = None
-        self.mounted = None
 
     def call(self, path, interface, method, signature=None, arguments=()):
         values = self.GLib.Variant(signature, arguments) if signature else None
@@ -73,13 +72,15 @@ class Attachment:
                 block = entry.get(BLOCK, {})
                 fs = block.get("IdType")
                 if (self.related(path, entry) and FILESYSTEM in entry and block.get("ReadOnly") is True
-                        and fs in SUPPORTED and not entry[FILESYSTEM].get("MountPoints")):
+                        and fs in SUPPORTED):
                     device = filename(block.get("Device", ()))
-                    choices.append((path, f"{device} · {fs} · {block.get('IdLabel') or 'No label'}"))
+                    label = block.get("IdLabel") or "Unlabelled partition"
+                    size = self.GLib.format_size(block.get("Size", 0))
+                    choices.append((path, f"{label} · {fs} · {size} · {device}"))
             if choices:
                 return tuple(choices)
             if time.monotonic() >= until:
-                raise ValueError("No supported, unmounted filesystem was found. Use Deep recovery for file carving.")
+                raise ValueError("No supported filesystem was found. Use Deep recovery for file carving.")
             time.sleep(.3)
 
     def candidate(self, choice, objects):
@@ -92,13 +93,26 @@ class Attachment:
         return entry
 
     def open(self, choice):
-        entry = self.candidate(choice, self.objects())
-        if entry[FILESYSTEM].get("MountPoints"):
-            raise ValueError("The selected filesystem is already mounted.")
         path = choice[0]
-        destination = Path(self.call(path, FILESYSTEM, "Mount", "(a{sv})",
-                                     ({"options": self.GLib.Variant("s", "ro")},))[0])
-        self.mounted = path
+        entry = self.candidate(choice, self.objects())
+        mounts = entry[FILESYSTEM].get("MountPoints", ())
+        if not mounts:
+            try:
+                mount_path, = self.call(path, FILESYSTEM, "Mount", "(a{sv})",
+                                        ({"options": self.GLib.Variant("s", "ro")},))
+            except self.GLib.Error as error:
+                if self.Gio.DBusError.get_remote_error(error) != SERVICE + ".Error.AlreadyMounted":
+                    raise
+                # A desktop automounter may win between the property read and Mount.
+                entry = self.candidate(choice, self.objects())
+                mounts = entry[FILESYSTEM].get("MountPoints", ())
+            else:
+                destination = Path(mount_path)
+                self.verify(choice, destination)
+                return destination
+        if len(mounts) != 1:
+            raise ValueError("Could not identify a single mount for the selected image partition.")
+        destination = Path(filename(mounts[0]))
         self.verify(choice, destination)
         return destination
 
@@ -117,12 +131,16 @@ class Attachment:
             if not self.attached(objects):
                 return
             self.owned(objects, readonly=False)
-            if self.mounted:
-                entry = objects.get(self.mounted, {})
-                if not self.related(self.mounted, entry):
-                    raise ValueError("The mounted partition no longer belongs to this image.")
-                if entry.get(FILESYSTEM, {}).get("MountPoints"):
-                    self.call(self.mounted, FILESYSTEM, "Unmount", "(a{sv})", ({},))
+            for path, entry in sorted(objects.items()):
+                if not self.related(path, entry) or not entry.get(FILESYSTEM, {}).get("MountPoints"):
+                    continue
+                # A desktop client can mount another partition while the user
+                # chooses. Only unmount filesystems backed by our own loop.
+                current = self.objects()
+                self.owned(current, readonly=False)
+                mounted = current.get(path, {})
+                if self.related(path, mounted) and mounted.get(FILESYSTEM, {}).get("MountPoints"):
+                    self.call(path, FILESYSTEM, "Unmount", "(a{sv})", ({},))
             objects = self.objects()
             if self.attached(objects):
                 self.owned(objects, readonly=False)

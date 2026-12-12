@@ -81,7 +81,7 @@ jobs:
       - name: Recover from a disposable ext4 image through UDisks
         run: |
           sudo apt-get update
-          sudo apt-get install -y udisks2 e2fsprogs python3-gi
+          sudo apt-get install -y udisks2 e2fsprogs exfatprogs fdisk python3-gi
           sudo modprobe loop
           sudo systemctl start udisks2
           sudo env LWT_MOUNT_INTEGRATION=1 /usr/bin/python3 tests/test_super_recovery.py NativeMountTests

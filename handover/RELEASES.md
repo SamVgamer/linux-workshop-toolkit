@@ -169,6 +169,10 @@ Super Recovery reads the latest percentage rescued from ddrescue’s output and 
 
 Super Recovery defaults both workflows to `~/Recovery`, places imaging above the image fields, and fills in the image and matching mapfile after successful imaging. The original Rescue command retains its existing behavior. Code checkpoint `6023bf79c5a3664e2da1cb8501027ac0d57db234` passed [run 487](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48941851531).
 
+#### 1.3.6-alpha — partition selection and mount reuse
+
+Multiple eligible partitions are shown in a dedicated dialog with filesystem, size and label. Super Recovery can reuse a verified read-only mount on the job's own image attachment and releases the associated partitions before detaching.
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.
