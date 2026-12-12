@@ -11,7 +11,7 @@ Updated: 2026-12-12 (AWST)
 ## Active v1.3.5-alpha development — 2026-12-12 (AWST)
 
 - **Image a physical drive…** is above the image and mapfile fields. The standalone app defaults both output folders to `~/Recovery`.
-- Super Recovery fills the image and mapfile paths after a successful Rescue run whose outputs match and whose mapfile covers the complete image. The recovery review remains a separate action. Tests cover long logs, incomplete maps, the actual ddrescue map format, and the GTK handoff.
+- Super Recovery fills the image and mapfile paths after a successful Rescue run whose outputs match and whose mapfile covers the complete image. The recovery review remains a separate action. Code checkpoint `6023bf79c5a3664e2da1cb8501027ac0d57db234` passed [run 487](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48941851531), including long logs, incomplete maps, an actual ddrescue-generated pair, the native destination picker, and the GTK handoff. Run `ToolsUpdate` on Development after active jobs finish.
 
 ## v1.3.4-alpha development — 2026-12-12 (AWST)
 

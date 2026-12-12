@@ -167,7 +167,7 @@ Super Recovery reads the latest percentage rescued from ddrescue’s output and 
 
 #### 1.3.5-alpha — imaging handoff and output defaults
 
-Super Recovery defaults both workflows to `~/Recovery`, places imaging above the image fields, and fills in the image and matching mapfile after successful imaging. The original Rescue command retains its existing behavior.
+Super Recovery defaults both workflows to `~/Recovery`, places imaging above the image fields, and fills in the image and matching mapfile after successful imaging. The original Rescue command retains its existing behavior. Code checkpoint `6023bf79c5a3664e2da1cb8501027ac0d57db234` passed [run 487](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48941851531).
 
 ### Release sequence
 
