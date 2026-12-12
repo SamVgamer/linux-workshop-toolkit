@@ -10,7 +10,7 @@ Updated: 2026-12-12 (AWST)
 
 ## Active v1.3.3-alpha development — 2026-12-12 (AWST)
 
-- Zenity rejected the custom acceptance button label on the imaging destination chooser. Super Recovery now only renames the picker and keeps Zenity’s normal buttons. The regression opens the real Ubuntu 26.04 dialog through the Super Recovery wrapper and checks the visible title.
+- Zenity rejected the custom acceptance button label on the imaging destination chooser. Super Recovery now only renames the picker and keeps Zenity’s normal buttons. Code checkpoint `ccd815ea062bde1e882850feff9d71596a324f89` passed [run 477](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48939658145). The native regression opened the real Zenity 4.2.1 dialog on Ubuntu 26.04 through the Super Recovery wrapper and checked the visible title. Detached sudo-rs authentication also passed.
 - Run `ToolsUpdate` on Development and reopen Super Recovery. The standalone app continues to use the existing Rescue command.
 
 ## v1.3.2-alpha development — 2026-12-12 (AWST)

@@ -159,7 +159,7 @@ Super Recovery explicitly passes the sudo askpass option through its private lau
 
 #### 1.3.3-alpha — restore the imaging destination picker
 
-Zenity 4 rejected the custom acceptance button option added by Super Recovery. The private launcher now keeps Zenity’s default button labels and passes through the other existing directory-picker arguments with a descriptive title.
+Zenity 4 rejected the custom acceptance button option added by Super Recovery. The private launcher now keeps Zenity’s default button labels and passes through the other existing directory-picker arguments with a descriptive title. Code checkpoint `ccd815ea062bde1e882850feff9d71596a324f89` passed [run 477](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48939658145), including the visible Zenity 4.2.1 chooser on Ubuntu 26.04.
 
 ### Release sequence
 
