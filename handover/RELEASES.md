@@ -81,6 +81,10 @@ Validation includes GTK4 workflows, the Nautilus 4 menu provider, the channel se
 
 Nautilus menu loading follows the host typelib selection on Ubuntu 24.04 (4.0) and Ubuntu 26.04 (4.1). The Super Compress icon uses the same frame geometry as Super Copy and Super Sort. Code checkpoint `750ea36c8053c6ba6e7912f974c4de861ee1213c` passed the full suite and the Ubuntu 26.04 provider regression in [run 419](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48923318016).
 
+## 1.2.2-alpha — published context window update
+
+Nautilus jobs in the three Super apps use compact review, progress and result views. Transfer details, logs, conflict decisions, cancellation, Move confirmation and Sort preview remain available. The standard workspace opens from the app launcher or Open in app. Code checkpoint `67e6fea2a590a72a0e0f4a711ba5d5aff026ebde` passed [run 425](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48924750550).
+
 ## Proposed ideas for exploration
 
 ### Super Duplicate — standalone duplicate-file finder

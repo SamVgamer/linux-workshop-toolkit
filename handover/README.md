@@ -8,7 +8,14 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.2.1-alpha handover — 2026-12-12 (AWST)
+## Active v1.2.2-alpha handover — 2026-12-12 (AWST)
+
+- Published compact Nautilus job windows on `alpha` from `development/v1.2.2-alpha`. Code checkpoint `67e6fea2a590a72a0e0f4a711ba5d5aff026ebde` passed [run 425](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48924750550). Stable remains 1.1.0.
+- Super Copy, Super Sort and Super Compress use a smaller review window for file manager requests and a compact progress and result view after launch. Progress and successful results target 490 × 235 logical pixels. Conflict decisions and expanded reports have additional room. Open in app and the regular launcher use the standard workspace.
+- Virtual-display tests verified the allocated window size, quick Copy, Move confirmation, Sort preview and archive extraction. A disposable collision confirmed that the compact window expands for a conflict decision and shrinks after the no-overwrite result. Standard workspace and Nautilus 4.0/4.1 provider regressions passed. Physical Wayland placement and scaling remain hands-on.
+- Run `ToolsUpdate` on Development and confirm with UPDATE. Restart Files to load the updated Open in app action.
+
+## 1.2.1-alpha release — 2026-12-12 (AWST)
 
 - Published the Nautilus and icon hotfix on `alpha` from `development/v1.2.1-alpha`. Code checkpoint `750ea36c8053c6ba6e7912f974c4de861ee1213c` passed [run 419](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48923318016). Stable remains 1.1.0.
 - Nautilus 50 selects the 4.1 typelib before importing providers. The old provider pinned 4.0 and failed to import. The installed-provider regression checks both loader selections and verifies selection and background menu behavior.
