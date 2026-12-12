@@ -7,6 +7,7 @@ import sys
 import desktop_settings as desktop
 import sort_rules
 from suite_layout import size_window
+from super_copy import duration_text, size_text
 import super_recovery as recovery
 from super_recovery_imaging import Imaging, default_output_directory, imaging_progress
 from super_recovery_mount import Attachment
@@ -16,6 +17,29 @@ ROOT = Path(__file__).resolve().parents[1]
 APP_ID = "io.github.samvgamer.SuperRecovery"
 METHODS = ("standard", "deep")
 ORGANIZATION = ("copy", "sort")
+
+
+def export_progress(snapshot):
+    verified = size_text(snapshot["verified"])
+    detail = f"{snapshot['phase']} · {snapshot['done']:,} files · {verified} verified"
+    if snapshot["phase"] == "Scanning" or not snapshot["total"]:
+        return None, detail
+
+    # The existing transfer ETA measures copy and verification work together.
+    total_work = 2 * snapshot["total"]
+    work = (snapshot["processed"] + snapshot["verified"]
+            + snapshot["verify_inflight"] + snapshot["skipped_bytes"])
+    done = min(total_work, work)
+    remaining = total_work - done
+    fraction = done / total_work
+    metrics = [f"{100 * done // total_work}% complete"]
+    eta = snapshot["eta"]
+    if eta is not None and eta > 0 and remaining:
+        metrics.extend((f"{size_text(remaining / eta)}/s processing",
+                        f"About {duration_text(eta)} left"))
+    elif remaining and not snapshot["cancelled"]:
+        metrics.append("Estimating time left…")
+    return fraction, detail + "\n" + " · ".join(metrics)
 
 
 def create_window(app, Gtk, Gdk, Gio, GLib):
@@ -381,13 +405,11 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         stage = job.stage
         detail = ""
         if isinstance(job.controller, recovery.Transfer) and stage == "Verifying recovered files":
-            snapshot = job.controller.snapshot()
-            total = snapshot["total"]
-            if total:
-                progress.set_fraction(min(1, (snapshot["processed"] + snapshot["verified"]) / (2 * total)))
-            else:
+            fraction, detail = export_progress(job.controller.snapshot())
+            if fraction is None:
                 progress.pulse()
-            detail = f"{snapshot['phase']} · {snapshot['done']:,} files · {snapshot['verified']:,} bytes verified"
+            else:
+                progress.set_fraction(fraction)
         elif isinstance(job.controller, recovery.Recovery) and stage == "Carving with PhotoRec":
             progress.pulse()
             detail = f"{job.controller.status} · {job.controller.files:,} files recovered"
@@ -471,6 +493,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
             open_result.set_visible(False)
             cancel.set_sensitive(True)
             cancel.set_visible(True)
+            progress.set_fraction(0)
             progress.set_visible(True)
             job.thread.start()
             GLib.timeout_add(150, tick)

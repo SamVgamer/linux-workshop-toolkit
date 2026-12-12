@@ -8,7 +8,11 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.3.6-alpha development — 2026-12-12 (AWST)
+## Active v1.3.7-alpha development — 2026-12-12 (AWST)
+
+- The Super Recovery verified-export panel displays percentage, processing speed and time remaining based on the shared transfer engine's copy and verification counters. Scanning stays indeterminate. The display is specific to Super Recovery.
+
+## v1.3.6-alpha development — 2026-12-12 (AWST)
 
 - A dedicated modal lists eligible image partitions with their volume labels, filesystems and sizes. There is no default selection when more than one partition is eligible.
 - Super Recovery verifies and reuses a read-only mount when the desktop mounted a partition on the fresh job-owned loop. Cleanup unmounts that loop's partitions before detaching it. Code checkpoint `21b32118bec7d5c5ab3041fb4385256fdd829c38` passed [run 493](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48947303452). Hosted tests cover the GTK dialog and reproduce the mount race on a disposable image with ext4 and exFAT, checking verified export, release of both image mounts, and an unchanged image digest. Run `ToolsUpdate` on Development.

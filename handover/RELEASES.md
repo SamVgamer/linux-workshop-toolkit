@@ -173,6 +173,10 @@ Super Recovery defaults both workflows to `~/Recovery`, places imaging above the
 
 Multiple eligible partitions are shown in a dedicated dialog with filesystem, size and label. Super Recovery can reuse a verified read-only mount on the job's own image attachment and releases the associated partitions before detaching. Code checkpoint `21b32118bec7d5c5ab3041fb4385256fdd829c38` passed [run 493](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48947303452).
 
+#### 1.3.7-alpha — verified export progress
+
+Super Recovery shows the percentage complete, measured processing speed and estimated time remaining in its export panel. The metrics cover both copying and verification.
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.

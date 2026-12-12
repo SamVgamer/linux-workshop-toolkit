@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.7-alpha (development)
+
+- Show live processing speed, percentage complete and estimated time remaining for Super Recovery’s verified export.
+
 ## 1.3.6-alpha (development)
 
 - Present a dedicated partition selection dialog with the volume label, filesystem and size.

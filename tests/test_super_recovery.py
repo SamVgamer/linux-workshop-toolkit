@@ -22,6 +22,7 @@ import super_recovery as recovery
 import super_recovery_imaging as imaging_support
 from super_recovery_imaging import Imaging
 from super_recovery_mount import Attachment, BLOCK, FILESYSTEM, LOOP, PARTITION
+from super_recovery_ui import export_progress
 
 
 class RecoveryOutputTests(unittest.TestCase):
@@ -401,6 +402,39 @@ signal.pause()
                     if picker.poll() is None:
                         picker.terminate()
                         picker.communicate(timeout=5)
+
+
+class ExportProgressTests(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = dict(phase="Verifying destination", done=36, total=100_000_000,
+                             processed=90_000_000, verified=5_000_000, verify_inflight=5_000_000,
+                             skipped_bytes=0, cancelled=False, rate=0, eta=2)
+
+    def test_verification_contributes_to_the_percentage_and_processing_speed(self):
+        fraction, text = export_progress(self.snapshot)
+        self.assertEqual(fraction, .5)
+        self.assertIn("36 files · 5.00 MB verified", text)
+        self.assertIn("50% complete · 50.00 MB/s processing · About 2s left", text)
+
+    def test_scanning_and_initial_estimates_avoid_unreliable_metrics(self):
+        fraction, text = export_progress(dict(self.snapshot, phase="Scanning", eta=None))
+        self.assertIsNone(fraction)
+        self.assertNotIn("%", text)
+        fraction, text = export_progress(dict(self.snapshot, eta=None))
+        self.assertEqual(fraction, .5)
+        self.assertIn("Estimating time left…", text)
+        self.assertNotIn("/s", text)
+        _, text = export_progress(dict(self.snapshot, processed=16_000_000,
+                                       verified=4_000_000, verify_inflight=0, eta=None))
+        self.assertIn("10% complete", text)
+
+    def test_completed_and_skipped_work_keeps_progress_at_one_hundred_percent(self):
+        fraction, text = export_progress(dict(self.snapshot, processed=100_000_000,
+                                               verified=90_000_000, verify_inflight=0,
+                                               skipped_bytes=10_000_000, eta=None))
+        self.assertEqual(fraction, 1)
+        self.assertIn("100% complete", text)
+        self.assertNotIn("Estimating", text)
 
 
 class MountChecksTests(unittest.TestCase):
