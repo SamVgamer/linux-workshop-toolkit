@@ -93,6 +93,10 @@ Exact selected-item sources, independent Context Menu Profiles and Move and Sort
 
 Files jobs launch the installed build and reject outdated requests and old clipboard data. **Compress Here** targets the selected items' parent. Direct Sort and Compress use regular saved options until a context profile is enabled. Code checkpoint `2ce49b87fe85b453a32400185eb1cb3b8f2dc067` passed [run 435](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48928166047). A local session-bus test covered launching alongside an older running workspace.
 
+## 1.2.5-alpha — published mixed-selection update
+
+Distinct selected-item and folder-background menu IDs keep the complete mixed selection available to Copy, Sort and Compress. Code checkpoint `9312459675cf5626184f8bf1bf6fc94cc9559eff` passed [run 440](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48930363309). Native Files click-through and GTK job regressions used disposable file and folder fixtures.
+
 ## Proposed ideas for exploration
 
 ### Super Duplicate — standalone duplicate-file finder

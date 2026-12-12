@@ -8,7 +8,14 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.2.4-alpha handover — 2026-12-12 (AWST)
+## Active v1.2.5-alpha handover — 2026-12-12 (AWST)
+
+- Published the mixed-selection update on `alpha` from `development/v1.2.5-alpha`. Code checkpoint `9312459675cf5626184f8bf1bf6fc94cc9559eff` passed [run 440](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48930363309). Stable remains 1.1.0.
+- Nautilus selected-item and background actions have distinct IDs. The provider handles the complete selection as one set and shows an explanation when a selected location cannot be resolved.
+- A native Files session with two files and two folders captured all four items through Copy and Select for Sorting. Compress Here produced a ZIP containing the exact selected set. GTK tests verified all three job pipelines excluded unselected siblings. Nautilus 4.1 also passed the provider test.
+- Run `ToolsUpdate`, confirm UPDATE, and restart Files. Open the menu on a highlighted item or press Shift+F10 with the selection active.
+
+## 1.2.4-alpha release — 2026-12-12 (AWST)
 
 - Published the Files runtime and Compress Here fixes on `alpha` from `development/v1.2.4-alpha`. Code checkpoint `2ce49b87fe85b453a32400185eb1cb3b8f2dc067` passed [run 435](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48928166047). Stable remains 1.1.0.
 - Toolkit jobs from Files start in a current-build process. The standalone launcher reuses a workspace only after checking its release. A local session-bus test kept 1.2.3-alpha open while launching the new workspace and running a direct Sort with the exact selected folder.
