@@ -216,7 +216,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         dialog = Gtk.Dialog(title="Choose a partition to recover", transient_for=window,
                             modal=True, destroy_with_parent=True)
         size_window(dialog, Gdk, (550, 320))
-        dialog.add_button("Cancel recovery", Gtk.ResponseType.CANCEL)
+        back = dialog.add_button("Cancel recovery", Gtk.ResponseType.CANCEL)
         accept = dialog.add_button("Recover this partition", Gtk.ResponseType.ACCEPT)
         accept.set_sensitive(False)
         content = dialog.get_content_area()
@@ -224,7 +224,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         for edge in ("top", "bottom", "start", "end"):
             getattr(content, "set_margin_" + edge)(12)
         label(content, "Select a partition. Super Recovery reads it through a read-only mount.")
-        partitions = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        partitions = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, activate_on_single_click=False)
         partitions.add_css_class("boxed-list")
         for _, description in job.volumes:
             row = Gtk.Label(label=readable(description), xalign=0, wrap=True,
@@ -250,7 +250,9 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         partitions.connect("row-selected", lambda _list, row: accept.set_sensitive(row is not None))
         dialog.connect("response", respond)
         dialog.connect("close-request", closed)
+        dialog.set_focus(back)
         dialog.present()
+        partitions.unselect_all()
 
     progress = Gtk.ProgressBar(visible=False)
     body.append(progress)
