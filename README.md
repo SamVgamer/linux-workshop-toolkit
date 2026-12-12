@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.2.0.**
+**Current stable version is 1.2.0.** This Development branch contains v1.3.0-alpha.
 
 ## Performance example — Super Copy and Super Sort
 
@@ -80,6 +80,15 @@ Verification is enabled by default and compares the created archive's contents w
 
 Save named profiles to reuse compression format, level, verification, conflict policy and resource budgets. The thread budget is divided across concurrent jobs. XZ and Zstandard can use multiple backend threads per job. Other formats use one backend thread per job. Run integrity tests and extract into disposable directories when evaluating an unfamiliar archive.
 
+### Super Recovery
+
+Open **Super Recovery** or run `SuperRecovery` on Development. Select a raw disk image and an existing output folder. If you are starting from a physical drive, **Image a physical drive with Rescue…** opens the existing guided Rescue command in a terminal. When it finishes, select the resulting image and mapfile. Super Recovery checks that a supplied mapfile describes a completed rescue covering the image size. Finish imaging before beginning recovery.
+
+- **Standard** temporarily attaches the image through UDisks, verifies the loop and filesystem mount are read-only, then exports recovered files. Choose the desired filesystem if the image contains more than one eligible volume.
+- **Deep** runs PhotoRec on the read-only image and retains the raw carved files and logs. It exports a verified copy or a verified sort based on a selected Super Sort profile. File carving generally cannot recover the original names and folder structure.
+
+Save named profiles for recovery mode, copy or sorting rules, recursion and export workers. Each run creates a private output folder with a stage record and transfer log. The verified export needs free space in addition to the raw PhotoRec output. Use the job folder to review partial results and logs if a run stops. This alpha keeps images, mapfiles, raw output and logs. It starts fresh jobs and leaves stage records for inspection. A failed mount can be reviewed before explicitly choosing Deep; the app does not repair or unlock a filesystem.
+
 ### Desktop settings and Nautilus
 
 Each app has separate desktop notification settings. Completion, warnings, failures and attention are enabled by default. Cancellation is off by default. GNOME notification settings still apply.
@@ -126,6 +135,7 @@ Super Compress and the Files menus are available on Stable. If you tested them o
 | `Verify` | Verify file contents and directory entries with SHA-256 |
 | `Unmount` | Detach user-created read-only UDisks images |
 | `SuperCompress` | Create, browse, test and extract archives |
+| `SuperRecovery` | Recover files from a raw image through Standard or Deep recovery |
 | `ToolsUpdate` | Check the installed channel or switch channels after confirmation |
 | `ToolsRepair` | Reinstall toolkit files from the local cached package |
 | `ToolsVersion` | Show version and installation directory |

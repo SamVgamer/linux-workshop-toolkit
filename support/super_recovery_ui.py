@@ -1,0 +1,361 @@
+"""Standalone GTK4 interface for reviewing and running Super Recovery jobs."""
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import desktop_settings as desktop
+import sort_rules
+from suite_layout import size_window
+import super_recovery as recovery
+from super_recovery_mount import Attachment
+from super_transfer import readable
+
+ROOT = Path(__file__).resolve().parents[1]
+APP_ID = "io.github.samvgamer.SuperRecovery"
+METHODS = ("standard", "deep")
+ORGANIZATION = ("copy", "sort")
+
+
+def create_window(app, Gtk, Gdk, Gio, GLib):
+    window = Gtk.ApplicationWindow(application=app, title="Super Recovery")
+    size_window(window, Gdk, (700, 700))
+    header = Gtk.HeaderBar()
+    window.set_titlebar(header)
+    notify = Gtk.ToggleButton(icon_name="notification-symbolic", tooltip_text="Desktop notifications")
+    notify.set_active(desktop.preferences("super-recovery")["notifications"])
+    header.pack_end(notify)
+    layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    window.set_child(layout)
+    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+    for edge in ("top", "bottom", "start", "end"):
+        getattr(body, "set_margin_" + edge)(16)
+    layout.append(Gtk.ScrolledWindow(child=body, vexpand=True))
+    state = {"job": None, "dialog": None, "chooser": None, "folder": None}
+
+    def label(container, title):
+        widget = Gtk.Label(label=title, xalign=0, wrap=True)
+        container.append(widget)
+        return widget
+
+    def button(container, name, action):
+        widget = Gtk.Button(label=name)
+        widget.connect("clicked", action)
+        container.append(widget)
+        return widget
+
+    def chooser(title, action, entry):
+        picker = Gtk.FileChooserNative.new(title, window, action, "Select", "Cancel")
+        state["chooser"] = picker
+
+        def response(widget, answer):
+            if answer == Gtk.ResponseType.ACCEPT:
+                picked = widget.get_file()
+                if picked and picked.get_path():
+                    entry.set_text(picked.get_path())
+            state["chooser"] = None
+            widget.destroy()
+
+        picker.connect("response", response)
+        picker.show()
+
+    setup = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+    body.append(setup)
+    label(setup, "Source image and output")
+
+    def path_field(title, action):
+        row = Gtk.Box(spacing=8)
+        entry = Gtk.Entry(hexpand=True, placeholder_text=title)
+        entry.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        row.append(entry)
+        button(row, "Browse…", lambda _: chooser(title, action, entry))
+        setup.append(row)
+        return entry
+
+    image = path_field("Raw disk image", Gtk.FileChooserAction.OPEN)
+    mapfile = path_field("ddrescue mapfile (optional)", Gtk.FileChooserAction.OPEN)
+
+    # Rescue retains its normal terminal, source confirmation and authentication.
+    def launch_rescue(_):
+        try:
+            terminal = shutil.which("x-terminal-emulator")
+            if not terminal:
+                raise ValueError("Open the existing Rescue command in a terminal, then select its image and mapfile here.")
+            child = subprocess.Popen([terminal, "-e", str(ROOT / "tools" / "Rescue")],
+                                     start_new_session=True)
+            GLib.timeout_add_seconds(1, lambda: child.poll() is None)
+            status.set_text("After Rescue finishes, select its image and mapfile above.")
+        except (OSError, ValueError) as error:
+            status.set_text(readable(str(error)))
+
+    button(setup, "Image a physical drive with Rescue…", launch_rescue)
+    output = path_field("Recovery output folder", Gtk.FileChooserAction.SELECT_FOLDER)
+    label(setup, "Recovery profile")
+    profile_row = Gtk.Box(spacing=8)
+    setup.append(profile_row)
+    saved = recovery.profiles()
+    names = ["Custom", *saved]
+    profile_picker = Gtk.DropDown.new_from_strings(names)
+    profile_picker.set_hexpand(True)
+    profile_row.append(profile_picker)
+    method = Gtk.DropDown.new_from_strings(["Standard — restore the filesystem", "Deep — carve files with PhotoRec"])
+    setup.append(method)
+    organization = Gtk.DropDown.new_from_strings(["Verified copy", "Verified sort with a Super Sort profile"])
+    setup.append(organization)
+    try:
+        rules = [rule.name for rule in [sort_rules.DEFAULT, *sort_rules.load_profiles()]]
+    except (OSError, ValueError):
+        rules = [sort_rules.DEFAULT.name]
+    rule_picker = Gtk.DropDown.new_from_strings(rules)
+    setup.append(rule_picker)
+    recursive = Gtk.CheckButton(label="Sort files in subfolders", active=True)
+    setup.append(recursive)
+    resource_row = Gtk.Box(spacing=10)
+    setup.append(resource_row)
+    label(resource_row, "Export workers")
+    workers = Gtk.SpinButton.new_with_range(1, 32, 1)
+    workers.set_value(4)
+    resource_row.append(workers)
+    label(setup, "Recovery images, mapfiles, raw files and logs are kept.")
+
+    def current_profile():
+        return recovery.Profile(METHODS[method.get_selected()], ORGANIZATION[organization.get_selected()],
+                                rules[rule_picker.get_selected()], recursive.get_active(), workers.get_value_as_int())
+
+    def show_rule_controls(*_):
+        sorted_output = organization.get_selected() == 1
+        rule_picker.set_visible(sorted_output)
+        recursive.set_visible(sorted_output)
+
+    def load_profile(*_):
+        index = profile_picker.get_selected()
+        if index == 0 or index >= len(names):
+            return
+        values = saved[names[index]]
+        if values.organization == "sort" and values.sort_profile not in rules:
+            status.set_text("That recovery profile refers to a Super Sort profile that is unavailable.")
+            return
+        method.set_selected(METHODS.index(values.method))
+        organization.set_selected(ORGANIZATION.index(values.organization))
+        if values.sort_profile in rules:
+            rule_picker.set_selected(rules.index(values.sort_profile))
+        recursive.set_active(values.recursive)
+        workers.set_value(values.workers)
+        status.set_text("")
+
+    def save_as(_):
+        dialog = Gtk.Dialog(title="Save recovery profile", modal=True, transient_for=window)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Save", Gtk.ResponseType.ACCEPT)
+        entry = Gtk.Entry(placeholder_text="Profile name")
+        index = profile_picker.get_selected()
+        if 0 < index < len(names):
+            entry.set_text(names[index])
+        dialog.get_content_area().append(entry)
+        state["dialog"] = dialog
+
+        def save(widget, answer):
+            if answer == Gtk.ResponseType.ACCEPT:
+                try:
+                    values = current_profile()
+                    name = recovery.save_profile(entry.get_text(), values)
+                    saved[name] = values
+                    if name not in names:
+                        names.append(name)
+                        profile_picker.get_model().append(name)
+                    profile_picker.set_selected(names.index(name))
+                    status.set_text("Recovery profile saved.")
+                except (OSError, ValueError) as error:
+                    status.set_text(readable(str(error)))
+            state["dialog"] = None
+            widget.destroy()
+
+        dialog.connect("response", save)
+        dialog.present()
+
+    button(profile_row, "Save profile…", save_as)
+    profile_picker.connect("notify::selected", load_profile)
+    organization.connect("notify::selected", show_rule_controls)
+    show_rule_controls()
+
+    volume_row = Gtk.Box(spacing=8, visible=False)
+    body.append(volume_row)
+    volume_picker = Gtk.DropDown(hexpand=True)
+    volume_row.append(volume_picker)
+
+    def select_volume(_):
+        state["job"].choose(volume_picker.get_selected())
+        volume_row.set_visible(False)
+
+    button(volume_row, "Mount read-only", select_volume)
+    progress = Gtk.ProgressBar(visible=False)
+    body.append(progress)
+    status = label(body, "")
+
+    def save_notifications(widget):
+        try:
+            desktop.write_json(desktop.config_path("super-recovery-desktop"),
+                               {"notifications": widget.get_active()})
+        except (OSError, ValueError) as error:
+            status.set_text(readable(str(error)))
+
+    notify.connect("toggled", save_notifications)
+    actions = Gtk.Box(spacing=8, margin_top=4, margin_bottom=12, margin_start=16, margin_end=16)
+    layout.append(actions)
+
+    def open_folder(_):
+        try:
+            uri = state["folder"].as_uri()
+            Gio.AppInfo.launch_default_for_uri(uri, window.get_display().get_app_launch_context())
+        except (GLib.Error, OSError) as error:
+            status.set_text(readable(str(error)))
+
+    def stop(_):
+        state["job"].stop()
+        cancel.set_sensitive(False)
+        volume_row.set_visible(False)
+
+    def tick():
+        job = state["job"]
+        stage = job.stage
+        detail = ""
+        if isinstance(job.controller, recovery.Transfer) and stage == "Verifying recovered files":
+            snapshot = job.controller.snapshot()
+            total = snapshot["total"]
+            if total:
+                progress.set_fraction(min(1, (snapshot["processed"] + snapshot["verified"]) / (2 * total)))
+            else:
+                progress.pulse()
+            detail = f"{snapshot['phase']} · {snapshot['done']:,} files · {snapshot['verified']:,} bytes verified"
+        elif isinstance(job.controller, recovery.Recovery) and stage == "Carving with PhotoRec":
+            progress.pulse()
+            detail = f"{job.controller.status} · {job.controller.files:,} files recovered"
+        else:
+            progress.pulse()
+        if stage == "Choose a filesystem" and not job.selected.is_set() and not job.cancelled.is_set():
+            if not volume_row.get_visible():
+                volume_picker.set_model(Gtk.StringList.new([label for _, label in job.volumes]))
+                volume_row.set_visible(True)
+        status.set_text(readable("\n".join(filter(None, (stage, detail, job.message)))))
+        if not job.finished.is_set():
+            return True
+
+        progress.set_visible(False)
+        cancel.set_visible(False)
+        volume_row.set_visible(False)
+        setup.set_sensitive(True)
+        start.set_sensitive(True)
+        state.update(job=None, folder=job.folder)
+        open_result.set_visible(job.folder is not None)
+        try:
+            preferences = desktop.preferences("super-recovery")
+            event = desktop.classify(stage)
+            if preferences["notifications"] and preferences.get(event) and app.get_is_registered():
+                notice = Gio.Notification.new("Super Recovery")
+                notice.set_body(stage)
+                app.send_notification("result", notice)
+        except (GLib.Error, OSError, ValueError):
+            pass
+        result = job.result or {}
+        summary = f"{result.get('done', 0):,} files exported · {result.get('verified', 0):,} bytes verified"
+        unmatched = result.get("unmatched", 0)
+        if unmatched:
+            summary += f" · {unmatched:,} unmatched files retained at the source"
+        status.set_text(readable("\n".join(filter(None, (stage, job.message,
+                                                          summary if result else None,
+                                                          str(job.folder) if job.folder else None)))))
+        return False
+
+    def review(_):
+        try:
+            if not image.get_text() or not output.get_text():
+                raise ValueError("Select a raw disk image and a recovery output folder.")
+            plan = recovery.review(image.get_text(), output.get_text(), mapfile.get_text(), current_profile())
+        except (OSError, ValueError) as error:
+            status.set_text(readable(str(error)))
+            return
+
+        method_text = ("Attach the image read-only and recover the original file structure."
+                       if plan.profile.method == "standard" else
+                       "Scan the raw image with PhotoRec. File carving generally cannot restore names or folders.")
+        organization_text = (f"Sort with {plan.rules.name} and verify the exported copies."
+                             if plan.rules else "Copy and verify the recovered files.")
+        map_text = ("Mapfile covers the entire image." if plan.mapfile else
+                    "No mapfile supplied. Confirm this is the image you intend to recover.")
+        text = (f"{method_text}\n{organization_text}\n\n"
+                f"Image: {plan.image}\nImage size: {GLib.format_size(plan.expected[2])}\n"
+                f"Output: {plan.output.path}\n"
+                f"Available: {GLib.format_size(plan.free)}\n{map_text}")
+        dialog = Gtk.MessageDialog(transient_for=window, modal=True, text="Review recovery",
+                                   secondary_text=readable(text))
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Start recovery", Gtk.ResponseType.ACCEPT)
+        state["dialog"] = dialog
+
+        def confirmed(widget, answer):
+            state["dialog"] = None
+            widget.destroy()
+            if answer != Gtk.ResponseType.ACCEPT:
+                return
+            job = recovery.Job(plan, lambda path, fd: Attachment(Gio, GLib, path, fd))
+            state["job"] = job
+            setup.set_sensitive(False)
+            start.set_sensitive(False)
+            open_result.set_visible(False)
+            cancel.set_sensitive(True)
+            cancel.set_visible(True)
+            progress.set_visible(True)
+            job.thread.start()
+            GLib.timeout_add(150, tick)
+
+        dialog.connect("response", confirmed)
+        dialog.present()
+
+    start = button(actions, "Review recovery", review)
+    start.add_css_class("suggested-action")
+    cancel = button(actions, "Cancel recovery", stop)
+    cancel.set_visible(False)
+    open_result = button(actions, "Open job folder", open_folder)
+    open_result.set_visible(False)
+
+    def close(_):
+        if state["job"] is not None:
+            stop(None)
+            return True
+        if state["chooser"] is not None:
+            state["chooser"].destroy()
+        return False
+
+    window.connect("close-request", close)
+    return window, {
+        "image": image, "mapfile": mapfile, "output": output, "method": method,
+        "review": start, "status": status, "state": state, "open_result": open_result,
+    }
+
+
+def main():
+    if os.geteuid() == 0:
+        print("Run Super Recovery as your normal user.", file=sys.stderr)
+        return 1
+    os.umask(0o077)
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk
+
+    app = Gtk.Application(application_id=APP_ID)
+
+    def activate(application):
+        window = application.get_active_window()
+        if window is None:
+            window, _ = create_window(application, Gtk, Gdk, Gio, GLib)
+        window.present()
+
+    app.connect("activate", activate)
+    return app.run(sys.argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

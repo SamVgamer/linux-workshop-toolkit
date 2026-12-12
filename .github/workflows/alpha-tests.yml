@@ -48,11 +48,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y testdisk sysbench gcc libc6-dev
           LWT_RECOVER_INTEGRATION=1 LWT_MEMORY_INTEGRATION=1 python3 tests/test_memory_recover.py
+          LWT_RECOVER_INTEGRATION=1 python3 tests/test_super_recovery.py JobTests
       - name: Test GTK4 launcher, desktop entry and real interactive terminal
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-vte-3.91 xvfb xauth dbus-x11
           dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_launcher.py
+      - name: Review a Super Recovery job in the standalone GTK app
+        run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_recovery.py RecoveryGtkTests
       - name: Test Super Copy engine, desktop registration and standalone GTK workflow
         run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_copy.py
       - name: Test Super Sort profiles, preview, verified sorting and standalone GTK workflow
@@ -70,6 +73,18 @@ jobs:
           python3 -m venv /tmp/lwt-ci
           /tmp/lwt-ci/bin/python -m pip install organize-tool==3.4.0
           PATH="/tmp/lwt-ci/bin:$PATH" bash tests/smoke.sh
+  recovery-mount:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recover from a disposable ext4 image through UDisks
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y udisks2 e2fsprogs python3-gi
+          sudo modprobe loop
+          sudo systemctl start udisks2
+          sudo env LWT_MOUNT_INTEGRATION=1 /usr/bin/python3 tests/test_super_recovery.py NativeMountTests
   nautilus-4-1:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

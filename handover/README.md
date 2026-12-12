@@ -10,9 +10,10 @@ Updated: 2026-12-12 (AWST)
 
 ## Active v1.3.0-alpha development — 2026-12-12 (AWST)
 
-- Start Super Recovery on `development/v1.3.0-alpha` from the verified Stable 1.2.0 checkpoint `62a5f5e5b60bb342a3b2d72ee62c58136e718379`. This is an initial development checkpoint. Stable and Development channel publication still point to the v1.2 releases.
-- Begin with an existing raw image. Super Recovery has its own destination preflight in `support/super_recovery.py`. It pins the approved directory while creating a private job folder and checks identity and free space. Standalone regressions cover private job creation, destination replacement and low capacity. The existing Recover implementation and its tests match Stable 1.2.0.
-- Next build the standalone Super Recovery workflow for existing images with a review step and run results. Keep the standard workflow's read-only mount and verified copy or Super Sort, and the deep workflow's PhotoRec output and verified sorting. Physical drive acquisition and stage resume need their own validation before enablement.
+- Built standalone Super Recovery on `development/v1.3.0-alpha` from Stable 1.2.0 checkpoint `62a5f5e5b60bb342a3b2d72ee62c58136e718379`. Existing Toolkit commands and recovery backends are reused through their existing interfaces. Shared installation and desktop registration add the new app.
+- Standard temporarily mounts a reviewed raw image read-only through UDisks. Deep hands its read-only image to the existing PhotoRec controller. Both export verified copies or use a selected Super Sort profile. The acquisition shortcut opens the existing Rescue workflow in a terminal. Select its image and mapfile when Rescue finishes.
+- Preserve images, mapfiles, raw carved data and logs. Jobs record stage, profile and results in a private folder. Profiles control method, export mode, sorting rules, recursion and worker count. Stage records are available for review. App-level resume, encrypted filesystem support and bypassing incomplete mapfiles are outside this alpha.
+- Validation uses synthetic images and files, including a real PhotoRec scan, a UDisks read-only ext4 attachment, verified copy and sort, mapfile revalidation, replacement/low-space failures and GTK review. Physical-drive imaging remains a hands-on check.
 
 ## Stable 1.2.0 release — 2026-12-12 (AWST)
 

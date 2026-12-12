@@ -2,7 +2,9 @@
 
 ## 1.3.0-alpha (development)
 
-- Start Super Recovery with a standalone output preflight for existing-image jobs. It rechecks the approved directory and its free-space reserve before preparing a private job folder.
+- Add standalone Super Recovery with a source and destination review, named profiles, progress, cancellation and private output folders with stage records.
+- Standard recovery uses a temporary read-only UDisks attachment. Deep recovery uses the existing PhotoRec backend and preserves raw output.
+- Add verified copy or Super Sort exports with configurable workers, and link physical-drive imaging to the existing Rescue workflow.
 
 ## 1.2.0 (stable)
 

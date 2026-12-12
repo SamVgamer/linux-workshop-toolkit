@@ -10,7 +10,9 @@ APP_ID="io.github.samvgamer.WorkshopToolkit"
 COPY_ID="io.github.samvgamer.SuperCopy"
 SORT_ID="io.github.samvgamer.SuperSort"
 COMPRESS_ID="io.github.samvgamer.SuperCompress"
-APPS={COMPRESS_ID:("Super Compress","Create, browse and extract archives","SuperCompress","","Archives;ZIP;Extract;Compress;"),
+RECOVERY_ID="io.github.samvgamer.SuperRecovery"
+APPS={RECOVERY_ID:("Super Recovery","Recover files from raw disk images","SuperRecovery","","Recovery;Image;PhotoRec;DDrescue;"),
+      COMPRESS_ID:("Super Compress","Create, browse and extract archives","SuperCompress","","Archives;ZIP;Extract;Compress;"),
       APP_ID:("Linux Workshop Toolkit","Hardware diagnostics, benchmarks and data recovery","Tools"," --gui","Workshop;Diagnostics;Recovery;Benchmark;"),
       COPY_ID:("Super Copy","Verified file transfers and conflict management","SuperCopy","","Copy;Transfer;Verify;Files;"),
       SORT_ID:("Super Sort","Rule-based file organisation","SuperSort","","Sort;Organize;Files;Rules;")}
@@ -36,13 +38,16 @@ def entry(root,app_id=APP_ID):
         raise ValueError("Installation root must be absolute.")
     name,comment,command,arguments,keywords=APPS[app_id]
     cmd="/usr/bin/bash "+exec_arg(str(root/"tools"/command))+arguments
+    # The cached payload is replaced on downgrade, so this app stops being
+    # advertised even when the older installer predates this entry.
+    availability=("TryExec="+escape_value(str(root/"source"/"tools"/command)),) if app_id==RECOVERY_ID else ()
     return "\n".join((
         "[Desktop Entry]", "Type=Application", "Name="+name,
         "Comment="+comment,
         "Exec="+escape_value(cmd), "Icon="+escape_value(str(root/"assets"/(app_id+".svg"))),
         "Terminal=false", "Categories=System;Utility;", "Keywords="+keywords,
         "StartupNotify=true", "StartupWMClass="+app_id, MARKER,
-        "X-LWT-InstallRoot="+escape_value(str(root)), ""))
+        "X-LWT-InstallRoot="+escape_value(str(root)), *availability, ""))
 
 
 def registration_path(app_id=APP_ID):

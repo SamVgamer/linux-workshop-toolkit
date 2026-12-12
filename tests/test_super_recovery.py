@@ -1,15 +1,23 @@
 """Exercise Super Recovery preflight without starting a recovery job."""
 
+from contextlib import contextmanager
+import hashlib
+import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
+import desktop_entry
+import sort_rules
 import super_recovery as recovery
+from super_recovery_mount import Attachment, BLOCK, FILESYSTEM, LOOP, PARTITION
 
 
 class RecoveryOutputTests(unittest.TestCase):
@@ -47,6 +55,218 @@ class RecoveryOutputTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Insufficient output space"):
                     output.create_job()
             self.assertEqual(os.listdir(tmp), [])
+
+
+class JobTests(unittest.TestCase):
+    def setUp(self):
+        storage = tempfile.TemporaryDirectory()
+        self.addCleanup(storage.cleanup)
+        self.root = Path(storage.name)
+        self.image = self.root / "Image with spaces.dd"
+        self.image.write_bytes(b"\0" * 4096)
+        self.dest = self.root / "output"
+        self.dest.mkdir()
+        env = patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "config"),
+                                      "XDG_DATA_HOME": str(self.root / "data")})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_scoped_profiles_and_desktop_registration(self):
+        profile = recovery.Profile(method="deep", workers=6)
+        name = recovery.save_profile(" My recovery ", profile)
+        self.assertEqual(recovery.profiles(), {name: profile})
+        path = desktop_entry.install(self.root, app_id=desktop_entry.RECOVERY_ID)
+        self.assertIn("TryExec=" + str(self.root / "source/tools/SuperRecovery"), path.read_text())
+        self.assertTrue(desktop_entry.remove(self.root, app_id=desktop_entry.RECOVERY_ID))
+        self.assertFalse(path.exists())
+
+    def test_existing_image_and_complete_map_are_revalidated(self):
+        mapfile = self.root / "source.map"
+        mapfile.write_text("0x0000 + 1\n0x0000 0x1000 -\n")
+        with self.assertRaisesRegex(ValueError, "complete rescue"):
+            recovery.review(self.image, self.dest, mapfile, recovery.Profile())
+        mapfile.write_text("0x0000 + 1\n0x0000 0x1000 +\n")
+        plan = recovery.review(self.image, self.dest, mapfile, recovery.Profile())
+        self.image.write_bytes(b"a" * 4096)
+        job = recovery.Job(plan, None)
+        job.run()
+        self.assertEqual(job.stage, "Incomplete")
+        self.assertIn("image changed", job.message)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_standard_job_exports_and_verifies_a_mounted_fixture(self):
+        tree = self.root / "mounted"
+        tree.mkdir()
+        (tree / "file.txt").write_bytes(b"Fixture")
+        steps = []
+
+        class Mounted:
+            def volumes(self, _checkpoint):
+                return ("volume",)
+
+            def open(self, volume):
+                steps.append(volume)
+                return tree
+
+            def verify(self, volume, path):
+                steps.append((volume, path))
+
+        @contextmanager
+        def attach(path, fd):
+            self.assertEqual(path, self.image)
+            with self.assertRaises(OSError):
+                os.write(fd, b"write attempt")
+            yield Mounted()
+            steps.append("released")
+
+        plan = recovery.review(self.image, self.dest, None, recovery.Profile())
+        job = recovery.Job(plan, attach)
+        job.run()
+        self.assertEqual(job.stage, "Completed", job.message)
+        self.assertEqual((job.folder / "Recovered files/mounted/file.txt").read_bytes(), b"Fixture")
+        self.assertEqual(job.result["verified"], 7)
+        self.assertEqual(steps, ["volume", ("volume", tree), "released"])
+        self.assertEqual(json.loads((job.folder / "job.json").read_text())["stage"], "Completed")
+
+    def test_cancelled_partition_prompt_releases_attachment(self):
+        class Mounted:
+            def volumes(self, _checkpoint):
+                return ("one", "two")
+
+        released = []
+
+        @contextmanager
+        def attach(_path, _fd):
+            try:
+                yield Mounted()
+            finally:
+                released.append(True)
+
+        plan = recovery.review(self.image, self.dest, None, recovery.Profile())
+        job = recovery.Job(plan, attach)
+        job.thread.start()
+        until = time.monotonic() + 4
+        try:
+            while job.stage != "Choose a filesystem" and time.monotonic() < until:
+                time.sleep(.01)
+            self.assertEqual(job.stage, "Choose a filesystem")
+        finally:
+            job.stop()
+            job.thread.join(5)
+        self.assertEqual(released, [True])
+        self.assertEqual(job.stage, "Cancelled", job.message)
+
+    @unittest.skipUnless(os.environ.get("LWT_RECOVER_INTEGRATION") == "1", "requires PhotoRec")
+    def test_deep_job_carves_sorts_and_keeps_the_original_bytes(self):
+        import struct
+        import zlib
+
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        rows = b"".join(b"\0" + bytes((x * 13 + y * 7) % 256 for x in range(512)) for y in range(256))
+        png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 512, 256, 8, 0, 0, 0, 0))
+               + chunk(b"IDAT", zlib.compress(rows, 0)) + chunk(b"IEND", b""))
+        self.image.write_bytes(b"\0" * 1048576 + png + b"\0" * 1048576)
+        original = hashlib.sha256(self.image.read_bytes()).digest()
+        profile = recovery.Profile(method="deep", organization="sort", sort_profile=sort_rules.DEFAULT.name)
+        plan = recovery.review(self.image, self.dest, None, profile)
+        job = recovery.Job(plan, None)
+        job.thread.start()
+        if not job.finished.wait(45):
+            job.stop()
+            job.thread.join(10)
+            self.fail("Super Recovery did not finish the scripted scan.")
+        self.assertTrue(job.stage.startswith("Completed"), job.message)
+        self.assertEqual(hashlib.sha256(self.image.read_bytes()).digest(), original)
+        raw = list(job.folder.glob("Recovered-*/recup_dir.*/*.png"))
+        exported = list((job.folder / "Recovered files").rglob("*.png"))
+        self.assertTrue(any(item.read_bytes() == png for item in raw))
+        self.assertTrue(any(item.read_bytes() == png for item in exported))
+        self.assertGreaterEqual(job.result["verified"], len(png))
+
+
+class MountChecksTests(unittest.TestCase):
+    def test_only_reviewed_readonly_loop_and_its_partitions_are_accepted(self):
+        mount = Attachment.__new__(Attachment)
+        mount.loop = "/fixture/loop"
+        mount.image = Path("/fixture/image.dd")
+        part = "/fixture/partition"
+        objects = {
+            mount.loop: {LOOP: {"SetupByUID": os.getuid(), "BackingFile": b"/fixture/image.dd\0"},
+                         BLOCK: {"ReadOnly": True}},
+            part: {PARTITION: {"Table": mount.loop}, BLOCK: {"ReadOnly": True}, FILESYSTEM: {}},
+        }
+        self.assertIs(mount.candidate((part, ""), objects), objects[part])
+        objects[part][PARTITION]["Table"] = "/fixture/otherloop"
+        with self.assertRaisesRegex(ValueError, "no longer on the read-only image"):
+            mount.candidate((part, ""), objects)
+        objects[mount.loop][BLOCK]["ReadOnly"] = False
+        with self.assertRaisesRegex(ValueError, "not read-only"):
+            mount.owned(objects)
+
+
+@unittest.skipUnless(os.environ.get("LWT_MOUNT_INTEGRATION") == "1", "requires a real UDisks service")
+class NativeMountTests(unittest.TestCase):
+    setUp = JobTests.setUp
+
+    def test_native_ext4_image_recovers_and_detaches_readonly(self):
+        from gi.repository import Gio, GLib
+
+        source = self.root / "contents"
+        source.mkdir()
+        fixture = b"Recovered from a disposable read-only ext4 image."
+        (source / "readme.txt").write_bytes(fixture)
+        with self.image.open("wb") as raw:
+            raw.truncate(24 * 1024**2)
+        subprocess.run(["mkfs.ext4", "-q", "-F", "-d", str(source), str(self.image)], check=True)
+        expected = hashlib.sha256(self.image.read_bytes()).digest()
+        plan = recovery.review(self.image, self.dest, None, recovery.Profile())
+        attachments = []
+
+        def attach(path, fd):
+            item = Attachment(Gio, GLib, path, fd)
+            attachments.append(item)
+            return item
+
+        job = recovery.Job(plan, attach)
+        job.run()
+        self.assertTrue(job.stage.startswith("Completed"), job.message)
+        self.assertEqual(len(attachments), 1)
+        self.assertNotIn(attachments[0].loop, attachments[0].objects())
+        self.assertEqual(hashlib.sha256(self.image.read_bytes()).digest(), expected)
+        files = list((job.folder / "Recovered files").rglob("readme.txt"))
+        self.assertEqual([item.read_bytes() for item in files], [fixture])
+        self.assertEqual(job.result["verified"], len(fixture))
+
+
+@unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires a GTK display")
+class RecoveryGtkTests(unittest.TestCase):
+    def test_launcher_reviews_image_before_starting(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk, Gio, GLib, Gtk
+        import super_recovery_ui as ui
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            image = directory / "sample.dd"
+            image.write_bytes(b"\0" * 4096)
+            app = Gtk.Application(application_id=ui.APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+            self.assertTrue(app.register())
+            window, controls = ui.create_window(app, Gtk, Gdk, Gio, GLib)
+            self.addCleanup(window.destroy)
+            window.present()
+            controls["image"].set_text(str(image))
+            controls["output"].set_text(str(directory))
+            controls["review"].emit("clicked")
+            dialog = controls["state"]["dialog"]
+            self.assertIsNotNone(dialog, controls["status"].get_text())
+            self.assertIsNone(controls["state"]["job"])
+            dialog.response(Gtk.ResponseType.CANCEL)
+            self.assertIsNone(controls["state"]["job"])
+            self.assertEqual(list(directory.iterdir()), [image])
 
 
 if __name__ == "__main__":
