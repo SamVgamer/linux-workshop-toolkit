@@ -195,6 +195,41 @@ class JobTests(unittest.TestCase):
 
 
 class ImagingTests(unittest.TestCase):
+    def test_progress_uses_the_latest_complete_ddrescue_sample(self):
+        lines = (
+            "rescued: 871 MB, bad areas: 0, run time: 2s\n"
+            "pct rescued: 21.10%, read errors: 0\n"
+            "rescued:   1877 MB,   bad areas:    0, run time: 3s\n"
+            "pct rescued:   45,50%, read errors: 0\n"
+            "rescued: 1900 MB, bad areas: 0, run time: 4s\n"
+            "pct rescued: 46."
+        )
+        self.assertEqual(imaging_support.imaging_progress(lines),
+                         ("rescued: 1877 MB, bad areas: 0, run time: 3s", 45.5))
+        self.assertEqual(imaging_support.imaging_progress("pct rescued: 0.00%"), ("", 0))
+        self.assertEqual(imaging_support.imaging_progress("rescued: 3 MB\npct rescued: 101%"),
+                         ("rescued: 3 MB", None))
+        self.assertEqual(imaging_support.imaging_progress("Select the source drive."), ("", None))
+
+    @unittest.skipUnless(os.environ.get("LWT_DDRESCUE_INTEGRATION") == "1", "requires GNU ddrescue")
+    def test_native_ddrescue_regular_file_progress(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.raw"
+            image = root / "output.raw"
+            mapfile = root / "output.map"
+            source.write_bytes(b"Disposable imaging fixture." * 32768)
+            run = subprocess.run(["ddrescue", str(source), str(image), str(mapfile)],
+                                 env=dict(os.environ, LC_ALL="C"), capture_output=True, check=True, timeout=15)
+            with (root / "rescue.log").open("wb") as log:
+                log.write(run.stdout)
+            reader = Imaging.__new__(Imaging)
+            reader.log = root / "rescue.log"
+            counters, percent = imaging_support.imaging_progress(reader.tail())
+            self.assertIn("bad areas:", counters)
+            self.assertEqual(percent, 100)
+            self.assertEqual(image.read_bytes(), source.read_bytes())
+
     def test_rescue_has_no_terminal_and_keeps_private_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -414,17 +449,31 @@ class RecoveryGtkTests(unittest.TestCase):
                 interrupted = False
                 log = Path(tmp) / "rescue.log"
 
+                finished = False
+
                 def poll(self):
-                    return 0
+                    return 0 if self.finished else None
 
                 def tail(self):
-                    return "Mapfile reports all blocks rescued."
+                    if self.finished:
+                        return "Mapfile reports all blocks rescued."
+                    return "rescued: 1877 MB, bad areas: 0\npct rescued: 45.50%, read errors: 0"
 
-            with patch.object(ui, "Imaging", return_value=Finished()) as launch:
+            imaging = Finished()
+            with patch.object(ui, "Imaging", return_value=imaging) as launch:
                 controls["image_drive"].emit("clicked")
                 launch.assert_called_once()
                 self.assertFalse(controls["review"].is_sensitive())
                 loop = GLib.MainContext.default()
+                until = time.monotonic() + 5
+                while "45.50%" not in controls["status"].get_text() and time.monotonic() < until:
+                    while loop.pending():
+                        loop.iteration(False)
+                    time.sleep(.01)
+                self.assertIn("45.50% · rescued: 1877 MB", controls["status"].get_text())
+                self.assertAlmostEqual(controls["progress"].get_fraction(), 0.455)
+                self.assertIsNone(controls["state"]["log_dialog"])
+                imaging.finished = True
                 until = time.monotonic() + 5
                 while controls["state"]["imaging"] is not None and time.monotonic() < until:
                     while loop.pending():

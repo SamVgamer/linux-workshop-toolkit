@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.4-alpha (development)
+
+- Show ddrescue’s live percentage rescued beside the imaging counters and use it to fill the progress bar.
+
 ## 1.3.3-alpha (development)
 
 - Restore Super Recovery’s imaging destination picker on Zenity 4. Keep the descriptive title and use Zenity’s default button label.

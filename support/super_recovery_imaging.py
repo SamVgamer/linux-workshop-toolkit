@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 from shlex import quote
 import signal
 import subprocess
@@ -12,6 +13,22 @@ from image_recover import ANSI
 
 SYSTEM_SUDO = "/usr/bin/sudo"
 SYSTEM_ZENITY = "/usr/bin/zenity"
+PERCENT_RESCUED = re.compile(r"pct rescued:\s*([0-9]{1,3}(?:[.,][0-9]+)?)\s*%")
+
+
+def imaging_progress(details):
+    """Read the latest complete ddrescue sample from the cleaned log tail."""
+    counters = ""
+    sample = None
+    for line in details.splitlines():
+        line = line.strip()
+        if line.startswith("rescued:"):
+            counters = " ".join(line.split())
+        elif match := PERCENT_RESCUED.match(line):
+            percent = float(match[1].replace(",", "."))
+            if 0 <= percent <= 100:
+                sample = counters, percent
+    return sample if sample is not None else (counters, None)
 
 
 def prepare_shims(directory):

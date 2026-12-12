@@ -8,7 +8,7 @@ import desktop_settings as desktop
 import sort_rules
 from suite_layout import size_window
 import super_recovery as recovery
-from super_recovery_imaging import Imaging
+from super_recovery_imaging import Imaging, imaging_progress
 from super_recovery_mount import Attachment
 from super_transfer import readable
 
@@ -101,6 +101,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         cancel_image.set_sensitive(True)
         cancel_image.set_visible(True)
         view_log.set_visible(True)
+        progress.set_fraction(0)
         progress.set_visible(True)
         status.set_text("Choose the source drive in Rescue.")
         GLib.timeout_add(250, imaging_tick)
@@ -251,11 +252,15 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         details = imaging_details(imaging)
         write_imaging_log(details)
         if code is None:
-            progress.pulse()
+            counters, percent = imaging_progress(details)
+            if percent is None:
+                progress.pulse()
+            else:
+                progress.set_fraction(percent / 100)
             if not imaging.interrupted:
-                counters = next((line.strip() for line in reversed(details.splitlines())
-                                 if line.strip().startswith("rescued:")), "")
-                if counters:
+                if percent is not None:
+                    status.set_text(readable(f"{percent:.2f}% · {counters}" if counters else f"{percent:.2f}% rescued"))
+                elif counters:
                     status.set_text(readable(counters))
                 elif "\nImage: " in details:
                     status.set_text("Creating the disk image. Authenticate if prompted.")
@@ -443,7 +448,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         "image": image, "mapfile": mapfile, "output": output, "method": method,
         "review": start, "status": status, "state": state, "open_result": open_result,
         "settings": settings, "notifications": notify, "image_drive": image_drive,
-        "view_log": view_log, "cancel_image": cancel_image,
+        "view_log": view_log, "cancel_image": cancel_image, "progress": progress,
     }
 
 

@@ -8,7 +8,12 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.3.3-alpha development — 2026-12-12 (AWST)
+## Active v1.3.4-alpha development — 2026-12-12 (AWST)
+
+- The Super Recovery status and progress bar use ddrescue’s reported percentage rescued. The existing image, mapfile, confirmation and authentication workflow is reused.
+- On v1.3.3-alpha the user confirmed that imaging started successfully on a physical drive after ejecting its mounted volume. The screenshot showed imaging in progress. A completed physical run has yet to be reported.
+
+## v1.3.3-alpha development — 2026-12-12 (AWST)
 
 - Zenity rejected the custom acceptance button label on the imaging destination chooser. Super Recovery now only renames the picker and keeps Zenity’s normal buttons. Code checkpoint `ccd815ea062bde1e882850feff9d71596a324f89` passed [run 477](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48939658145). The native regression opened the real Zenity 4.2.1 dialog on Ubuntu 26.04 through the Super Recovery wrapper and checked the visible title. Detached sudo-rs authentication also passed.
 - Run `ToolsUpdate` on Development and reopen Super Recovery. The standalone app continues to use the existing Rescue command.

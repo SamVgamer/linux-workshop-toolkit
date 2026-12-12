@@ -161,6 +161,10 @@ Super Recovery explicitly passes the sudo askpass option through its private lau
 
 Zenity 4 rejected the custom acceptance button option added by Super Recovery. The private launcher now keeps Zenity’s default button labels and passes through the other existing directory-picker arguments with a descriptive title. Code checkpoint `ccd815ea062bde1e882850feff9d71596a324f89` passed [run 477](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48939658145), including the visible Zenity 4.2.1 chooser on Ubuntu 26.04.
 
+#### 1.3.4-alpha — live imaging percentage
+
+Super Recovery reads the latest percentage rescued from ddrescue’s output and displays it beside the existing counters. The progress bar fills with the same reported value.
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.

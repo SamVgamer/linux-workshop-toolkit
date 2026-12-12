@@ -94,8 +94,9 @@ jobs:
         run: |
           docker run --rm --volume "$PWD:/work:ro" --workdir /work ubuntu:26.04 bash -ec '
             apt-get update
-            apt-get install -y --no-install-recommends python3-gi gir1.2-nautilus-4.1 sudo-rs passwd zenity xvfb xauth xdotool dbus-daemon
+            apt-get install -y --no-install-recommends python3-gi gir1.2-nautilus-4.1 sudo-rs passwd zenity xvfb xauth xdotool dbus-daemon gddrescue
             LWT_NAUTILUS_API=4.1 /usr/bin/python3 tests/test_super_archive.py NautilusProviderTests
+            LWT_DDRESCUE_INTEGRATION=1 /usr/bin/python3 tests/test_super_recovery.py ImagingTests.test_native_ddrescue_regular_file_progress
             /usr/bin/sudo --version | grep -qi sudo-rs
             useradd --no-create-home --groups sudo recoveryfixture
             printf "%s\n" "recoveryfixture:fixture-password" | chpasswd
