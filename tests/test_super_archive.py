@@ -410,7 +410,7 @@ class ArchiveGtkTests(ArchiveFixture):
         gi.require_version("Gtk", "4.0")
         gi.require_version("Gdk", "4.0")
         from gi.repository import Gdk, Gio, GLib, Gtk, Pango
-        application = Gtk.Application(application_id="io.github.samvgamer.ContextWindowTests",
+        application = Gtk.Application(application_id=f"io.github.samvgamer.ContextWindowTests.{self._testMethodName}",
                                       flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.assertTrue(application.register())
         window, controls = factory(application, Gtk, GLib, Gio, Gdk, Pango, **options)
