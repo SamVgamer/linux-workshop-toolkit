@@ -11,7 +11,7 @@ Updated: 2026-12-12 (AWST)
 ## Active v1.3.2-alpha development — 2026-12-12 (AWST)
 
 - Physical-drive imaging uses process-private wrappers to ask sudo for graphical authentication and to clarify the image and mapfile destination. The existing Rescue command and shared askpass helper keep their existing behavior.
-- The main window shows a short imaging status. **View imaging log…** opens a separate dialog and closing it returns to the same recovery layout. Tests exercise the call to sudo with `-A`, the rewritten chooser arguments, cancellation, and the GTK log lifecycle. Live authentication and imaging on the reported Ubuntu installation still need a hands-on check.
+- The main window shows a short imaging status. **View imaging log…** opens a separate dialog and closing it returns to the same recovery layout. Code checkpoint `f154781bc1d56b628e6caafd07a8f830c37c3b1d` passed [run 472](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48938948856), including actual detached sudo-rs authentication on Ubuntu 26.04 with a disposable account, destination chooser argument tests, cancellation, and the GTK window layout. Physical-drive imaging still needs a hands-on check. Run `ToolsUpdate` on Development and reopen Super Recovery.
 
 ## v1.3.1-alpha development — 2026-12-12 (AWST)
 

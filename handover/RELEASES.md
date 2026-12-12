@@ -155,7 +155,7 @@ The Settings menu labels the desktop-notification preference. Physical-drive ima
 
 #### 1.3.2-alpha — imaging authentication and layout
 
-Super Recovery explicitly passes the sudo askpass option through its private launch environment. Its destination picker labels the files it will save. The main window shows a short status and keeps the full imaging log in a separate window opened on demand.
+Super Recovery explicitly passes the sudo askpass option through its private launch environment. Its destination picker labels the files it will save. The main window shows a short status and keeps the full imaging log in a separate window opened on demand. Code checkpoint `f154781bc1d56b628e6caafd07a8f830c37c3b1d` passed [run 472](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48938948856), including Ubuntu 26.04 sudo-rs authentication without a terminal.
 
 ### Release sequence
 
