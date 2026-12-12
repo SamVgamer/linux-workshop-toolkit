@@ -2,11 +2,35 @@
 
 import os
 from pathlib import Path
+from shlex import quote
 import signal
 import subprocess
 import tempfile
 
 from image_recover import ANSI
+
+
+SYSTEM_SUDO = "/usr/bin/sudo"
+SYSTEM_ZENITY = "/usr/bin/zenity"
+
+
+def prepare_shims(directory):
+    # Scope the explicit askpass option and destination wording to Rescue
+    # launched from Super Recovery. All other dialog arguments pass through.
+    programs = {
+        "sudo": f'exec {quote(SYSTEM_SUDO)} -A "$@"',
+        "zenity": f'''if [ "$#" -ge 3 ] && [ "$1" = --file-selection ] &&
+    [ "$2" = --directory ] && [ "$3" = --title=Destination ]; then
+    shift 3
+    set -- --file-selection --directory '--title=Choose folder for disk image and mapfile' \
+        '--ok-label=Save here' "$@"
+fi
+exec {quote(SYSTEM_ZENITY)} "$@"''',
+    }
+    for name, script in programs.items():
+        path = directory / name
+        path.write_text("#!/bin/sh\n" + script + "\n", encoding="utf-8")
+        path.chmod(0o700)
 
 
 class Imaging:
@@ -20,20 +44,28 @@ class Imaging:
         env = dict(os.environ, SUDO_ASKPASS=str(helper))
         for key in ("LWT_UI_SOCKET", "LWT_UI_TOKEN", "LWT_UI_SHIM"):
             env.pop(key, None)
-        with tempfile.NamedTemporaryFile(prefix="imaging-", suffix=".log", dir=state, delete=False) as log:
-            self.log = Path(log.name)
-            # A new session and closed stdin prevent sudo from using a shell
-            # terminal. The bundled askpass helper talks directly to sudo.
-            self.child = subprocess.Popen([str(root / "tools/Rescue")], env=env,
-                                          stdin=subprocess.DEVNULL, stdout=log,
-                                          stderr=subprocess.STDOUT, start_new_session=True)
+        self.shims = tempfile.TemporaryDirectory(prefix="lwt-imaging-")
+        try:
+            prepare_shims(Path(self.shims.name))
+            env["PATH"] = self.shims.name + ":" + env.get("PATH", os.defpath)
+            with tempfile.NamedTemporaryFile(prefix="imaging-", suffix=".log", dir=state, delete=False) as log:
+                self.log = Path(log.name)
+                self.child = subprocess.Popen([str(root / "tools/Rescue")], env=env,
+                                              stdin=subprocess.DEVNULL, stdout=log,
+                                              stderr=subprocess.STDOUT, start_new_session=True)
+        except BaseException:
+            self.shims.cleanup()
+            raise
         self.interrupted = False
 
     def poll(self):
-        return self.child.poll()
+        code = self.child.poll()
+        if code is not None:
+            self.shims.cleanup()
+        return code
 
     def cancel(self):
-        if self.child.poll() is not None or self.interrupted:
+        if self.poll() is not None or self.interrupted:
             return
         try:
             os.killpg(self.child.pid, signal.SIGINT)

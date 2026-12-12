@@ -153,6 +153,10 @@ Status: v1.3 alpha implements standalone recovery orchestration on `development/
 
 The Settings menu labels the desktop-notification preference. Physical-drive imaging keeps Rescue’s normal drive selection, confirmation and authentication, and puts command output in Super Recovery. The standalone app owns launch and monitoring for the existing Toolkit Rescue command. Code checkpoint `489364808e8833d3f05577c9aad8ed4046f2daad` passed [run 467](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48938013348).
 
+#### 1.3.2-alpha — imaging authentication and layout
+
+Super Recovery explicitly passes the sudo askpass option through its private launch environment. Its destination picker labels the files it will save. The main window shows a short status and keeps the full imaging log in a separate window opened on demand.
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.

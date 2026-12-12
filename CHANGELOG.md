@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2-alpha (development)
+
+- Explicitly request graphical sudo authentication when Super Recovery starts the existing Rescue command.
+- Label the disk image and mapfile destination and show the imaging log only in a separate window opened on demand.
+
 ## 1.3.1-alpha (development)
 
 - Put Super Recovery’s desktop notification preference under a clearly labelled Settings control.

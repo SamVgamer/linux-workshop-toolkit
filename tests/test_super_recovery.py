@@ -18,6 +18,7 @@ import desktop_entry
 import desktop_settings
 import sort_rules
 import super_recovery as recovery
+import super_recovery_imaging as imaging_support
 from super_recovery_imaging import Imaging
 from super_recovery_mount import Attachment, BLOCK, FILESYSTEM, LOOP, PARTITION
 
@@ -201,23 +202,49 @@ class ImagingTests(unittest.TestCase):
             tools.mkdir()
             helper = root / "assets/gui-bin/askpass"
             helper.parent.mkdir(parents=True)
-            helper.touch()
+            helper.write_text("#!/bin/sh\nprintf '%s\\n' fixture-response\n")
             helper.chmod(0o700)
+            sudo = root / "fake-sudo"
+            sudo.write_text("""#!/usr/bin/python3
+import os, subprocess, sys
+assert sys.argv[1:] == ["-A", "--", "/bin/bash", "-c", "fixture"]
+assert subprocess.check_output([os.environ["SUDO_ASKPASS"]]).strip() == b"fixture-response"
+print("graphical authorization requested")
+""")
+            sudo.chmod(0o700)
+            zenity = root / "fake-zenity"
+            zenity.write_text("""#!/usr/bin/python3
+import sys
+assert sys.argv[1:] == ["--file-selection", "--directory", "--title=Choose folder for disk image and mapfile",
+                        "--ok-label=Save here", "--filename=/original/"]
+print("image destination chooser opened")
+""")
+            zenity.chmod(0o700)
             worker = tools / "Rescue"
             worker.write_text(r"""#!/usr/bin/python3
 import os
-import sys
+import sys, subprocess
 assert os.getsid(0) == os.getpid() and not sys.stdin.isatty()
 assert sys.stdin.read() == ""
 assert os.environ["SUDO_ASKPASS"].endswith("/assets/gui-bin/askpass")
 assert "LWT_UI_SOCKET" not in os.environ
+subprocess.run(["sudo", "--", "/bin/bash", "-c", "fixture"], check=True)
+subprocess.run(["zenity", "--file-selection", "--directory", "--title=Destination",
+                "--filename=/original/"], check=True)
 print("\x1b[2Jrescued: 321 kB", end="\r")
 print("Mapfile reports all blocks rescued.")
 """)
             worker.chmod(0o700)
-            with patch.dict(os.environ, {"DISPLAY": "fixture", "LWT_UI_SOCKET": "unrelated"}):
+            with patch.dict(os.environ, {"DISPLAY": "fixture", "LWT_UI_SOCKET": "unrelated"}), \
+                    patch.multiple(imaging_support, SYSTEM_SUDO=str(sudo), SYSTEM_ZENITY=str(zenity)):
                 imaging = Imaging(root, root / "logs")
+                shim_dir = Path(imaging.shims.name)
                 self.assertEqual(imaging.child.wait(5), 0, imaging.tail())
+                self.assertEqual(imaging.poll(), 0)
+            self.assertFalse(shim_dir.exists())
+            self.assertIn("graphical authorization requested", imaging.tail())
+            self.assertIn("image destination chooser opened", imaging.tail())
+            self.assertNotIn("fixture-response", imaging.tail())
             self.assertIn("rescued: 321 kB", imaging.tail())
             self.assertNotIn("\x1b", imaging.tail())
             self.assertEqual(stat.S_IMODE(imaging.log.stat().st_mode), 0o600)
@@ -253,8 +280,29 @@ signal.pause()
                 finally:
                     imaging.cancel()
                     self.assertEqual(imaging.child.wait(5), 130, imaging.tail())
+                    self.assertEqual(imaging.poll(), 130)
             self.assertTrue(imaging.interrupted)
             self.assertIn("cleanup complete", imaging.tail())
+
+    @unittest.skipUnless(os.environ.get("LWT_ASKPASS_INTEGRATION") == "1", "requires a disposable sudo-rs user")
+    def test_native_sudo_rs_authenticates_without_a_terminal(self):
+        self.assertNotEqual(os.geteuid(), 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            worker = root / "tools/Rescue"
+            worker.parent.mkdir()
+            worker.write_text("#!/bin/sh\nexec sudo -- /usr/bin/id -u\n")
+            worker.chmod(0o700)
+            helper = root / "assets/gui-bin/askpass"
+            helper.parent.mkdir(parents=True)
+            # Synthetic account credential exists only in the disposable test container.
+            helper.write_text("#!/bin/sh\nprintf 'fixture-password\\n'\n")
+            helper.chmod(0o700)
+            with patch.dict(os.environ, {"DISPLAY": "fixture"}):
+                imaging = Imaging(root, root / "logs")
+                self.assertEqual(imaging.child.wait(15), 0, imaging.tail())
+                self.assertEqual(imaging.poll(), 0)
+            self.assertEqual(imaging.tail(), "0")
 
 
 class MountChecksTests(unittest.TestCase):
@@ -355,8 +403,16 @@ class RecoveryGtkTests(unittest.TestCase):
                 self.assertIsNone(controls["state"]["imaging"])
             self.assertTrue(controls["review"].is_sensitive())
             self.assertIn("Imaging completed", controls["status"].get_text())
-            buffer = controls["imaging_log"].get_buffer()
+            self.assertIsNone(controls["state"]["log_dialog"])
+            geometry = (window.get_width(), window.get_height())
+            controls["view_log"].emit("clicked")
+            dialog = controls["state"]["log_dialog"]
+            self.assertIsNotNone(dialog)
+            buffer = controls["state"]["log_view"].get_buffer()
             self.assertIn("all blocks rescued", buffer.get_text(*buffer.get_bounds(), False))
+            dialog.close()
+            self.assertIsNone(controls["state"]["log_dialog"])
+            self.assertEqual((window.get_width(), window.get_height()), geometry)
 
     def test_launcher_reviews_image_before_starting(self):
         import gi

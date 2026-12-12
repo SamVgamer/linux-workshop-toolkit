@@ -38,7 +38,8 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     for edge in ("top", "bottom", "start", "end"):
         getattr(body, "set_margin_" + edge)(16)
     layout.append(Gtk.ScrolledWindow(child=body, vexpand=True))
-    state = {"job": None, "dialog": None, "chooser": None, "folder": None, "imaging": None}
+    state = {"job": None, "dialog": None, "chooser": None, "folder": None, "imaging": None,
+             "latest_imaging": None, "log_dialog": None, "log_view": None}
 
     def label(container, title):
         widget = Gtk.Label(label=title, xalign=0, wrap=True)
@@ -94,14 +95,14 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
             status.set_text(readable(str(error)))
             return
         state["imaging"] = imaging
+        state["latest_imaging"] = imaging
         setup.set_sensitive(False)
         start.set_sensitive(False)
         cancel_image.set_sensitive(True)
         cancel_image.set_visible(True)
-        imaging_details.set_visible(True)
-        imaging_details.set_expanded(True)
+        view_log.set_visible(True)
         progress.set_visible(True)
-        status.set_text("Choose the source and confirm in the Rescue dialogs.")
+        status.set_text("Choose the source drive in Rescue.")
         GLib.timeout_add(250, imaging_tick)
 
     image_drive = button(setup, "Image a physical drive…", launch_rescue)
@@ -207,25 +208,59 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     progress = Gtk.ProgressBar(visible=False)
     body.append(progress)
     status = label(body, "")
-    imaging_details = Gtk.Expander(label="Imaging details", visible=False)
-    imaging_log = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
-                               wrap_mode=Gtk.WrapMode.WORD_CHAR)
-    imaging_details.set_child(Gtk.ScrolledWindow(child=imaging_log, min_content_height=145))
-    body.append(imaging_details)
+    def imaging_details(imaging):
+        try:
+            return imaging.tail()
+        except OSError as error:
+            return readable(str(error))
+
+    def write_imaging_log(details):
+        view = state["log_view"]
+        if view is None:
+            return
+        buffer = view.get_buffer()
+        if details != buffer.get_text(*buffer.get_bounds(), False):
+            buffer.set_text(details)
+            view.scroll_to_iter(buffer.get_end_iter(), 0, False, 0, 0)
+
+    def show_imaging_log(_):
+        if state["log_dialog"] is not None:
+            state["log_dialog"].present()
+            return
+        dialog = Gtk.Dialog(title="Imaging log", transient_for=window, modal=True, destroy_with_parent=True)
+        size_window(dialog, Gdk, (640, 420))
+        dialog.add_button("Close", Gtk.ResponseType.CLOSE)
+        view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
+                            wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        dialog.get_content_area().append(Gtk.ScrolledWindow(child=view, vexpand=True, hexpand=True))
+        state.update(log_dialog=dialog, log_view=view)
+        write_imaging_log(imaging_details(state["latest_imaging"]))
+
+        def close_log(widget, *_):
+            state.update(log_dialog=None, log_view=None)
+            widget.destroy()
+            return True
+
+        dialog.connect("close-request", close_log)
+        dialog.connect("response", close_log)
+        dialog.present()
 
     def imaging_tick():
         imaging = state["imaging"]
         code = imaging.poll()
-        try:
-            details = imaging.tail()
-        except OSError as error:
-            details = readable(str(error))
-        buffer = imaging_log.get_buffer()
-        if details != buffer.get_text(*buffer.get_bounds(), False):
-            buffer.set_text(details)
-            imaging_log.scroll_to_iter(buffer.get_end_iter(), 0, False, 0, 0)
+        details = imaging_details(imaging)
+        write_imaging_log(details)
         if code is None:
             progress.pulse()
+            if not imaging.interrupted:
+                counters = next((line.strip() for line in reversed(details.splitlines())
+                                 if line.strip().startswith("rescued:")), "")
+                if counters:
+                    status.set_text(readable(counters))
+                elif "\nImage: " in details:
+                    status.set_text("Creating the disk image. Authenticate if prompted.")
+                elif "select the destination folder" in details:
+                    status.set_text("Choose a folder to save the disk image and mapfile, then name the image.")
             return True
 
         state["imaging"] = None
@@ -235,15 +270,17 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         progress.set_visible(False)
         if imaging.interrupted:
             message = "Imaging stopped. Keep any partial image and mapfile together."
+        elif "terminal is required" in details.casefold():
+            message = "Could not authenticate for imaging. See the imaging log."
         elif code:
-            message = f"Rescue exited with status {code}. Review the imaging log."
+            message = f"Rescue exited with status {code}. See the imaging log."
         elif "Mapfile reports all blocks rescued." in details:
             message = "Imaging completed. Select the image and mapfile above."
         elif "Review the mapfile" in details:
             message = "Rescue finished with unreadable or unfinished blocks. Review the mapfile."
         else:
-            message = "Rescue closed. Review the imaging log for details."
-        status.set_text(readable(f"{message}\nLog: {imaging.log}"))
+            message = "Rescue closed. See the imaging log for details."
+        status.set_text(message)
         return False
 
     def cancel_imaging(_):
@@ -385,6 +422,8 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
     cancel.set_visible(False)
     cancel_image = button(actions, "Cancel imaging", cancel_imaging)
     cancel_image.set_visible(False)
+    view_log = button(actions, "View imaging log…", show_imaging_log)
+    view_log.set_visible(False)
     open_result = button(actions, "Open job folder", open_folder)
     open_result.set_visible(False)
 
@@ -404,7 +443,7 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
         "image": image, "mapfile": mapfile, "output": output, "method": method,
         "review": start, "status": status, "state": state, "open_result": open_result,
         "settings": settings, "notifications": notify, "image_drive": image_drive,
-        "imaging_log": imaging_log, "cancel_image": cancel_image,
+        "view_log": view_log, "cancel_image": cancel_image,
     }
 
 
