@@ -97,6 +97,24 @@ class ArchiveTests(ArchiveFixture):
                 self.assertEqual((result/"space ü.txt").read_bytes(), (self.src/"space ü.txt").read_bytes())
                 self.assertTrue(output.exists())
 
+    def test_preview_reads_text_without_writing_files(self):
+        fixture=self.root/"read.zip"
+        with zipfile.ZipFile(fixture,"w") as writer:
+            writer.writestr("notes/readme.txt","Archive notes ü\n")
+            writer.writestr("binary",b"text\0binary")
+            writer.writestr("large.txt",b"x"*(archive.MAX_PREVIEW_BYTES+1))
+        before=fixture.read_bytes()
+        self.assertEqual(archive.preview_text(fixture,("notes","readme.txt"),None,noop,noop),
+                         "Archive notes ü\n")
+        with self.assertRaisesRegex(ArchiveError,"plain text"):
+            archive.preview_text(fixture,("binary",),None,noop,noop)
+        with self.assertRaisesRegex(ArchiveError,"256 KiB"):
+            archive.preview_text(fixture,("large.txt",),None,noop,noop)
+        with self.assertRaisesRegex(ArchiveError,"no longer exist"):
+            archive.preview_text(fixture,("missing",),None,noop,noop)
+        self.assertEqual(fixture.read_bytes(),before)
+        self.assertFalse((self.root/"notes").exists())
+
     def test_browse_selectively_extracts_without_overwriting(self):
         output, _ = self.create()
         collision = self.expanded/"sample"
@@ -479,6 +497,14 @@ class NautilusProviderTests(ArchiveFixture):
             compress["Compress Here"].activate()
             self.assertEqual(launch.call_args.kwargs["paths"],[str(path) for path in mixed])
             self.assertEqual(launch.call_args.kwargs["destination"],str(self.src))
+            self.assertNotIn("Browse Archive",compress)
+            fixture,_=self.create("zip","browser")
+            archive_menu=item_map(provider.get_file_items([File(fixture)]))
+            browse=item_map(archive_menu["Super Compress"].props.menu.get_items())["Browse Archive"]
+            browse.activate()
+            self.assertEqual(launch.call_args.kwargs["mode"],"browse")
+            self.assertEqual(launch.call_args.kwargs["paths"],[str(fixture)])
+            self.assertNotIn("destination",launch.call_args.kwargs)
             desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"), {"nautilus": False})
             menu = item_map(provider.get_background_items(File(self.target)))
             self.assertNotIn("Super Copy", menu)
@@ -788,6 +814,41 @@ app.run([])
         tested=archive.inspect_archive(self.src/"Archive.zip",None,noop,noop,verify=True)
         self.assertEqual({"/".join(item.parts) for item in tested if not item.directory},
                          {"Selected1/child1.txt","Selected2/child2.txt","space ü.txt"})
+
+    def test_context_browse_auto_opens_contents_and_previews_text(self):
+        import super_compress
+        fixture=self.root/"browser.zip"
+        with zipfile.ZipFile(fixture,"w") as writer:
+            writer.writestr("notes.txt","Read directly inside the archive.")
+        before=fixture.read_bytes()
+        request={"mode":"browse","sources":context.take([str(fixture)])}
+        _window, controls=self.context_window(super_compress.create_window,request=request)
+        self.wait_for(lambda: controls["state"]["browsed"] is not None and controls["run"].get_sensitive())
+        self.assertEqual(controls["state"]["member_rows"],[[["notes.txt"],len("Read directly inside the archive."),False]])
+        row=controls["member_list"].get_first_child()
+        preview=row.get_child().get_last_child()
+        preview.emit("clicked")
+        self.wait_for(lambda: controls["state"]["dialog"] is not None)
+        dialog=controls["state"]["dialog"]
+        view=dialog.get_content_area().get_first_child().get_child()
+        buffer=view.get_buffer()
+        self.assertFalse(view.get_editable())
+        self.assertEqual(buffer.get_text(*buffer.get_bounds(),False),"Read directly inside the archive.")
+        from gi.repository import Gtk
+        dialog.response(Gtk.ResponseType.CLOSE)
+        self.assertEqual(fixture.read_bytes(),before)
+        self.assertFalse((self.root/"notes.txt").exists())
+
+    def test_browse_button_opens_archive_picker(self):
+        import super_compress
+        _window, controls=self.context_window(super_compress.create_window)
+        self.assertEqual(controls["browse"].get_label(),"Browse Archive…")
+        controls["browse"].emit("clicked")
+        self.wait_for(lambda: controls["state"]["chooser"] is not None)
+        self.assertEqual(controls["state"]["chooser"].get_title(),"Select archive to browse")
+        from gi.repository import Gtk
+        controls["state"]["chooser"].emit("response",Gtk.ResponseType.CANCEL)
+        self.assertIsNone(controls["state"]["batch"])
 
     def test_archive_app_runs_and_browses(self):
         import gi

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.6-alpha (development)
+
+- Add Browse Archive to the Super Compress header and the Files context menu.
+- List archive contents and preview small UTF-8 text members in a read-only window without extracting files.
+
 ## 1.2.5-alpha (development)
 
 - Give selected-item and folder-background Nautilus actions separate identifiers and check mixed selections through Copy, Sort and Compress.

@@ -9,7 +9,7 @@ import desktop_context as context
 import desktop_settings as desktop
 import suite_layout
 from archive_backend import FORMATS
-from super_archive import archive_name, volume_group
+from super_archive import MAX_PREVIEW_BYTES, archive_name, volume_group
 from super_copy import duration_text, size_text
 from super_transfer import readable
 
@@ -237,7 +237,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
 
     password = Gtk.PasswordEntry(placeholder_text="Archive password (optional)", show_peek_icon=True)
     setup.append(password)
-    members = Gtk.Expander(label="Select archive members")
+    members = Gtk.Expander(label="Archive contents")
     member_box = box()
     members.set_child(member_box)
     setup.append(members)
@@ -282,6 +282,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         spacer.set_visible(not show)
         run.set_visible(show)
         prefs.set_visible(show)
+        browse_button.set_visible(show)
         batch = state["batch"]
         finished_actions.set_visible(not show and batch is not None and batch.finished.is_set())
         size = suite_layout.CONTEXT_REVIEW_SIZE if show else suite_layout.CONTEXT_PROGRESS_SIZE
@@ -346,9 +347,18 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         for path, length, is_dir in rows[begin:end]:
             parts = tuple(path)
             name = readable("/".join(parts)) + ("/" if is_dir else f"  •  {size_text(length)}")
-            row = Gtk.CheckButton(label=name, active=parts in state["selected"])
-            row.connect("toggled", toggled, parts)
-            member_list.append(row)
+            check = Gtk.CheckButton(active=parts in state["selected"], hexpand=True, tooltip_text=name)
+            check.set_child(Gtk.Label(label=name, xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE))
+            check.connect("toggled", toggled, parts)
+            if OPERATIONS[operation.get_selected()] == "browse" and not is_dir:
+                row = box(False)
+                row.append(check)
+                preview = button("Preview text", lambda _, member=parts: preview_member(member))
+                preview.set_sensitive(length <= MAX_PREVIEW_BYTES)
+                row.append(preview)
+                member_list.append(row)
+            else:
+                member_list.append(check)
 
     def render_members(result, path):
         state.update(browsed=path, member_rows=result["members"], selected=set(),
@@ -366,7 +376,41 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         resources.set_visible(mode in ("compress", "extract", "test"))
         selective.set_visible(mode == "extract")
         run.set_label({"compress": "Create archive", "extract": "Extract", "browse": "Browse", "test": "Test integrity"}[mode])
+        if state["browsed"] is not None:
+            show_members(state["member_page"])
         refresh_sources()
+
+    def preview_member(parts):
+        path = state["browsed"]
+        try:
+            records = context.take([path])
+            if request:
+                for record in request["sources"]:
+                    if record[0] == path:
+                        context.checked(record)
+            if len(password.get_text().encode()) > 4096:
+                raise ValueError("The archive password is too long.")
+        except (OSError, ValueError) as error:
+            message.set_text(readable(error))
+            return
+        work = [{"operation":"preview", "options":current_options(), "paths":[path],
+                 "source_records":records, "member":parts, "password":password.get_text(),
+                 "fingerprint":state["browse_fingerprint"]}]
+        begin(None, save_defaults=False, work=work)
+
+    def show_text_preview(text, member):
+        dialog = Gtk.Dialog(title=readable("/".join(member)), transient_for=win, modal=True, destroy_with_parent=True)
+        dialog.set_default_size(640, 480)
+        dialog.add_button("Close", Gtk.ResponseType.CLOSE)
+        view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        view.get_buffer().set_text(text)
+        dialog.get_content_area().append(Gtk.ScrolledWindow(child=view, vexpand=True, hexpand=True))
+        def close_preview(widget, _response):
+            state["dialog"] = None
+            widget.destroy()
+        dialog.connect("response", close_preview)
+        state["dialog"] = dialog
+        dialog.present()
 
     def collect():
         prefs = current_options()
@@ -438,6 +482,9 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                     if "members" in result:
                         render_members(result, job["paths"][0])
                         formatted.append(f"{name} — {result['entries']:,} members")
+                    elif "preview" in result:
+                        show_text_preview(result["preview"], job["member"])
+                        formatted.append(f"{name} — text preview")
                     elif "output" in result:
                         if result["output"] is None:
                             skipped += 1
@@ -457,11 +504,12 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             desktop.notify(app, Gio, APP_NAME, desktop.classify(status), status)
             results.get_buffer().set_text("\n".join(formatted))
             details.set_visible(True)
-            show_setup(any("members" in entry.get("result", {}) for entry in outcomes.values()))
+            show_setup(any(job["operation"] in ("browse","preview") for job in batch.jobs))
             details.set_expanded(bool(failures or skipped))
             bar.set_visible(False)
             setup.set_sensitive(True)
             prefs.set_sensitive(True)
+            browse_button.set_sensitive(True)
             cancel.set_visible(False)
             run.set_sensitive(bool(sources))
             if state["close"]:
@@ -473,9 +521,10 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             bar.pulse()
         return True
 
-    def begin(_widget, *, save_defaults=True):
+    def begin(_widget, *, save_defaults=True, work=None):
         try:
-            work = collect()
+            if work is None:
+                work = collect()
             options = current_options()
             password.set_text("")
             if save_defaults:
@@ -485,7 +534,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                     print("Super Compress settings: " + str(error), file=sys.stderr)
             state["batch"] = jobs.Batch(work, options["threads"], options["jobs"])
         except (ValueError, OSError, RuntimeError) as error:
-            if save_defaults:
+            if save_defaults or OPERATIONS[operation.get_selected()] == "browse":
                 show_setup(True)
                 message.set_text(readable(error))
             else:
@@ -494,6 +543,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         setup.set_sensitive(False)
         show_setup(False)
         prefs.set_sensitive(False)
+        browse_button.set_sensitive(False)
         cancel.set_sensitive(True)
         cancel.set_visible(True)
         run.set_sensitive(False)
@@ -535,6 +585,16 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         dialog.present()
         return True
 
+    def browse_archive(_widget):
+        def open_selected(paths):
+            sources[:] = paths
+            operation.set_selected(OPERATIONS.index("browse"))
+            refresh_sources()
+            begin(None, save_defaults=False)
+        choose("Select archive to browse", Gtk.FileChooserAction.OPEN, False, open_selected)
+
+    browse_button = button("Browse Archive…", browse_archive)
+    header.pack_start(browse_button)
     run = button("Create archive", begin, True)
     cancel = button("Cancel jobs", stop)
     cancel.set_visible(False)
@@ -599,13 +659,17 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             message.set_text("Choose destination")
             GLib.idle_add(pick)
 
-    profile = context.job_profile(APP_NAME,request,current_options())
-    if profile is not None:
-        run_context_profile(profile)
+    if request and request["mode"] == "browse":
+        begin(None, save_defaults=False)
+    else:
+        profile = context.job_profile(APP_NAME,request,current_options())
+        if profile is not None:
+            run_context_profile(profile)
     return win, {"state": state, "add_paths": add_paths, "operation": operation,
                  "destination": destination, "run": run, "cancel": cancel, "message": message,
                  "selective": selective, "results": results, "formats": formats,
-                 "setup_scroll": setup_scroll, "bar": bar}
+                 "setup_scroll": setup_scroll, "bar": bar, "browse": browse_button,
+                 "member_list": member_list}
 
 
 def main():

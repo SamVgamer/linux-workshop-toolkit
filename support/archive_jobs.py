@@ -90,6 +90,14 @@ def run_job(job, checkpoint, progress, stage_ready):
                                       progress, job["destination"], stage_ready)
         return {"output": output, "compressed": size}
     password = job.get("password")
+    if operation == "preview":
+        expected = job["fingerprint"]
+        if archive_fingerprint(paths[0], checkpoint) != expected:
+            raise ArchiveError("The archive changed. Browse it again before previewing a member.")
+        text = archive.preview_text(paths[0], job["member"], password, checkpoint, progress)
+        if archive_fingerprint(paths[0], checkpoint) != expected:
+            raise ArchiveError("The archive changed while previewing.")
+        return {"preview": text}
     if operation in ("browse", "test"):
         expected = archive_fingerprint(paths[0], checkpoint) if operation == "browse" else None
         members = archive.inspect_archive(paths[0], password, checkpoint, progress, operation == "test")

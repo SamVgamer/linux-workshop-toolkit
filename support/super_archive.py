@@ -16,6 +16,7 @@ MAX_ENTRIES = 100_000
 MAX_BYTES = 128 * 1024**3
 MAX_RATIO = 1000
 MAX_DEPTH = 48
+MAX_PREVIEW_BYTES = 256 * 1024
 RAR_PART = re.compile(r"(.*)\.part(\d+)\.rar", re.IGNORECASE)
 RAR_LEGACY = re.compile(r"(.*)\.r(\d{2})", re.IGNORECASE)
 SUFFIXES = tuple(sorted((*FORMATS, "rar", "tgz", "txz", "tzst", "tlz4"), key=len, reverse=True))
@@ -225,6 +226,11 @@ def verify_all(_item, chunks):
         pass
 
 
+def is_archive_path(path):
+    name = Path(path).name.lower()
+    return name.endswith(tuple("." + suffix for suffix in SUFFIXES)) or bool(RAR_LEGACY.fullmatch(name))
+
+
 def archive_name(path):
     if match := RAR_PART.fullmatch(path.name) or RAR_LEGACY.fullmatch(path.name):
         return match[1] or "Archive"
@@ -266,6 +272,28 @@ def inspect_archive(path, password, checkpoint, progress, verify=False):
         members = walk(backend, fds, size, password, checkpoint, progress,
                        verify_all if verify else None)
     return list(members.values())
+
+
+def preview_text(path, parts, password, checkpoint, progress):
+    """Read a small text member into memory through the bounded archive reader."""
+    data = bytearray()
+
+    def read(member, chunks):
+        if member.directory or member.size > MAX_PREVIEW_BYTES:
+            raise ArchiveError("Text previews are limited to files up to 256 KiB.")
+        for chunk in chunks:
+            data.extend(chunk)
+
+    backend = Backend()
+    with inputs(rar_volumes(path, checkpoint)) as (fds, size):
+        walk(backend, fds, size, password, checkpoint, progress, read, {tuple(parts)})
+    try:
+        value = data.decode("utf-8-sig")
+    except UnicodeError as error:
+        raise ArchiveError("This member is not UTF-8 text.") from error
+    if any((ord(char) < 32 and char not in "\t\n\r") or ord(char) == 127 for char in value):
+        raise ArchiveError("This member is not plain text.")
+    return value
 
 
 def extract(path, target, password, selected, conflict, checkpoint, progress, expected=None,

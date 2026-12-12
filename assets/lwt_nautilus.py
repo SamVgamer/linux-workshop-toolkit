@@ -17,6 +17,7 @@ if ROOT.is_absolute() and (ROOT/"support"/"desktop_context.py").is_file():
     try:
         import desktop_context as context
         import desktop_settings as settings
+        from super_archive import is_archive_path
     finally:
         sys.path.remove(str(ROOT/"support"))
 else:
@@ -164,6 +165,9 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
                 actions["Compress to…"] = lambda app=app: context.launch(
                     ROOT, app, mode="compress", paths=selection, profile_job=True, pick_destination=True)
                 if extractable:
+                    if len(selection) == 1 and is_archive_path(selection[0]):
+                        actions["Browse Archive"] = lambda app=app: context.launch(
+                            ROOT, app, mode="browse", paths=selection)
                     if common_parent and common_parent != "/":
                         actions["Extract here"] = lambda app=app, parent=common_parent: context.launch(
                             ROOT, app, mode="extract", paths=selection, destination=parent, profile_job=True)

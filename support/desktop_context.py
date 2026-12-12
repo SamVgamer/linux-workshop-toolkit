@@ -13,7 +13,7 @@ MAX_SELECTION = 2048
 MAX_REQUEST = 1024 * 1024
 MAX_AGE = 86400
 COMMANDS = {COPY: "SuperCopy", SORT: "SuperSort", COMPRESS: "SuperCompress"}
-MODES = {COPY: ("copy", "move"), SORT: ("sort", "move-sort"), COMPRESS: ("compress", "extract")}
+MODES = {COPY: ("copy", "move"), SORT: ("sort", "move-sort"), COMPRESS: ("compress", "extract", "browse")}
 
 
 def snapshot(path, directory=False):

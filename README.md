@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.2.5-alpha (Development). Stable remains 1.1.0.**
+**Current version: 1.2.6-alpha (Development). Stable remains 1.1.0.**
 
 ## Performance example — Super Copy and Super Sort
 
@@ -69,6 +69,8 @@ The desktop applications choose initial logical-pixel sizes based on attached di
 ### Super Compress
 
 Open **Super Compress** from the application menu or run `SuperCompress`. Create one archive from several sources, create separate archives in a batch, browse a member list, test integrity, or extract a whole archive or checked members. Extraction places each archive in a separate subfolder of the chosen destination. Files and source archives are retained. Keep All numbers conflicting output names. Skip leaves the existing output in place.
+
+Use **Browse Archive…** in the Super Compress header or **Super Compress → Browse Archive** on a single archive in Files. The browser lists member names, folders and sizes directly from the archive. **Preview text** reads a UTF-8 text member up to 256 KiB in memory. Browsing and previewing require no destination and create no extracted files. Switch to Extract when you want to save the checked members.
 
 Creation and extraction support ZIP, 7z, TAR, TAR.GZ, TAR.ZST, TAR.XZ and TAR.LZ4 through libarchive. RAR and RAR5 are extraction-only and contiguous volume sets are detected by name. Decoder support varies with the system libarchive version. Encrypted ZIP has regression coverage. Encrypted or multipart RAR variants that libarchive cannot read fail without publishing a partial extraction. Passwords are passed to the worker over a private pipe and retained only in memory during the operation.
 
