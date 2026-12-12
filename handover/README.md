@@ -8,13 +8,19 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.2 handover — 2026-12-12 (AWST)
+## Active v1.2.1-alpha handover — 2026-12-12 (AWST)
 
-- **1.2.0-alpha is published on `alpha`.** Development continues on `development/v1.2.0-alpha`. Validated code checkpoint `1654ff63186928aaaefdbbea59f6922605ee7f2e` passed all Ubuntu checks in [run 414](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48920175806). Stable 1.1.0 remains on main at `9c2c18e753c4d62d358263f280974459f7134ec3`.
+- Published the Nautilus and icon hotfix on `alpha` from `development/v1.2.1-alpha`. Code checkpoint `750ea36c8053c6ba6e7912f974c4de861ee1213c` passed [run 419](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48923318016). Stable remains 1.1.0.
+- Nautilus 50 selects the 4.1 typelib before importing providers. The old provider pinned 4.0 and failed to import. The installed-provider regression checks both loader selections and verifies selection and background menu behavior.
+- Super Compress uses the same outer and inner icon frame dimensions as Super Copy and Super Sort. The actual desktop session remains the place to confirm GNOME redraws the icon and shows the refreshed menus after Files restarts.
+- On the Development channel, run `ToolsUpdate` and confirm with UPDATE. `ToolsVersion` should report 1.2.1-alpha. Restart Files to load the updated provider.
+
+## 1.2.0-alpha release — 2026-12-12 (AWST)
+
+- **1.2.0-alpha was published on `alpha`.** The release branch was `development/v1.2.0-alpha`. Validated code checkpoint `1654ff63186928aaaefdbbea59f6922605ee7f2e` passed all Ubuntu checks in [run 414](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48920175806). Stable 1.1.0 remains on main at `9c2c18e753c4d62d358263f280974459f7134ec3`.
 - Added Super Compress, per-app desktop settings and notifications, Nautilus menus, a toolkit-only clipboard, and installer lifecycle integration. Copy review remains the default. Move confirmation and Sort preview/revalidation apply to context actions.
 - The automated suite covers verified creation and extraction for all seven formats, stored RAR/RAR5 fixtures, encrypted ZIP, bad member paths and types, resource limits, cancellation, batch jobs, profile/settings persistence, notification preferences, real GTK/Nautilus API interactions and confirmed downgrade cleanup. A local eight-volume RAR5 regression fixture also passed integrity testing and extraction.
 - The actual install, cached repair, Stable downgrade and uninstall scripts passed in an isolated user directory using pre-provisioned dependencies, an apt stub and an unmodified stable checkout served through a local Git fixture. Settings and unrelated extensions were retained in lifecycle tests.
-- Select Development in Workshop Toolkit, confirm with UPDATE, close and restart. `ToolsVersion` should report 1.2.0-alpha. Restart Nautilus if it was open during installation.
 - Physical GNOME/Wayland, desktop notification delivery, and live SMB/GVFS validation remain hands-on. Encrypted RAR/RAR5 remains unvalidated. Extraction requires atomic no-replace directory rename on the destination filesystem.
 
 ## Stable 1.1.0 — published

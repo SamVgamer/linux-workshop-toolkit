@@ -65,7 +65,7 @@ Implement persistent installed-channel selection, explicit confirmed switches in
 
 ## v1.2 — approved development scope
 
-Status: Published on the Development channel. Code checkpoint `1654ff63186928aaaefdbbea59f6922605ee7f2e` passed all Ubuntu checks in [run 414](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48920175806). Stable remains 1.1.0.
+Status: 1.2.0-alpha was published on the Development channel. Code checkpoint `1654ff63186928aaaefdbbea59f6922605ee7f2e` passed all Ubuntu checks in [run 414](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48920175806). Stable remains 1.1.0.
 
 Validation includes GTK4 workflows, the Nautilus 4 menu provider, the channel selector and updater, disposable archive round trips and safety checks, and owned integration lifecycle tests. An isolated installation exercised cached repair, downgrade to the unmodified stable payload and uninstall. Stored RAR and RAR5, a multipart RAR5 fixture and encrypted ZIP were read successfully. Encrypted RAR/RAR5, physical GNOME notification delivery and real SMB/GVFS writes remain unverified. The current extraction layout uses one output folder per archive, with atomic no-replace publication.
 
@@ -76,6 +76,10 @@ Validation includes GTK4 workflows, the Nautilus 4 menu provider, the channel se
 - Extraction safety: reject traversal, unsafe links/special files and unsafe resource consumption; no overwriting; safe staging and cleanup; do not pass passwords in logs or expose them via process arguments if avoidable. Validate backend capabilities rather than promising universal support.
 - Update installer, repair, uninstall, downgrade and release channel compatibility; preserve settings and unrelated file manager extensions. Test using disposable fixtures, including malicious archive paths, conflicts, cancellation, parallel jobs, settings persistence and notification classification. Publish alpha only when validated.
 - v1.3 remains Super Recovery; Super Duplicate exploratory. Further transfer optimisation and .deb packaging deferred.
+
+## 1.2.1-alpha — published desktop integration hotfix
+
+Nautilus menu loading follows the host typelib selection on Ubuntu 24.04 (4.0) and Ubuntu 26.04 (4.1). The Super Compress icon uses the same frame geometry as Super Copy and Super Sort. Code checkpoint `750ea36c8053c6ba6e7912f974c4de861ee1213c` passed the full suite and the Ubuntu 26.04 provider regression in [run 419](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48923318016).
 
 ## Proposed ideas for exploration
 
