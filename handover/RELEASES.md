@@ -63,6 +63,18 @@ Shared transfer performance improvements for Super Copy and Super Sort: configur
 
 Implement persistent installed-channel selection, explicit confirmed switches including downgrade, branch/version validation, separate automatic-check timers and compatibility across future published releases. Stable bootstrap and beta availability require separate validated publication. No automatic channel changes.
 
+## v1.2 — approved development scope
+
+Status: Agreed, implementation not yet committed. Target 1.2.0-alpha.
+
+- Native desktop notifications for Workshop Toolkit, Super Copy, Super Sort and Super Compress; independent per-app master toggle and event preferences (completion, warning, failure, attention enabled by default; cancellation off by default). Notification failure must not affect job outcome. Respect desktop notification settings.
+- Per-app settings for defaults, worker count, conflict policy, verification, duplicate handling, sorting profile where applicable; independent Nautilus integration toggles for standalone Super apps. Review configuration by default; optional quick start only where safe. Keep mandatory Move confirmation and sort preview/revalidation.
+- Nautilus submenus for Super Copy (Copy, Cut/Move, Paste here, Copy to, Open in app), Super Sort (Select for sorting, Sort here, Sort to, Open in app), and Super Compress (Compress, Extract here, Extract to, Open in app). Use independent Super selection clipboard, not the system clipboard. Support selected items and folder background; validate paths/identities including accessible network mounts. Avoid overwrites and unsafe silent actions.
+- Super Compress: single and batch compress/extract, browse and selective extraction, archive integrity testing, named compression profiles, compression levels, configurable thread and concurrent job budgets, progress/throughput/ratio/elapsed metrics, local and network storage. Preserve original files and archives by default; verify created archives by default. Use established backends. Target ZIP, 7z, TAR, TAR.GZ, TAR.ZST, TAR.XZ, TAR.LZ4 creation/extraction; RAR/RAR5 extraction only, including multipart detection and password support subject to secure backend validation. No proprietary paid requirement; completely free to use.
+- Extraction safety: reject traversal, unsafe links/special files and unsafe resource consumption; no overwriting; safe staging and cleanup; do not pass passwords in logs or expose them via process arguments if avoidable. Validate backend capabilities rather than promising universal support.
+- Update installer, repair, uninstall, downgrade and release channel compatibility; preserve settings and unrelated file manager extensions. Test using disposable fixtures, including malicious archive paths, conflicts, cancellation, parallel jobs, settings persistence and notification classification. Publish alpha only when validated.
+- v1.3 remains Super Recovery; Super Duplicate exploratory. Further transfer optimisation and .deb packaging deferred.
+
 ## Proposed ideas for exploration
 
 ### Super Duplicate — standalone duplicate-file finder
