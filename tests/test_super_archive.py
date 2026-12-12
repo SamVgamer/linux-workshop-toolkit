@@ -303,6 +303,33 @@ class ArchiveTests(ArchiveFixture):
                               ("Completed with warnings", "warning"), ("FAIL", "failure")):
             self.assertEqual(desktop.classify(status), event)
 
+    def test_stale_files_requests_and_selections_are_discarded(self):
+        selection=context.take([str(self.src)])
+        desktop.write_json(context.selection_path(), {"app":desktop.COPY,"mode":"copy",
+                                                       "sources":selection,"created":time.time()})
+        self.assertIsNone(context.recall(desktop.COPY))
+        request=context.profile_path(desktop.COPY).with_name(".context-test")
+        payload={"app":desktop.COPY,"mode":"copy","sources":selection}
+        desktop.write_json(request,payload)
+        release=(ROOT/"VERSION").read_text().strip()
+        with self.assertRaisesRegex(ValueError,"Restart Files"):
+            context.load(desktop.COPY,request,release)
+        self.assertFalse(request.exists())
+        payload.update(protocol=context.PROTOCOL,release="1.2.3-alpha")
+        desktop.write_json(request,payload)
+        with self.assertRaisesRegex(ValueError,"Restart Files"):
+            context.load(desktop.COPY,request,release)
+        payload.update(release=release)
+        desktop.write_json(request,payload)
+        self.assertEqual(context.load(desktop.COPY,request,release),payload)
+
+    def test_choose_destination_takes_precedence_over_compression_defaults(self):
+        defaults={"destination":str(self.target),"alongside":True}
+        request={"pick_destination":True}
+        self.assertEqual(context.destination_for_job(request,defaults,[str(self.src)],compress=True),"")
+        request["destination"]=context.snapshot(self.expanded,True)
+        self.assertEqual(context.destination_for_job(request,defaults,[str(self.src)],compress=True),str(self.expanded))
+
     def test_best_effort_notification_master_and_event_preferences(self):
         app, gio = Mock(), Mock()
         desktop.notify(app, gio, desktop.COPY, "completion", "Completed")
@@ -404,11 +431,15 @@ class NautilusProviderTests(ArchiveFixture):
             self.assertNotIn("Copy", background_copy)
             self.assertNotIn("Cut/Move", background_copy)
             background_compress = item_map(menu["Super Compress"].props.menu.get_items())
-            self.assertNotIn("Compress…", background_compress)
+            self.assertNotIn("Compress Here", background_compress)
             self.assertNotIn("Sort to…", item_map(menu["Super Sort"].props.menu.get_items()))
-            item_map(items["Super Compress"].props.menu.get_items())["Compress…"].activate()
+            archive_items = item_map(items["Super Compress"].props.menu.get_items())
+            archive_items["Compress Here"].activate()
             self.assertEqual(launch.call_args.kwargs["paths"], [str(source)])
+            self.assertEqual(launch.call_args.kwargs["destination"], str(source.parent))
             self.assertTrue(launch.call_args.kwargs["profile_job"])
+            archive_items["Compress to…"].activate()
+            self.assertTrue(launch.call_args.kwargs["pick_destination"])
             sort_items = item_map(items["Super Sort"].props.menu.get_items())
             sort_items["Move and Sort to…"].activate()
             self.assertEqual(launch.call_args.kwargs["mode"], "move-sort")
@@ -564,6 +595,66 @@ class ArchiveGtkTests(ArchiveFixture):
         self.assertEqual((self.target/"Screenshots"/"shot.txt").read_text(), "screenshot fixture")
         self.assertEqual(list(self.expanded.iterdir()), [])
         self.assertEqual(desktop.read_json(settings), {"workers":2,"verify":True})
+
+    @unittest.skipUnless(os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "requires a session bus")
+    def test_resident_application_is_reused_only_for_its_own_release(self):
+        from gi.repository import Gio, GLib
+        app_id="io.github.samvgamer.ToolkitResidentReleaseTest"
+        old=desktop.release_action("1.2.3-alpha")
+        new=desktop.release_action("1.2.4-alpha")
+        ready=self.root/"resident-ready"
+        code="""import sys
+from pathlib import Path
+from gi.repository import Gio
+
+app_id, marker, ready = sys.argv[1:]
+app = Gio.Application(application_id=app_id)
+app.add_action(Gio.SimpleAction.new(marker, None))
+def activated(application):
+    application.hold()
+    Path(ready).touch()
+app.connect("activate", activated)
+app.run([])
+"""
+        self.assertTrue(desktop.can_reuse_application(Gio,GLib,app_id,new))
+        child=subprocess.Popen([sys.executable,"-c",code,app_id,old,str(ready)],
+                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            self.wait_for(ready.exists)
+            self.assertTrue(desktop.can_reuse_application(Gio,GLib,app_id,old))
+            self.assertFalse(desktop.can_reuse_application(Gio,GLib,app_id,new))
+        finally:
+            if child.poll() is None:
+                child.terminate()
+            child.wait(timeout=5)
+
+    def test_sort_without_context_profile_uses_regular_saved_rules_without_preview(self):
+        import super_copy
+        import super_sort
+        rule=super_sort.rules.clean_rule("extension","txt","Notes")
+        profile=super_sort.rules.clean_profile("Regular sorter",[rule])
+        super_sort.rules.save_profiles([profile])
+        desktop.write_json(desktop.config_path(desktop.SORT), {"profile":profile.name})
+        source=self.src/"space ü.txt"
+        _window, controls=self.context_window(super_copy.create_window,sorter=super_sort,
+            context=self.request("sort",source,self.target,profile_job=True))
+        self.assertIsNotNone(controls["state"]["run"])
+        self.assertIsNone(controls["state"]["preview"])
+        self.wait_for(lambda: controls["stack"].get_visible_child_name()=="result")
+        self.assertEqual((self.target/"Notes"/source.name).read_bytes(),source.read_bytes())
+
+    def test_compress_here_without_context_profile_writes_to_parent(self):
+        import super_compress
+        folder=self.src/"Selected"
+        folder.mkdir()
+        (folder/"content.txt").write_text("selected data")
+        _window, controls=self.context_window(super_compress.create_window,
+            request=self.request("compress",folder,self.src,profile_job=True))
+        self.assertFalse(controls["setup_scroll"].get_visible())
+        self.assertIsNotNone(controls["state"]["batch"])
+        self.wait_for(lambda: controls["message"].get_text().startswith("Completed"))
+        items=archive.inspect_archive(self.src/"Selected.zip",None,noop,noop,verify=True)
+        self.assertEqual([m.parts for m in items],[("Selected",),("Selected","content.txt")])
 
     def test_sort_profile_starts_directly_with_saved_rules(self):
         import super_copy

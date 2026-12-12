@@ -8,6 +8,7 @@ import time
 from desktop_settings import COPY, SORT, COMPRESS, config_path, read_json, write_json
 from super_transfer import identity
 
+PROTOCOL = 2
 MAX_SELECTION = 2048
 MAX_REQUEST = 1024 * 1024
 MAX_AGE = 86400
@@ -49,13 +50,13 @@ def selection_path():
 def remember(app, mode, paths):
     if app not in (COPY, SORT) or mode not in MODES[app]:
         raise ValueError("Invalid selection operation.")
-    write_json(selection_path(), {"app": app, "mode": mode, "sources": take(paths),
+    write_json(selection_path(), {"protocol": PROTOCOL, "app": app, "mode": mode, "sources": take(paths),
                                   "created": time.time()})
 
 
 def recall(app):
     data = read_json(selection_path(), MAX_REQUEST)
-    if (not isinstance(data, dict) or data.get("app") != app or
+    if (not isinstance(data, dict) or data.get("protocol") != PROTOCOL or data.get("app") != app or
             data.get("mode") not in MODES[app] or
             type(data.get("created")) not in (int, float) or
             not 0 <= time.time() - data["created"] <= MAX_AGE):
@@ -63,12 +64,14 @@ def recall(app):
     return data
 
 
-def load(app, path):
+def load(app, path, release):
     path = Path(path)
     if path.parent != config_path("context").parent or not path.name.startswith(".context-"):
         raise ValueError("Invalid Nautilus request path.")
     data = read_json(path, MAX_REQUEST)
     path.unlink(missing_ok=True)
+    if isinstance(data, dict) and (data.get("protocol") != PROTOCOL or data.get("release") != release):
+        raise ValueError("Files is still using a different Toolkit version. Restart Files and select the sources again.")
     if (not isinstance(data, dict) or data.get("app") != app or data.get("mode") not in MODES[app]
             or not isinstance(data.get("sources"), list) or len(data["sources"]) > MAX_SELECTION):
         raise ValueError("Invalid Nautilus request.")
@@ -90,17 +93,21 @@ def profile_path(app):
     return config_path(app + "-context-profile")
 
 
-def job_profile(app, request):
+def job_profile(app, request, defaults=None):
     if not compact_window(request) or request.get("profile_job") is not True:
         return None
     profile = read_json(profile_path(app))
-    return profile if isinstance(profile, dict) and profile.get("enabled") is True else None
+    if isinstance(profile, dict) and profile.get("enabled") is True:
+        return profile
+    return defaults
 
 
 def destination_for_job(request, profile, sources, *, compress=False):
     """Explicit menu destinations take precedence over the saved profile."""
     if request.get("destination") is not None:
         return checked(request["destination"], True)
+    if request.get("pick_destination") is True:
+        return ""
     if profile["destination"]:
         return snapshot(profile["destination"], True)[0]
     if compress and profile["alongside"]:
@@ -111,12 +118,14 @@ def destination_for_job(request, profile, sources, *, compress=False):
 
 
 def launch(root, app, *, mode, paths=(), destination=None, selection=None, quick=False,
-           full_window=False, profile_job=False):
+           full_window=False, profile_job=False, pick_destination=False):
     import tempfile
-    payload = {"app": app, "mode": mode,
+    payload = {"protocol": PROTOCOL, "release": (root/"VERSION").read_text().strip(),
+               "app": app, "mode": mode,
                "sources": selection if selection is not None else take(paths) if paths else [],
                "destination": snapshot(destination, True) if destination else None,
-               "quick": quick is True, "full_window": full_window is True, "profile_job": profile_job is True}
+               "quick": quick is True, "full_window": full_window is True, "profile_job": profile_job is True,
+               "pick_destination": pick_destination is True}
     validate(payload)
     parent = config_path("context").parent
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -102,13 +102,14 @@ if [[ $current != "$next" && $newest != "$next" && $switch == 0 ]]; then
 fi
 printf "\nInstalled: %s\nAvailable: %s\nChannel: %s\nCommit: %s\n" "$current" "$next" "$channel" "$commit"
 if (( switch )); then
-    printf "\nChannel switch requested. This may install an older or experimental build. Close all other toolkit applications and transfers before proceeding.\n"
+    printf "\nChannel switch requested. This may install an older or experimental build.\n"
 fi
+printf "\nClose other Toolkit apps and finish active jobs before installing.\n"
 if (( auto )); then
     printf "\nA new toolkit version is available. You can skip this and run ToolsUpdate whenever convenient.\n"
 fi
 if [[ -n ${LWT_UI_SOCKET:-} && -n ${LWT_UI_TOKEN:-} ]]; then
-    answer=$(zenity --entry --title="Install toolkit update" --text="Installed: $current. Available: $next. Type UPDATE to install; Cancel to skip.") || exit 0
+    answer=$(zenity --entry --title="Install toolkit update" --text="Installed: $current. Available: $next. Close other Toolkit apps and finish active jobs first. Type UPDATE to install, or Cancel to skip.") || exit 0
 else
     read -r -p "Type UPDATE to install this version, or press Enter to skip: " answer || exit 0
 fi
@@ -120,5 +121,8 @@ fi
           -f $root/support/desktop_integration.py ]]; then
         /usr/bin/python3 "$root/support/desktop_integration.py" downgrade "$root" ||
             printf "The target version is installed. Desktop integration cleanup encountered an error.\n" >&2
+    fi
+    if [[ $(cat "$root/VERSION") == "$next" && -f $tmp/repo/support/desktop_integration.py ]]; then
+        printf "\nToolkit %s is installed. Reopen any Toolkit apps and restart Files to reload its menus.\n" "$next"
     fi
 }

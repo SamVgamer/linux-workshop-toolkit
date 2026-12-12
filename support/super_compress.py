@@ -105,8 +105,9 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                     callback(paths)
                 else:
                     if dismiss is not None:
-                        show_setup(True)
-                    message.set_text("Choose files or folders on a local or mounted filesystem.")
+                        profile_error("Choose a destination on a mounted filesystem.")
+                    else:
+                        message.set_text("Choose files or folders on a local or mounted filesystem.")
             elif dismiss is not None:
                 dismiss()
             obj.destroy()
@@ -484,8 +485,11 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                     print("Super Compress settings: " + str(error), file=sys.stderr)
             state["batch"] = jobs.Batch(work, options["threads"], options["jobs"])
         except (ValueError, OSError, RuntimeError) as error:
-            show_setup(True)
-            message.set_text(readable(error))
+            if save_defaults:
+                show_setup(True)
+                message.set_text(readable(error))
+            else:
+                profile_error(error)
             return
         setup.set_sensitive(False)
         show_setup(False)
@@ -550,6 +554,12 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         operation.set_selected(OPERATIONS.index(request["mode"]))
     show_operation()
 
+    def profile_error(error):
+        show_setup(False)
+        message.set_text(readable(error))
+        close = button("Close", lambda _: win.close(), True)
+        actions.append(close)
+
     def run_context_profile(raw):
         try:
             profile = validate_profile(raw)
@@ -566,15 +576,14 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                     source_name = source_name[:-1]
                 archive_field.set_text(readable(profile["name"] or source_name))
         except (OSError, ValueError, TypeError) as error:
-            message.set_text(readable(error))
+            profile_error(error)
             return
 
         def start_at(path):
             try:
                 destination.set_text(context.snapshot(path,True)[0])
             except (OSError,ValueError) as error:
-                show_setup(True)
-                message.set_text(readable(error))
+                profile_error(error)
                 return
             begin(None,save_defaults=False)
 
@@ -590,7 +599,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             message.set_text("Choose destination")
             GLib.idle_add(pick)
 
-    profile = context.job_profile(APP_NAME,request)
+    profile = context.job_profile(APP_NAME,request,current_options())
     if profile is not None:
         run_context_profile(profile)
     return win, {"state": state, "add_paths": add_paths, "operation": operation,

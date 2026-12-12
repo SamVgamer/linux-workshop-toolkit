@@ -728,8 +728,11 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
             prefs_button.set_sensitive(False)
             state["timer"]=GLib.timeout_add(250,tick)
         except (OSError,ValueError,RuntimeError) as error:
-            show_page("config")
-            config_error.set_text(transfer.readable(error))
+            if job and job.get("context"):
+                profile_error(error)
+            else:
+                show_page("config")
+                config_error.set_text(transfer.readable(error))
 
     def begin_preview():
         if state["preview_timer"] is not None:
@@ -877,8 +880,14 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
     if sorter:
         controls.update(preview_apply=preview_apply,preview_back=preview_back,recursive=recursive,profile=get_profile)
     def profile_error(error):
-        show_page("config")
-        config_error.set_text(transfer.readable(error))
+        status.set_text("Could not start job")
+        totals.set_text(transfer.readable(error))
+        bar.set_visible(False)
+        control_row.set_visible(False)
+        close=button("Close",lambda _:win.close(),True)
+        close.set_halign(Gtk.Align.END)
+        page_actions["progress"].append(close)
+        show_page("progress",suite_layout.CONTEXT_PROGRESS_SIZE)
 
     def run_context_profile(raw):
         try:
@@ -931,7 +940,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         else:
             GLib.idle_add(pick_or_start)
 
-    profile=desktop_context.job_profile(desktop_name,context)
+    default_context=dict(current_settings(operation.get_selected()==1),destination="")
+    profile=desktop_context.job_profile(desktop_name,context,default_context)
     if profile is not None:
         run_context_profile(profile)
     elif (context and not sorter and context.get("quick") and context["mode"]=="copy"

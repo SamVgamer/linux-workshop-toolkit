@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.4-alpha (development)
+
+- Keep Files jobs on the installed build and discard older menu requests and selections after updating. Check the release of resident Super apps before reusing their workspace.
+- Start direct Files jobs with regular saved options before a context profile has been configured. Keep the destination picker and Move confirmation as needed.
+- Add Compress Here for the selected items' common parent and Compress to… for an explicit destination.
+
 ## 1.2.3-alpha (development)
 
 - Use the exact selected items for file manager source actions and reserve folder-background menus for destination actions.

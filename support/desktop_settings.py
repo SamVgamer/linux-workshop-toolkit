@@ -88,7 +88,9 @@ def settings_button(Gtk, window, name, extra=None, edit_profile=None):
 
     def open_settings(_button):
         current = preferences(name)
-        dialog = Gtk.Dialog(title=NAMES[name] + " Settings", transient_for=window, modal=True)
+        release = getattr(window, "lwt_release", "")
+        title = NAMES[name] + " Settings" + (" — " + release if release else "")
+        dialog = Gtk.Dialog(title=title, transient_for=window, modal=True)
         dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
         dialog.add_button("Save", Gtk.ResponseType.ACCEPT)
         contents = dialog.get_content_area()
@@ -261,15 +263,42 @@ def edit_context_profile(Gtk, parent, name, fields, initial, validate, presets=N
     dialog.present()
 
 
+def release_action(release):
+    return "toolkit-release-" + release.replace(".", "-")
+
+
+def can_reuse_application(Gio, GLib, app_id, marker):
+    """A resident app may still be serving code from before an update."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error:
+        return True
+    try:
+        owned = bus.call_sync(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+            "NameHasOwner", GLib.Variant("(s)", (app_id,)), GLib.VariantType.new("(b)"),
+            Gio.DBusCallFlags.NONE, 500, None).unpack()[0]
+        if not owned:
+            return True
+        path = "/" + app_id.replace(".", "/")
+        bus.call_sync(app_id, path, "org.gtk.Actions", "Describe",
+                      GLib.Variant("(s)", (marker,)), None,
+                      Gio.DBusCallFlags.NO_AUTO_START, 500, None)
+        return True
+    except GLib.Error:
+        return False
+
+
 def run_standalone(app_id, name, create_window, root):
     """Route file manager requests through the registered application."""
     import argparse
     import sys
 
+    release = (root/"VERSION").read_text().strip()
     parser = argparse.ArgumentParser(description=NAMES[name])
-    parser.add_argument("--version", action="version", version=(root/"VERSION").read_text().strip())
+    parser.add_argument("--version", action="version", version=release)
     parser.add_argument("--context", type=Path, help=argparse.SUPPRESS)
-    parser.parse_args()
+    invocation = parser.parse_args()
     try:
         import gi
         gi.require_version("Gtk", "4.0")
@@ -280,7 +309,12 @@ def run_standalone(app_id, name, create_window, root):
             raise RuntimeError("Run " + NAMES[name] + " as your normal user.")
         if not Gtk.init_check():
             raise RuntimeError("GTK display unavailable.")
-        app = Gtk.Application(application_id=app_id, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        marker = release_action(release)
+        flags = Gio.ApplicationFlags.HANDLES_COMMAND_LINE
+        if invocation.context is not None or not can_reuse_application(Gio, GLib, app_id, marker):
+            flags |= Gio.ApplicationFlags.NON_UNIQUE
+        app = Gtk.Application(application_id=app_id, flags=flags)
+        app.add_action(Gio.SimpleAction.new(marker, None))
 
         def command_line(application, command):
             import desktop_context
@@ -295,10 +329,11 @@ def run_standalone(app_id, name, create_window, root):
                         window.present()
                         return 0
             try:
-                payload = desktop_context.load(name, args.context) if args.context else None
+                payload = desktop_context.load(name, args.context, release) if args.context else None
                 window, _controls = create_window(application, Gtk, GLib, Gio, Gdk, Pango,
                                                   root=root, request=payload)
                 window.lwt_compact_job = desktop_context.compact_window(payload)
+                window.lwt_release = release
                 window.present()
             except (ValueError, OSError, RuntimeError, GLib.Error) as error:
                 if not args.context:

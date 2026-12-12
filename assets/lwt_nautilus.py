@@ -22,14 +22,25 @@ else:
     context = settings = None
 
 
-def available():
+def installed_release():
     try:
-        version = (ROOT/"VERSION").read_text().strip()
-        match = re.fullmatch(r"(\d+)\.(\d+)\.\d+(?:-alpha|-beta)?", version)
-        return (context is not None and match is not None and
-                tuple(map(int, match.groups())) >= (1, 2))
+        return (ROOT/"VERSION").read_text().strip()
     except OSError:
-        return False
+        return ""
+
+
+LOADED_RELEASE = installed_release()
+
+
+def available():
+    match = re.fullmatch(r"(\d+)\.(\d+)\.\d+(?:-alpha|-beta)?", installed_release())
+    return context is not None and match is not None and tuple(map(int, match.groups())) >= (1, 2)
+
+
+def restart_notice():
+    subprocess.Popen(["zenity", "--info", "--no-markup", "--title=Linux Workshop Toolkit",
+                      "--text=Files is using an older Toolkit menu. Close Files with “nautilus -q”, reopen it, and select the items again."],
+                     start_new_session=True)
 
 
 def local_path(file):
@@ -71,7 +82,10 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
         if action:
             def activate(_item):
                 try:
-                    action()
+                    if LOADED_RELEASE == installed_release():
+                        action()
+                    else:
+                        restart_notice()
                 except (OSError, ValueError, RuntimeError) as error:
                     try:
                         subprocess.Popen(["zenity", "--error", "--no-markup",
@@ -85,6 +99,8 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
     def menus(self, files=None, folder=None):
         if not available():
             return []
+        if LOADED_RELEASE != installed_release():
+            return [self.item("toolkit","Restart Files to refresh Toolkit menus",restart_notice)]
         try:
             paths = [local_path(file) for file in files] if files else []
             if len(paths) > context.MAX_SELECTION:
@@ -127,7 +143,13 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
                         ROOT, app, mode=saved["mode"], selection=saved["sources"], destination=destination,
                         profile_job=True)
             elif selection:
-                actions["Compress…"] = lambda app=app: context.launch(ROOT, app, mode="compress", paths=selection, profile_job=True)
+                parents = {str(Path(path).parent) for path in selection}
+                common_parent = next(iter(parents)) if len(parents) == 1 else None
+                if common_parent and common_parent != "/":
+                    actions["Compress Here"] = lambda app=app: context.launch(
+                        ROOT, app, mode="compress", paths=selection, destination=common_parent, profile_job=True)
+                actions["Compress to…"] = lambda app=app: context.launch(
+                    ROOT, app, mode="compress", paths=selection, profile_job=True, pick_destination=True)
                 if files and all(not file.is_directory() for file in files):
                     try:
                         parents = [local_path_from_parent(file) for file in files]
