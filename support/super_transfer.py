@@ -86,7 +86,7 @@ class Plan:
     unmatched: int = 0
 
 
-def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:None, move=False, recursive=True, exclude_dir=lambda name:False):
+def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:None, move=False, recursive=True, exclude_dir=lambda name:False, allow_parent_destination=False):
     if not sources:
         raise ValueError("Select at least one source file or folder.")
     dest=Path(destination).resolve(strict=True)
@@ -113,7 +113,7 @@ def build_plan(sources, destination, checkpoint=lambda:None, on_scan=lambda n,b:
     roots=[(p,st) for p,st in roots if not any(other!=p and other in p.parents for other in selected_dirs)]
     for path,st in roots:
         if stat.S_ISDIR(st.st_mode):
-            if identity(st) in dest_ancestors or dest==path or dest in path.parents:
+            if identity(st) in dest_ancestors or (not allow_parent_destination and dest in path.parents):
                 raise ValueError("Source and destination folder trees must not overlap.")
         elif move and any(identity(parent.stat())==identity(dest.stat()) for parent in path.parents):
             raise ValueError("Cannot move a selected file into its own destination tree.")
@@ -184,7 +184,7 @@ def present(fd,name):
 def numbered_name(name,index,limit=255):
     # Keep the extension, including common compound archive extensions.
     lower=name.lower()
-    suffix=next((name[-len(s):] for s in (".tar.gz",".tar.bz2",".tar.xz",".tar.zst") if lower.endswith(s)),Path(name).suffix)
+    suffix=next((name[-len(s):] for s in (".tar.gz",".tar.bz2",".tar.xz",".tar.zst",".tar.lz4") if lower.endswith(s)),Path(name).suffix)
     stem=name[:-len(suffix)] if suffix else name
     tail=f" ({index})"+suffix
     if len(os.fsencode(tail))>=limit:

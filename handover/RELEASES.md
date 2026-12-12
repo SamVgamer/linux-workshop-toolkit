@@ -65,7 +65,7 @@ Implement persistent installed-channel selection, explicit confirmed switches in
 
 ## v1.2 — approved development scope
 
-Status: Agreed, implementation not yet committed. Target 1.2.0-alpha.
+Status: Alpha candidate implemented. Publication requires exact-commit regression validation.
 
 - Native desktop notifications for Workshop Toolkit, Super Copy, Super Sort and Super Compress; independent per-app master toggle and event preferences (completion, warning, failure, attention enabled by default; cancellation off by default). Notification failure must not affect job outcome. Respect desktop notification settings.
 - Per-app settings for defaults, worker count, conflict policy, verification, duplicate handling, sorting profile where applicable; independent Nautilus integration toggles for standalone Super apps. Review configuration by default; optional quick start only where safe. Keep mandatory Move confirmation and sort preview/revalidation.

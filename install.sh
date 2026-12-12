@@ -16,7 +16,7 @@ for directory in tools config support assets source .venv; do
     [[ ! -L $root/$directory ]] || die "Refusing symbolic-link installation subdirectory: $root/$directory"
 done
 [[ $src != "$root" ]] || die "Run the installer from an extracted repository or separate git checkout."
-for file in VERSION config/organize.yaml tools/Tools tools/SuperCopy tools/SuperSort tools/Sort tools/Rescue tools/Recover tools/Mount tools/DriveHealth tools/BatteryHealth tools/SystemInfo tools/MemoryInfo tools/DisplayInfo tools/USBInfo tools/SensorInfo tools/Clone tools/DataTransfer tools/Verify tools/Unmount tools/DriveTest tools/StressTest tools/CPUStressTest tools/GPUStressTest tools/CPUBenchmark tools/GPUBenchmark tools/StorageBenchmark tools/MemoryBenchmark tools/MemoryTest tools/KeyboardTest tools/ScreenTest tools/AudioTest tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py support/hardware_info.py support/file_transfer.py support/disk_clone.py support/image_unmount.py support/load_tests.py support/drive_test.py support/interactive_tests.py support/audio_test.py support/sensor_info.py support/benchmark_tests.py support/storage_benchmark.py support/memory_benchmark.py support/image_recover.py support/launcher.py support/integrated_views.py support/gui_bridge.py support/workflow_view.py support/desktop_entry.py support/super_copy.py support/super_transfer.py support/super_sort.py support/sort_rules.py support/suite_layout.py assets/io.github.samvgamer.SuperCopy.svg assets/io.github.samvgamer.SuperSort.svg assets/gui-bin/zenity assets/gui-bin/sudo assets/gui-bin/askpass assets/io.github.samvgamer.WorkshopToolkit.svg uninstall.sh; do
+for file in VERSION config/organize.yaml tools/Tools tools/SuperCopy tools/SuperSort tools/SuperCompress tools/Sort tools/Rescue tools/Recover tools/Mount tools/DriveHealth tools/BatteryHealth tools/SystemInfo tools/MemoryInfo tools/DisplayInfo tools/USBInfo tools/SensorInfo tools/Clone tools/DataTransfer tools/Verify tools/Unmount tools/DriveTest tools/StressTest tools/CPUStressTest tools/GPUStressTest tools/CPUBenchmark tools/GPUBenchmark tools/StorageBenchmark tools/MemoryBenchmark tools/MemoryTest tools/KeyboardTest tools/ScreenTest tools/AudioTest tools/ToolsUpdate tools/ToolsRepair tools/ToolsVersion support/drive_health.py support/battery_health.py support/hardware_info.py support/file_transfer.py support/disk_clone.py support/image_unmount.py support/load_tests.py support/drive_test.py support/interactive_tests.py support/audio_test.py support/sensor_info.py support/benchmark_tests.py support/storage_benchmark.py support/memory_benchmark.py support/image_recover.py support/launcher.py support/integrated_views.py support/gui_bridge.py support/workflow_view.py support/desktop_entry.py support/super_copy.py support/super_transfer.py support/super_sort.py support/sort_rules.py support/suite_layout.py support/archive_backend.py support/archive_jobs.py support/desktop_context.py support/desktop_integration.py support/desktop_settings.py support/super_archive.py support/super_compress.py assets/lwt_nautilus.py assets/io.github.samvgamer.SuperCompress.svg assets/io.github.samvgamer.SuperCopy.svg assets/io.github.samvgamer.SuperSort.svg assets/gui-bin/zenity assets/gui-bin/sudo assets/gui-bin/askpass assets/io.github.samvgamer.WorkshopToolkit.svg uninstall.sh; do
     [[ -f $src/$file ]] || die "Repository file missing: $file"
 done
 printf "\nLinux Workshop Toolkit %s - user installation\n\n" "$(cat "$src/VERSION")"
@@ -44,7 +44,7 @@ if (( ${#conflicts[@]} )); then
 fi
 printf "\nInstalling Ubuntu dependencies (sudo required)...\n"
 sudo apt-get update
-sudo apt-get install -y gddrescue zenity udisks2 util-linux coreutils python3 python3-venv nano smartmontools git python3-gi gir1.2-gtk-4.0 pciutils dmidecode usbutils rsync stress-ng memtester pulseaudio-utils python3-gi-cairo vkmark vulkan-tools glmark2-x11 mesa-utils sysbench fio testdisk gcc libc6-dev gir1.2-vte-3.91
+sudo apt-get install -y gddrescue zenity udisks2 util-linux coreutils python3 python3-venv nano smartmontools git python3-gi gir1.2-gtk-4.0 pciutils dmidecode usbutils rsync stress-ng memtester pulseaudio-utils python3-gi-cairo vkmark vulkan-tools glmark2-x11 mesa-utils sysbench fio testdisk gcc libc6-dev gir1.2-vte-3.91 libarchive13t64 python3-nautilus
 /usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Vte", "3.91"); from gi.repository import Gtk, Vte' || die "GTK 4 or VTE Python bindings are unavailable."
 python3 -c "import sys; assert sys.version_info >= (3, 11), 'Python 3.11 or newer is required'" || die "Use Ubuntu 24.04 or newer."
 [[ ! -L $root/assets/gui-bin ]] || die "Refusing symbolic-link GUI assets directory."
@@ -75,7 +75,8 @@ for module in "$src/support/"*.py; do
     /usr/bin/python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())' "$module" || die "Invalid Python module: $module"
     install -m 644 -- "$module" "$root/support/${module##*/}"
 done
-for icon in WorkshopToolkit SuperCopy SuperSort; do install -m 644 -- "$src/assets/io.github.samvgamer.$icon.svg" "$root/assets/io.github.samvgamer.$icon.svg"; done
+for icon in WorkshopToolkit SuperCopy SuperSort SuperCompress; do install -m 644 -- "$src/assets/io.github.samvgamer.$icon.svg" "$root/assets/io.github.samvgamer.$icon.svg"; done
+install -m 644 -- "$src/assets/lwt_nautilus.py" "$root/assets/lwt_nautilus.py"
 for helper in zenity sudo askpass; do install -m 755 -- "$src/assets/gui-bin/$helper" "$root/assets/gui-bin/$helper"; done
 install -m 644 -- "$src/VERSION" "$root/VERSION"
 install -m 755 -- "$src/uninstall.sh" "$root/uninstall.sh"
@@ -103,7 +104,8 @@ if [[ $(realpath -e -- "$src") != "$(realpath -m -- "$root/source")" ]]; then
     cache=$(mktemp -d -- "$root/.source-new-XXXXXX")
     mkdir -p -- "$cache/tools" "$cache/config" "$cache/support" "$cache/assets/gui-bin"
     install -m 644 -- "$src/VERSION" "$cache/VERSION"
-    for icon in WorkshopToolkit SuperCopy SuperSort; do install -m 644 -- "$src/assets/io.github.samvgamer.$icon.svg" "$cache/assets/io.github.samvgamer.$icon.svg"; done
+    for icon in WorkshopToolkit SuperCopy SuperSort SuperCompress; do install -m 644 -- "$src/assets/io.github.samvgamer.$icon.svg" "$cache/assets/io.github.samvgamer.$icon.svg"; done
+    install -m 644 -- "$src/assets/lwt_nautilus.py" "$cache/assets/lwt_nautilus.py"
     for helper in zenity sudo askpass; do install -m 755 -- "$src/assets/gui-bin/$helper" "$cache/assets/gui-bin/$helper"; done
     install -m 755 -- "$src/install.sh" "$cache/install.sh"
     install -m 755 -- "$src/uninstall.sh" "$cache/uninstall.sh"
@@ -122,11 +124,12 @@ if [[ $(realpath -e -- "$src") != "$(realpath -m -- "$root/source")" ]]; then
     [[ -z $previous ]] || rm -rf -- "$previous"
 fi
 /usr/bin/python3 "$root/support/desktop_entry.py" install "$root" || printf "Application menu entry could not be registered; Tools --gui is still available.\n" >&2
+/usr/bin/python3 "$root/support/desktop_integration.py" install "$root" || printf "Nautilus menus could not be registered.\n" >&2
 printf "\nInstalled tools:\n"
 "$bin/Tools" --list
 printf "\nToolkit configuration: %s\n" "$cfg/organize.yaml"
 printf "Uninstall: bash %q\n" "$root/uninstall.sh"
 case ":$PATH:" in
-    *":$bin:"*) printf "\nReady. Open Linux Workshop Toolkit, Super Copy or Super Sort from your application menu, or type Tools, SuperCopy or SuperSort. Use Tools --cli for the terminal menu.\n" ;;
+    *":$bin:"*) printf "\nReady. Open Linux Workshop Toolkit, Super Copy, Super Sort or Super Compress from your application menu, or type Tools, SuperCopy, SuperSort or SuperCompress. Use Tools --cli for the terminal menu.\n" ;;
     *) printf "\nTo enable commands in this terminal, run:\nexport PATH=\"\$HOME/.local/bin:\$PATH\"\nUbuntu normally adds this directory at your next login.\n" ;;
 esac

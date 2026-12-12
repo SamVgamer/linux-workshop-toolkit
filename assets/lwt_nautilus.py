@@ -1,0 +1,151 @@
+"""Linux Workshop Toolkit Nautilus 4 menu provider."""
+import os
+from pathlib import Path
+import re
+import sys
+import subprocess
+from urllib.parse import unquote, urlsplit
+
+import gi
+
+gi.require_version("Nautilus", "4.0")
+from gi.repository import Gio, GLib, GObject, Nautilus
+
+ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"linux-workshop-toolkit"
+if ROOT.is_absolute() and (ROOT/"support"/"desktop_context.py").is_file():
+    sys.path.insert(0, str(ROOT/"support"))
+    try:
+        import desktop_context as context
+        import desktop_settings as settings
+    finally:
+        sys.path.remove(str(ROOT/"support"))
+else:
+    context = settings = None
+
+
+def available():
+    try:
+        version = (ROOT/"VERSION").read_text().strip()
+        match = re.fullmatch(r"(\d+)\.(\d+)\.\d+(?:-alpha|-beta)?", version)
+        return (context is not None and match is not None and
+                tuple(map(int, match.groups())) >= (1, 2))
+    except OSError:
+        return False
+
+
+def local_path(file):
+    location = file.get_location()
+    path = location.get_path()
+    if path:
+        return path
+    # Translate a mounted SMB share only when it exactly matches a GIO mount
+    # and its GVFS FUSE path is available to ordinary POSIX programs.
+    uri = urlsplit(location.get_uri())
+    if uri.scheme != "smb" or not uri.hostname or uri.port or uri.password:
+        raise ValueError("This location does not have an accessible local mount.")
+    for mount in Gio.VolumeMonitor.get().get_mounts():
+        root = mount.get_root()
+        if root.equal(location) or root.get_relative_path(location) is not None:
+            mount_uri = urlsplit(root.get_uri())
+            if mount_uri.scheme != "smb" or mount_uri.hostname != uri.hostname:
+                continue
+            share = unquote(mount_uri.path.strip("/"))
+            fields = ["server=" + uri.hostname, "share=" + share]
+            if mount_uri.username:
+                fields.append("user=" + unquote(mount_uri.username))
+            if any("," in field or "/" in field for field in fields):
+                continue
+            gvfs = Path(GLib.get_user_runtime_dir())/"gvfs"
+            for entry in gvfs.glob("smb-share:*"):
+                if sorted(entry.name.split(":", 1)[1].split(",")) != sorted(fields):
+                    continue
+                relative = root.get_relative_path(location)
+                return str(entry/relative) if relative else str(entry)
+    raise ValueError("This network location has no matching GVFS filesystem mount.")
+
+
+class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
+    def item(self, app, label, action=None):
+        item = Nautilus.MenuItem(name=f"LWT::{app}::{label}", label=label)
+        if action:
+            def activate(_item):
+                try:
+                    action()
+                except (OSError, ValueError, RuntimeError) as error:
+                    try:
+                        subprocess.Popen(["zenity", "--error", "--no-markup",
+                                          "--title=Linux Workshop Toolkit", "--text=" + str(error)],
+                                         start_new_session=True)
+                    except OSError:
+                        pass
+            item.connect("activate", activate)
+        return item
+
+    def menus(self, files=None, folder=None):
+        if not available():
+            return []
+        try:
+            paths = [local_path(file) for file in files] if files else []
+            if len(paths) > context.MAX_SELECTION:
+                return []
+            destination = local_path(folder) if folder else None
+            if files and len(files) == 1 and files[0].is_directory():
+                destination = paths[0]
+        except (OSError, ValueError, RuntimeError, GLib.Error):
+            return []
+        selection = paths or ([destination] if destination else [])
+        result = []
+        for app in context.COMMANDS:
+            pref = settings.preferences(app)
+            if not pref["nautilus"]:
+                continue
+            mode = context.MODES[app][0]
+            actions = {}
+            if app == settings.COPY:
+                saved = context.recall(app)
+                if selection:
+                    actions["Copy"] = lambda app=app: context.remember(app, "copy", selection)
+                    actions["Cut/Move"] = lambda app=app: context.remember(app, "move", selection)
+                    actions["Copy to…"] = lambda app=app: context.launch(ROOT, app, mode="copy", paths=selection)
+                if destination and saved:
+                    actions["Paste here"] = lambda app=app, saved=saved, quick=pref["quick_start"]: context.launch(
+                        ROOT, app, mode=saved["mode"], selection=saved["sources"], destination=destination, quick=quick)
+            elif app == settings.SORT:
+                saved = context.recall(app)
+                if selection:
+                    actions["Select for sorting"] = lambda app=app: context.remember(app, "sort", selection)
+                    actions["Sort to…"] = lambda app=app: context.launch(ROOT, app, mode="sort", paths=selection)
+                if destination and saved:
+                    actions["Sort here"] = lambda app=app, saved=saved: context.launch(
+                        ROOT, app, mode="sort", selection=saved["sources"], destination=destination)
+            elif selection:
+                actions["Compress…"] = lambda app=app: context.launch(ROOT, app, mode="compress", paths=selection)
+                if files and all(not file.is_directory() for file in files):
+                    try:
+                        parents = [local_path_from_parent(file) for file in files]
+                        parent = parents[0] if len(set(parents)) == 1 else None
+                    except (OSError, ValueError, RuntimeError, GLib.Error):
+                        parent = None
+                    if parent:
+                        actions["Extract here"] = lambda app=app, parent=parent: context.launch(
+                            ROOT, app, mode="extract", paths=paths, destination=parent)
+                    actions["Extract to…"] = lambda app=app: context.launch(ROOT, app, mode="extract", paths=paths)
+            actions["Open in app"] = lambda app=app, mode=mode: context.launch(
+                ROOT, app, mode=mode, paths=paths, destination=destination if not paths else None)
+            menu = Nautilus.Menu()
+            for label, action in actions.items():
+                menu.append_item(self.item(app, label, action))
+            item = self.item(app, settings.NAMES[app])
+            item.set_submenu(menu)
+            result.append(item)
+        return result
+
+    def get_file_items(self, files):
+        return self.menus(files=files)
+
+    def get_background_items(self, folder):
+        return self.menus(folder=folder)
+
+
+def local_path_from_parent(file):
+    return str(Path(local_path(file)).parent)

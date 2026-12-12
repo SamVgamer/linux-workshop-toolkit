@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-alpha (development)
+
+- Add Super Compress with single and batch jobs, archive browsing, selective extraction, integrity tests, verified archive creation and saved profiles.
+- Use bounded workers and staged no-overwrite outputs for local or compatible mounted storage. Reject unsafe paths, links, special entries and resource limit violations.
+- Add per-app desktop preferences and notifications plus Nautilus menus for reviewed copying, moving, sorting, compression and extraction. Use a separate toolkit selection clipboard.
+- Integrate Super Compress and owned Nautilus registrations with install, repair, uninstall and confirmed channel downgrades. Fix the successful-check timer for prerelease channels.
+
 ## 1.1.0 (stable)
 
 - Promote the shared verified parallel transfer engine for Super Copy and Super Sort, with 1–32 configurable workers and aggregate progress.

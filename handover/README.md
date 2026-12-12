@@ -10,12 +10,10 @@ Updated: 2026-12-12 (AWST)
 
 ## Active v1.2 handover — 2026-12-12 (AWST)
 
-- Development branch: development/v1.2.0-alpha, created from stable 1.1.0 at 9c2c18e753c4d62d358263f280974459f7134ec3.
-- No functional v1.2 implementation has been committed. An attempted tree construction failed on a CI text replacement mismatch (the actual workflow uses inline `run: python3 tests/test_update_check.py`). Do not assume any drafted changes exist on GitHub. VERSION still 1.1.0 until changed in the development candidate.
-- Full v1.2 scope approved; see RELEASES.md. Carry out implementation, testing, in-scope fixes, validated alpha publication and handover without intermediate approval. Stable main remains untouched.
-- Suggested order: shared per-app settings/notifications; Nautilus menus and independent selection clipboard; archive engine and safety; Super Compress GUI/profiles; installer/repair/uninstall/channel downgrade compatibility; regression testing and alpha publication.
-- Test real GNOME/Nautilus behavior where possible; distinguish automated tests from physical desktop validation. Do not publish incomplete work as finished.
-- Start from current branch heads, inspect exact source files and workflow before editing. Use synthetic fixtures only. No private screenshots, paths or data.
+- Development branch: `development/v1.2.0-alpha`. Stable main and 1.1.0 are preserved.
+- Candidate includes shared desktop preferences and notifications, Nautilus menus with reviewed context requests, independent selection clipboard, Super Compress, installer lifecycle and a prerelease timer regression fix.
+- Synthetic regression fixtures exercise seven creation formats, RAR and RAR5 stored extraction, encrypted ZIP, unsafe paths and member types, conflict policies, cancellation, identity changes, bounded jobs, profiles, and integration ownership. GitHub Actions and channel publication are tracked below as each is verified.
+- Physical GNOME/Wayland and live SMB testing remain hands-on. Encrypted and multipart RAR support depends on the installed libarchive decoder.
 
 ## Stable 1.1.0 — published
 

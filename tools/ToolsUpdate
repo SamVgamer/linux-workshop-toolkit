@@ -57,7 +57,7 @@ write_stamp() {
 }
 if (( auto )); then
     # A failed check must not reset the successful-check timer.
-    if recent "$state/last-update-check$suffix$suffix" 604800 || recent "$state/last-update-attempt$suffix" 86400; then exit 0; fi
+    if recent "$state/last-update-check$suffix" 604800 || recent "$state/last-update-attempt$suffix" 86400; then exit 0; fi
 fi
 write_stamp "$state/last-update-attempt$suffix"
 tmp=$(mktemp -d)
@@ -114,3 +114,8 @@ else
 fi
 [[ $answer == UPDATE ]] || exit 0
 bash "$tmp/repo/install.sh"
+if [[ $(cat "$root/VERSION") == "$next" && ! -f $tmp/repo/support/desktop_integration.py &&
+      -f $root/support/desktop_integration.py ]]; then
+    /usr/bin/python3 "$root/support/desktop_integration.py" downgrade "$root" ||
+        printf "The target version is installed. Desktop integration cleanup encountered an error.\n" >&2
+fi

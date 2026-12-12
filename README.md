@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.1.0 (stable).**
+**Current version: 1.2.0-alpha (Development). Stable remains 1.1.0.**
 
 ## Performance example — Super Copy and Super Sort
 
@@ -64,7 +64,25 @@ Select source files/folders and a separate destination, choose Copy or Move, and
 
 Preview is read-only and displays totals and up to the first 200 matching files with proposed destination paths before conflict renaming. Unmatched files and excluded directories remain untouched. Starting a sort rechecks the planned files and destination identity; changed plans require a new preview. All matching files use the shared Keep All/Ask/Skip policy, progress display, verification and logs. Move removes only verified originals, never cleans up source folders. Existing files are never overwritten. Logs use `lwt-super-sort-*.jsonl`. Profiles, rules and file selection are not scheduled or monitored automatically.
 
-All three desktop applications choose initial logical-pixel sizes based on attached displays. Super Copy and Super Sort use compact setup and results, with fixed bottom action controls even when content needs scrolling on smaller screens.
+The desktop applications choose initial logical-pixel sizes based on attached displays. Super Copy and Super Sort use compact setup and results, with fixed bottom action controls even when content needs scrolling on smaller screens.
+
+### Super Compress
+
+Open **Super Compress** from the application menu or run `SuperCompress`. Create one archive from several sources, create separate archives in a batch, browse a member list, test integrity, or extract a whole archive or checked members. Extraction places each archive in a separate subfolder of the chosen destination. Files and source archives are retained. Keep All numbers conflicting output names. Skip leaves the existing output in place.
+
+Creation and extraction support ZIP, 7z, TAR, TAR.GZ, TAR.ZST, TAR.XZ and TAR.LZ4 through libarchive. RAR and RAR5 are extraction-only and contiguous volume sets are detected by name. Decoder support varies with the system libarchive version. Encrypted ZIP has regression coverage. Encrypted or multipart RAR variants that libarchive cannot read fail without publishing a partial extraction. Passwords are passed to the worker over a private pipe and retained only in memory during the operation.
+
+Verification is enabled by default and compares the created archive's contents with SHA-256 hashes computed while reading the originals. Archive integrity tests read all members and use the checksum validation available in the format. Extraction rejects traversal, links, special files, repeated names and path collisions. It stages files privately and publishes the archive's output directory only after the selected files have been extracted. The destination must support atomic no-replace directory rename. POSIX-mounted network storage can be used when its filesystem supports these operations. Paths, expanded size, expansion ratio, member count and per-job resources are bounded. An interrupted in-flight job is discarded at its next safe checkpoint. Completed batch outputs remain available.
+
+Save named profiles to reuse compression format, level, verification, conflict policy and resource budgets. The thread budget is divided across concurrent jobs. XZ and Zstandard can use multiple backend threads per job. Other formats use one backend thread per job. Run integrity tests and extract into disposable directories when evaluating an unfamiliar archive.
+
+### Desktop settings and Nautilus
+
+Each app has separate desktop notification settings. Completion, warnings, failures and attention are enabled by default. Cancellation is off by default. GNOME notification settings still apply.
+
+Nautilus submenus are enabled by default for the three Super apps and can be disabled per app. Restart Nautilus if it was open during installation. Super Copy and Super Sort share a toolkit-only selection clipboard. Choose Copy, Cut/Move or Select for sorting, then navigate to a destination and choose Paste here or Sort here. Context actions open a review window by default. A verified Keep All copy can opt into quick start for Paste here. Moves still require confirmation, and sorting still requires preview and revalidation. Local paths and supported mounted locations are accepted.
+
+Switch to Development in Workshop Toolkit and confirm the update to install the published alpha. Switch back to Stable through the same selector to downgrade and remove the Super Compress and Nautilus integration while keeping your preferences. Close other toolkit apps before updating and restart after installation.
 
 ## Commands
 
@@ -99,7 +117,8 @@ All three desktop applications choose initial logical-pixel sizes based on attac
 | `DataTransfer` | Copy into an empty destination with Rsync and logs |
 | `Verify` | Verify file contents and directory entries with SHA-256 |
 | `Unmount` | Detach user-created read-only UDisks images |
-| `ToolsUpdate` | Check the stable update channel and install after confirmation |
+| `SuperCompress` | Create, browse, test and extract archives |
+| `ToolsUpdate` | Check the installed channel or switch channels after confirmation |
 | `ToolsRepair` | Reinstall toolkit files from the local cached package |
 | `ToolsVersion` | Show version and installation directory |
 | `Tools --version` | Show toolkit version |

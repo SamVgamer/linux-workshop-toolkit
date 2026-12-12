@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Alias: Standalone Super Compress application; intentionally not in the workshop menu.
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+version=$(cat "$root/VERSION")
+if [[ ! $version =~ ^([0-9]+)\.([0-9]+)\.[0-9]+(-alpha|-beta)?$ ]] ||
+   (( BASH_REMATCH[1] < 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] < 2) )); then
+    echo "Super Compress requires Linux Workshop Toolkit 1.2 or newer." >&2
+    exit 1
+fi
+exec /usr/bin/python3 "$root/support/super_compress.py" "$@"

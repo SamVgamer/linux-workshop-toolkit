@@ -148,6 +148,7 @@ class Workflow:
         return self.session
 
     def clear(self):
+        self.report_status=None
         views.clear(self.box)
         views.clear(self.actions)
         self.actions.set_visible(False)
@@ -457,6 +458,7 @@ class Workflow:
         Gtk=self.Gtk
         self.clear()
         self.mode="report"
+        self.report_status=payload.get("status")
         self.console.set_expanded(False)
         status=payload.get("status")
         banner=views.label(Gtk,status or payload["title"],"title-1")

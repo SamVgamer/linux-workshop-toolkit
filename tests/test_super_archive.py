@@ -1,0 +1,367 @@
+"""Disposable archive, context menu, lifecycle and GTK regression fixtures."""
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+import warnings
+import zipfile
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/"support"))
+import archive_jobs
+import desktop_context as context
+import desktop_entry
+import desktop_integration
+import desktop_settings as desktop
+import super_archive as archive
+from archive_backend import ArchiveError, FORMATS
+from super_transfer import Cancelled
+
+
+def noop(*_args):
+    pass
+
+
+def stored_rar(payload, version):
+    # Small synthetic store-only archives. No proprietary compressor needed.
+    name = b"sample.txt"
+    crc = zlib.crc32(payload)
+    if version == 4:
+        def header(tag, flags, fields):
+            body = struct.pack("<BHH", tag, flags, len(fields) + 7) + fields
+            return struct.pack("<H", zlib.crc32(body) & 0xffff) + body
+
+        file_fields = struct.pack("<IIBIIBBHI", len(payload), len(payload), 3, crc,
+                                  0, 20, 0x30, len(name), stat.S_IFREG | 0o644) + name
+        return (b"Rar!\x1a\x07\x00" + header(0x73, 0, bytes(6)) +
+                header(0x74, 0x8000, file_fields) + payload + header(0x7b, 0, b""))
+
+    def header(fields):
+        body = bytes([len(fields)]) + fields
+        return struct.pack("<I", zlib.crc32(body)) + body
+
+    file_fields = (bytes([2, 2, len(payload), 4, len(payload), 0xA4, 0x83, 0x02]) +
+                   struct.pack("<I", crc) + bytes([0, 1, len(name)]) + name)
+    return b"Rar!\x1a\x07\x01\x00" + header(b"\x01\x00\x00") + header(file_fields) + payload + header(b"\x05\x00\x00")
+
+
+class ArchiveFixture(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.src = self.root/"source"
+        self.src.mkdir()
+        (self.src/"space ü.txt").write_bytes(b"disposable data\n" * 64)
+        (self.src/"empty").mkdir()
+        self.target = self.root/"target"
+        self.target.mkdir()
+        self.expanded = self.root/"expanded"
+        self.expanded.mkdir()
+        environment = patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root/"config"),
+                                              "XDG_DATA_HOME": str(self.root/"desktop")})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def opts(self, **values):
+        return archive_jobs.validated(dict(archive_jobs.DEFAULTS, **values))
+
+    def create(self, format_name="zip", name="sample", **values):
+        output, size = archive.create([self.src], self.target, name,
+                                      self.opts(format=format_name, **values), noop, noop)
+        return self.target/output if output else None, size
+
+class ArchiveTests(ArchiveFixture):
+    def test_all_formats_verify_and_extract(self):
+        for format_name in FORMATS:
+            with self.subTest(format=format_name):
+                output, size = self.create(format_name, name=format_name, threads=2)
+                self.assertEqual(size, output.stat().st_size)
+                members = archive.inspect_archive(output, None, noop, noop, verify=True)
+                self.assertEqual(len(members), 3)
+                extracted = archive.extract(output, self.expanded, None, None, "keep_all", noop, noop)
+                result = self.expanded/extracted/self.src.name
+                self.assertTrue((result/"empty").is_dir())
+                self.assertEqual((result/"space ü.txt").read_bytes(), (self.src/"space ü.txt").read_bytes())
+                self.assertTrue(output.exists())
+
+    def test_browse_selectively_extracts_without_overwriting(self):
+        output, _ = self.create()
+        collision = self.expanded/"sample"
+        collision.mkdir()
+        (collision/"existing").write_bytes(b"existing")
+        selected = {(self.src.name, "space ü.txt")}
+        result = archive.extract(output, self.expanded, None, selected, "keep_all", noop, noop)
+        self.assertEqual(result, "sample (1)")
+        self.assertTrue((self.expanded/result/self.src.name/"space ü.txt").exists())
+        self.assertFalse((self.expanded/result/self.src.name/"empty").exists())
+        self.assertEqual((collision/"existing").read_bytes(), b"existing")
+        self.assertIsNone(archive.extract(output, self.expanded, None, None, "skip", noop, noop))
+        self.assertTrue(output.exists())
+
+    def test_create_conflicts_and_source_tree_validation(self):
+        first, _ = self.create("tar.lz4")
+        repeated, _ = self.create("tar.lz4")
+        self.assertEqual(repeated.name, "sample (1).tar.lz4")
+        self.assertIsNone(self.create("tar.lz4", conflict="skip")[0])
+        (self.src/"link").symlink_to(first)
+        with self.assertRaisesRegex(ArchiveError, "link or special"):
+            self.create()
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            archive.create([self.src], self.src/"empty", "nested", self.opts(), noop, noop)
+        (self.src/"link").unlink()
+        result, _ = archive.create([self.src], self.root, "next to source", self.opts(), noop, noop)
+        self.assertEqual(result, "next to source.zip")
+
+    def test_rejects_traversal_and_collisions_before_publication(self):
+        for names in (("../outside",), ("/absolute",), ("a\\b",), ("C:/absolute",),
+                      ("child", "child/file"), ("repeat", "repeat")):
+            with self.subTest(names=names):
+                fixture = self.root/"unsafe.zip"
+                with warnings.catch_warnings(), zipfile.ZipFile(fixture, "w") as zipped:
+                    warnings.simplefilter("ignore")
+                    for name in names:
+                        zipped.writestr(name, b"test")
+                with self.assertRaises(ArchiveError):
+                    archive.extract(fixture, self.expanded, None, None, "keep_all", noop, noop)
+                self.assertEqual(list(self.expanded.iterdir()), [])
+
+    def test_rejects_symlinks_hardlinks_and_special_files(self):
+        for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE, tarfile.CHRTYPE):
+            with self.subTest(kind=kind):
+                fixture = self.root/"unsafe.tar"
+                with tarfile.open(fixture, "w") as tar:
+                    item = tarfile.TarInfo("unsafe")
+                    item.type = kind
+                    item.linkname = "outside"
+                    tar.addfile(item)
+                with self.assertRaisesRegex(ArchiveError, "link or special"):
+                    archive.extract(fixture, self.expanded, None, None, "keep_all", noop, noop)
+        fixture = self.root/"unsafe.zip"
+        with zipfile.ZipFile(fixture, "w") as zipped:
+            item = zipfile.ZipInfo("unsafe")
+            item.create_system = 3
+            item.external_attr = (stat.S_IFLNK | 0o777) << 16
+            zipped.writestr(item, b"outside")
+        with self.assertRaisesRegex(ArchiveError, "link or special"):
+            archive.extract(fixture, self.expanded, None, None, "keep_all", noop, noop)
+        self.assertEqual(list(self.expanded.iterdir()), [])
+
+    def test_cancellation_cleans_staging_after_writing_bytes(self):
+        fixture, _ = self.create()
+        def stop(_done, _total):
+            raise Cancelled()
+        with self.assertRaises(Cancelled):
+            archive.extract(fixture, self.expanded, None, None, "keep_all", noop, stop)
+        self.assertEqual(list(self.expanded.iterdir()), [])
+        with self.assertRaises(Cancelled):
+            archive.create([self.src], self.expanded, "cancel", self.opts(), noop, stop)
+        self.assertEqual(list(self.expanded.iterdir()), [])
+        self.assertTrue(fixture.is_file())
+
+    def test_changed_archive_and_destination_are_rejected(self):
+        fixture, _ = self.create()
+        def replace_archive(_done, _total):
+            fixture.rename(self.root/"old.zip")
+            fixture.write_bytes(b"replacement")
+        with self.assertRaisesRegex(ArchiveError, "Archive changed"):
+            archive.extract(fixture, self.expanded, None, None, "keep_all", noop, replace_archive)
+        self.assertEqual(list(self.expanded.iterdir()), [])
+        fixture, _ = self.create()
+        def replace_destination(_done, _total):
+            self.expanded.rename(self.root/"old-destination")
+            self.expanded.mkdir()
+        with self.assertRaisesRegex(ValueError, "changed"):
+            archive.extract(fixture, self.expanded, None, None, "keep_all", noop, replace_destination)
+        self.assertEqual(list(self.expanded.iterdir()), [])
+        self.assertEqual(list((self.root/"old-destination").iterdir()), [])
+
+    def test_expansion_limit_and_invalid_content(self):
+        fixture = self.root/"archive.zip"
+        with zipfile.ZipFile(fixture, "w") as zipped:
+            zipped.writestr("a.txt", b"abcdefgh")
+        with patch.object(archive, "MAX_BYTES", 7):
+            with self.assertRaisesRegex(ArchiveError, "expanded size"):
+                archive.inspect_archive(fixture, None, noop, noop, verify=True)
+        contents = fixture.read_bytes()
+        fixture.write_bytes(contents.replace(b"abcdefgh", b"ijklmnop", 1))
+        with self.assertRaises(ArchiveError):
+            archive.inspect_archive(fixture, None, noop, noop, verify=True)
+
+    def test_rar_and_rar5(self):
+        for version in (4, 5):
+            fixture = self.root/f"v{version}.rar"
+            fixture.write_bytes(stored_rar(b"fixture v" + str(version).encode(), version))
+            output = archive.extract(fixture, self.expanded, None, None, "keep_all", noop, noop)
+            self.assertEqual((self.expanded/output/"sample.txt").read_bytes(),
+                             b"fixture v" + str(version).encode())
+
+    def test_detects_missing_rar_volumes(self):
+        first = self.root/"set.part01.rar"
+        first.touch()
+        third = self.root/"set.part03.rar"
+        third.touch()
+        with self.assertRaisesRegex(ArchiveError, "Missing"):
+            archive.rar_volumes(first, noop)
+        second = self.root/"set.part02.rar"
+        second.touch()
+        self.assertEqual(archive.rar_volumes(third, noop), [first, second, third])
+
+    @unittest.skipUnless(shutil.which("zip"), "zip fixture generator unavailable")
+    def test_password_is_sent_over_stdin(self):
+        source = self.src/"space ü.txt"
+        fixture = self.root/"encrypted.zip"
+        # The passphrase here is a literal synthetic fixture value.
+        secret = "disposable-fixture"
+        subprocess.run(["zip", "-j", "-q", "-P", secret, str(fixture), str(source)], check=True)
+        with self.assertRaisesRegex(ArchiveError, "password"):
+            archive.inspect_archive(fixture, None, noop, noop, verify=True)
+        args = {"paths": [str(fixture)], "operation": "test", "options": self.opts(), "password": secret}
+        proc = subprocess.run([sys.executable, str(ROOT/"support/archive_jobs.py")],
+                              input=json.dumps(args), capture_output=True, text=True, check=True)
+        self.assertIn('"result"', proc.stdout, proc.stderr)
+        self.assertNotIn(secret, proc.stdout + proc.stderr)
+
+    def test_parallel_jobs_and_preserved_profiles(self):
+        archive_jobs.save_profile("Quick local ZIP", self.opts(level=1, verify=False))
+        self.assertEqual(archive_jobs.profiles()["Quick local ZIP"]["level"], 1)
+        requests = [dict(paths=[str(self.src)], destination=context.snapshot(self.target, True),
+                         name=f"batch {i}", operation="compress", options=self.opts()) for i in range(4)]
+        batch = archive_jobs.Batch(requests, 4, 2)
+        self.assertEqual((batch.limit, batch.threads), (2, 2))
+        self.assertTrue(batch.finished.wait(15))
+        _, results, _ = batch.snapshot()
+        self.assertEqual(len(results), len(requests))
+        self.assertTrue(all("result" in entry for entry in results.values()), results)
+        self.assertEqual(len(list(self.target.glob("*.zip"))), 4)
+
+    def test_context_identity_and_distinct_application_settings(self):
+        path = self.src/"space ü.txt"
+        context.remember(desktop.COPY, "move", [str(path)])
+        self.assertIsNone(context.recall(desktop.SORT))
+        selected = context.recall(desktop.COPY)
+        self.assertEqual(selected["mode"], "move")
+        path.rename(path.with_name("previous"))
+        path.write_bytes(b"new")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            context.checked(selected["sources"][0])
+        desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"),
+                           {"notifications": False, "nautilus": False, "cancellation": True})
+        self.assertFalse(desktop.preferences(desktop.COPY)["notifications"])
+        self.assertFalse(desktop.preferences(desktop.COPY)["nautilus"])
+        self.assertTrue(desktop.preferences(desktop.SORT)["notifications"])
+        self.assertFalse(desktop.preferences(desktop.SORT)["cancellation"])
+        for status, event in (("PASS", "completion"), ("Cancelled", "cancellation"),
+                              ("Completed with warnings", "warning"), ("FAIL", "failure")):
+            self.assertEqual(desktop.classify(status), event)
+
+    def test_owned_integration_install_repair_and_downgrade(self):
+        toolkit = self.root/"linux-workshop-toolkit"
+        (toolkit/"assets").mkdir(parents=True)
+        (toolkit/"tools").mkdir()
+        shutil.copy(ROOT/"assets"/desktop_integration.EXTENSION, toolkit/"assets")
+        extension = desktop_integration.extension_path()
+        extension.parent.mkdir(parents=True)
+        foreign = extension.with_name("other_addon.py")
+        foreign.write_text("# unrelated")
+        extension.write_text("# somebody else's")
+        with self.assertRaisesRegex(ValueError, "unrelated"):
+            desktop_integration.install(toolkit)
+        extension.unlink()
+        desktop_integration.install(toolkit)
+        desktop_integration.install(toolkit)
+        self.assertTrue(desktop_integration.owned(extension, toolkit))
+        launcher = desktop_entry.install(toolkit, app_id=desktop_entry.COMPRESS_ID)
+        copy_launcher = desktop_entry.install(toolkit, app_id=desktop_entry.COPY_ID)
+        desktop.write_json(desktop.config_path("super-compress"), self.opts())
+        with patch("pathlib.Path.home", return_value=self.root):
+            desktop_integration.remove(toolkit, downgrade=True)
+        self.assertFalse(extension.exists())
+        self.assertFalse(launcher.exists())
+        self.assertTrue(copy_launcher.exists())
+        self.assertTrue(foreign.exists())
+        self.assertTrue(desktop.config_path("super-compress").exists())
+
+
+@unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires GTK virtual display")
+class ArchiveGtkTests(ArchiveFixture):
+    def test_archive_app_runs_and_browses(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+        import super_compress
+        app = Gtk.Application(application_id=super_compress.APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+        errors = []
+        seen = []
+
+        def activated(application):
+            try:
+                win, ctl = super_compress.create_window(application, Gtk, GLib, Gio, Gdk, Pango)
+                win.present()
+                ctl["add_paths"]([str(self.src)])
+                ctl["destination"].set_text(str(self.target))
+                ctl["run"].emit("clicked")
+                deadline = time.monotonic() + 15
+
+                def tick():
+                    try:
+                        if time.monotonic() > deadline:
+                            raise AssertionError("GTK archive workflow timed out.")
+                        if not ctl["message"].get_text().startswith("Completed"):
+                            return True
+                        if not seen:
+                            path = self.target/"Archive.zip"
+                            self.assertTrue(path.is_file())
+                            seen.append("created")
+                            # Reopen the normal window for a separate browse job.
+                            win.close()
+                            browse, controller = super_compress.create_window(
+                                application, Gtk, GLib, Gio, Gdk, Pango)
+                            browse.present()
+                            controller["operation"].set_selected(2)
+                            controller["add_paths"]([str(path)])
+                            controller["run"].emit("clicked")
+                            GLib.timeout_add(100, lambda: browse_tick(browse, controller))
+                            return False
+                    except Exception as error:
+                        errors.append(repr(error))
+                        app.quit()
+                    return False
+
+                def browse_tick(browser, controller):
+                    try:
+                        if time.monotonic() > deadline:
+                            raise AssertionError("GTK browse workflow timed out.")
+                        if not controller["message"].get_text().startswith("Completed"):
+                            return True
+                        self.assertEqual(len(controller["state"]["member_rows"]), 3)
+                        seen.append("browsed")
+                        browser.close()
+                    except Exception as error:
+                        errors.append(repr(error))
+                    app.quit()
+                    return False
+
+                GLib.timeout_add(100, tick)
+            except Exception as error:
+                errors.append(repr(error))
+                app.quit()
+
+        app.connect("activate", activated)
+        app.run([])
+        self.assertFalse(errors, errors)
+        self.assertEqual(seen, ["created", "browsed"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

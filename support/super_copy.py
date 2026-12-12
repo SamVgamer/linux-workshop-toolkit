@@ -1,5 +1,4 @@
 """Super Copy: standalone GTK4 interface for verified file transfer."""
-import argparse
 import datetime
 import json
 import os
@@ -11,6 +10,8 @@ import threading
 
 import super_transfer as transfer
 import suite_layout
+import desktop_context
+import desktop_settings as desktop
 
 ROOT=Path(__file__).resolve().parent.parent
 APP_ID="io.github.samvgamer.SuperCopy"
@@ -98,9 +99,10 @@ def result_status(data,moving=False):
     return phase,phase=="Completed"
 
 
-def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None):
+def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,context=None):
     app_name="Super Sort" if sorter else "Super Copy"
     app_id=sorter.APP_ID if sorter else APP_ID
+    desktop_name=desktop.SORT if sorter else desktop.COPY
     config_path=settings_path().with_name("super-sort.json") if sorter else settings_path()
     settings=load_settings(config_path)
     sources=[]
@@ -308,6 +310,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
     page_actions["config"].append(start)
     destination.connect("changed",lambda _:start.set_sensitive(bool(sources and destination.get_text().strip())))
     copy_verify=[verify.get_active()]
+    prefs_button=desktop.settings_button(Gtk,win,desktop_name,lambda: save_settings(current_settings(operation.get_selected()==1),config_path))
+    header.pack_end(prefs_button)
     def operation_changed(*_):
         moving=operation.get_selected()==1
         if moving:
@@ -401,6 +405,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
         if not conflict:
             return
         conflict_box.add_css_class("sc-card")
+        desktop.notify(app,Gio,desktop_name,"attention","A file conflict needs a decision.","attention")
         conflict_box.append(text("File conflict","title-3"))
         conflict_box.append(text("These files have identical SHA-256 contents." if conflict["identical"] else
                                  "An existing destination entry has the same name.",dim=True))
@@ -528,6 +533,9 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
         if run.finished.is_set():
             run.thread.join()
             state["timer"]=None
+            status_text,_=result_status(data,state["run"].move)
+            desktop.notify(app,Gio,desktop_name,desktop.classify(status_text),status_text)
+            prefs_button.set_sensitive(True)
             if state["close_after"]:
                 GLib.idle_add(lambda:(win.close(),False)[1])
             else:
@@ -564,15 +572,28 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
         else:
             launch_transfer(False,job)
 
-    def job_inputs(moving):
-        target=Path(destination.get_text().strip()).expanduser().resolve(strict=True)
-        if not target.is_dir() or target==Path("/"):
-            raise ValueError("Choose a specific existing destination folder.")
-        paths=[str(Path(p).expanduser().absolute()) for p in sources]
+    def current_settings(moving):
         selected={"policy":policies[policy.get_selected()],"verify":copy_verify[0] if moving else verify.get_active(),
-                  "skip_identical":duplicates.get_active(),"destination":str(target),"workers":workers.get_value_as_int()}
+                  "skip_identical":duplicates.get_active(),"destination":destination.get_text(),"workers":workers.get_value_as_int()}
         if sorter:
             selected.update(profile=get_profile().name,recursive=recursive.get_active())
+        return selected
+
+    def job_inputs(moving):
+        raw_target=destination.get_text().strip()
+        target=Path(raw_target).expanduser().resolve(strict=True)
+        if not raw_target or not target.is_dir() or target==Path("/"):
+            raise ValueError("Choose a specific existing destination folder.")
+        paths=[str(Path(p).expanduser().absolute()) for p in sources]
+        if context:
+            for record in context["sources"]:
+                if record[0] in paths:
+                    desktop_context.checked(record)
+            record=context.get("destination")
+            if record and raw_target==record[0]:
+                desktop_context.checked(record,True)
+        selected=current_settings(moving)
+        selected["destination"]=str(target)
         return paths,target,selected
 
     def launch_transfer(moving,job=None):
@@ -605,6 +626,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
             conflict_box.set_visible(False)
             stack.set_visible_child_name("progress")
             run.start()
+            prefs_button.set_sensitive(False)
             state["timer"]=GLib.timeout_add(250,tick)
         except (OSError,ValueError,RuntimeError) as error:
             stack.set_visible_child_name("config")
@@ -741,6 +763,11 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
         return True
     win.connect("close-request",close_requested)
     stack.set_visible_child_name("config")
+    if context:
+        initial,target=desktop_context.validate(context)
+        destination.set_text(target)
+        if context["mode"]=="move":
+            operation.set_selected(1)
     if initial:
         add_paths(initial)
     else:
@@ -750,40 +777,22 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None)
                 "workers":workers,"pause":pause,"totals":totals,"bar":bar,"values":values,"page_actions":page_actions}
     if sorter:
         controls.update(preview_apply=preview_apply,preview_back=preview_back,recursive=recursive,profile=get_profile)
+    if (context and not sorter and context.get("quick") and context["mode"]=="copy"
+            and target and preferences_allow_quick(settings)):
+        GLib.idle_add(lambda: (begin(None),False)[1])
     return win,controls
 
 
+def preferences_allow_quick(settings):
+    return (desktop.preferences(desktop.COPY)["quick_start"] and settings["verify"]
+            and settings["policy"]=="keep_all" and not settings["skip_identical"])
+
+
 def main(sorter=None):
-    app_name="Super Sort" if sorter else "Super Copy"
-    app_id=sorter.APP_ID if sorter else APP_ID
-    parser=argparse.ArgumentParser(description=app_name+" — verified desktop file operations")
-    parser.add_argument("--version",action="store_true")
-    args=parser.parse_args()
-    if args.version:
-        print((ROOT/"VERSION").read_text().strip())
-        return 0
-    if os.geteuid()==0:
-        print("Run "+app_name+" as your normal user, not root.",file=sys.stderr)
-        return 1
-    try:
-        import gi
-        gi.require_version("Gtk","4.0")
-        from gi.repository import Gtk,GLib,Gio,Gdk,Pango
-        if not Gtk.init_check():
-            raise RuntimeError("GTK display unavailable.")
-        app=Gtk.Application(application_id=app_id)
-        def activate(application):
-            existing=application.get_active_window()
-            if existing:
-                existing.present()
-            else:
-                window,_=create_window(application,Gtk,GLib,Gio,Gdk,Pango,sorter=sorter)
-                window.present()
-        app.connect("activate",activate)
-        return app.run([])
-    except (ImportError,RuntimeError,ValueError,OSError) as error:
-        print(app_name+": "+str(error),file=sys.stderr)
-        return 1
+    def window(app, Gtk, GLib, Gio, Gdk, Pango, root, request):
+        return create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=root,sorter=sorter,context=request)
+    return desktop.run_standalone(sorter.APP_ID if sorter else APP_ID,
+                                  desktop.SORT if sorter else desktop.COPY,window,ROOT)
 
 
 if __name__=="__main__":

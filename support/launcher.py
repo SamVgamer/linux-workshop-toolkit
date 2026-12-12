@@ -10,6 +10,7 @@ import threading
 import integrated_views as views
 import workflow_view as workflow_ui
 import suite_layout
+import desktop_settings as desktop
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_ID = "io.github.samvgamer.WorkshopToolkit"
@@ -178,6 +179,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     titlebox.append(subtitle)
     header.set_title_widget(titlebox)
     window.set_titlebar(header)
+    header.pack_end(desktop.settings_button(Gtk,window,desktop.WORKSHOP))
 
     outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     stack=Gtk.Stack(vexpand=True,hexpand=True,hhomogeneous=False,vhomogeneous=False)
@@ -338,6 +340,13 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
 
     workflow=workflow_ui.Workflow(Gtk,GLib,window,workflow_box,terminal_expander,notify,workflow_actions,workflow_scroll)
 
+    def send(event, message, key="result"):
+        desktop.notify(app,Gio,desktop.WORKSHOP,event,message,key)
+
+    def native_status(message):
+        notify(message)
+        send(desktop.classify(message),message)
+
     def pending_setup():
         return (state["active"] and not state["close_after"] and
                 state["after_setup"] is None and workflow.session is not None and
@@ -352,6 +361,10 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         search.set_sensitive(setup)
         back.set_sensitive(setup)
         if setup:
+            pending=workflow.session.pending
+            if state.get("notified_prompt") is not pending:
+                state["notified_prompt"]=pending
+                send("attention",state["tool"].label+" needs input.","attention")
             console_status.set_text("Configuring")
             notify(state["tool"].label+" — configuring")
         elif state["after_setup"] is not None or (workflow.session and workflow.session.cancelled):
@@ -400,6 +413,13 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         os.execv("/usr/bin/bash",["/usr/bin/bash",str(root/"tools"/"Tools"),"--gui","--no-update-check"])
 
     def finish(code,error=None):
+        cancelled=state["cancel_pending"] or bool(workflow.session and workflow.session.cancelled)
+        report_status=getattr(workflow,"report_status",None)
+        event=("cancellation" if cancelled or code in (-2,130) else
+               "failure" if error else desktop.classify(report_status) if report_status else
+               "failure" if code else None)
+        if event:
+            send(event,state["tool"].label+" — "+(report_status or desktop.EVENTS[event]))
         if workflow.session is not None:
             workflow.complete(code)
         state["spawn_ready"]=False
@@ -474,7 +494,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             stack.set_visible_child_name("native")
             notify(tool.label)
             try:
-                page=views.build_page(Gtk,GLib,tool.name,root,set_busy,notify,
+                page=views.build_page(Gtk,GLib,tool.name,root,set_busy,native_status,
                                       lambda:launch(tool,True),window,Gdk,app,lambda:go_back(None))
                 state["native_page"]=page
                 native_host.append(page.widget)
@@ -483,7 +503,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
                 stack.set_visible_child_name("browse")
                 notify("Could not open integrated view: "+str(error))
             return
-        state.update(tool=tool,returncode=None,spawn_error=None,spawn_ready=False,cancel_pending=False)
+        state.update(tool=tool,returncode=None,spawn_error=None,spawn_ready=False,cancel_pending=False,notified_prompt=None)
         set_busy(True)
         terminal.reset(True,True)
         terminal.set_input_enabled(True)
