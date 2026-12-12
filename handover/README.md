@@ -8,6 +8,15 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Active v1.2 handover — 2026-12-12 (AWST)
+
+- Development branch: development/v1.2.0-alpha, created from stable 1.1.0 at 9c2c18e753c4d62d358263f280974459f7134ec3.
+- No functional v1.2 implementation has been committed. An attempted tree construction failed on a CI text replacement mismatch (the actual workflow uses inline `run: python3 tests/test_update_check.py`). Do not assume any drafted changes exist on GitHub. VERSION still 1.1.0 until changed in the development candidate.
+- Full v1.2 scope approved; see RELEASES.md. Carry out implementation, testing, in-scope fixes, validated alpha publication and handover without intermediate approval. Stable main remains untouched.
+- Suggested order: shared per-app settings/notifications; Nautilus menus and independent selection clipboard; archive engine and safety; Super Compress GUI/profiles; installer/repair/uninstall/channel downgrade compatibility; regression testing and alpha publication.
+- Test real GNOME/Nautilus behavior where possible; distinguish automated tests from physical desktop validation. Do not publish incomplete work as finished.
+- Start from current branch heads, inspect exact source files and workflow before editing. Use synthetic fixtures only. No private screenshots, paths or data.
+
 ## Stable 1.1.0 — published
 
 - Approved promotion of the tested parallel engine; default four workers for new settings, saved preferences preserved. Engine API default remains one; Ask, Skip and identical-file skipping remain sequential.
