@@ -8,7 +8,15 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.2.2-alpha handover — 2026-12-12 (AWST)
+## Active v1.2.3-alpha handover — 2026-12-12 (AWST)
+
+- Published saved Nautilus job profiles on `alpha` from `development/v1.2.3-alpha`. Code checkpoint `9516f9e6951684d2e04e32733c556e2674a00b96` passed [run 430](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48926673803). Stable remains 1.1.0.
+- Use **Settings → Context Menu Profile** in each Super app. Profiles are saved separately from regular defaults. A saved, enabled profile runs selected-item jobs directly in the compact window. Files actions with a known destination use it first. Other jobs use the profile destination, save the archive beside selected items when configured, or open a destination picker.
+- Nautilus source actions use selected-item URIs. Background menus supply destinations and cannot substitute the current folder as a source. Move and Sort uses the selected rules and confirms the move before writing. It verifies each file before removal and retains source folders.
+- Tests exercised folder selection, profile editing, preset archive options, exact-source copy, direct Sort, destination-picker cancellation, Move and Sort confirmation and verification, and Nautilus 4.0/4.1. Physical Files interaction and live SMB/GVFS are still hands-on.
+- Run `ToolsUpdate`, confirm UPDATE, and restart Files to load the new menu actions.
+
+## 1.2.2-alpha release — 2026-12-12 (AWST)
 
 - Published compact Nautilus job windows on `alpha` from `development/v1.2.2-alpha`. Code checkpoint `67e6fea2a590a72a0e0f4a711ba5d5aff026ebde` passed [run 425](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48924750550). Stable remains 1.1.0.
 - Super Copy, Super Sort and Super Compress use a smaller review window for file manager requests and a compact progress and result view after launch. Progress and successful results target 490 × 235 logical pixels. Conflict decisions and expanded reports have additional room. Open in app and the regular launcher use the standard workspace.

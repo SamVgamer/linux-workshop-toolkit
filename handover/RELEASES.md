@@ -85,6 +85,10 @@ Nautilus menu loading follows the host typelib selection on Ubuntu 24.04 (4.0) a
 
 Nautilus jobs in the three Super apps use compact review, progress and result views. Transfer details, logs, conflict decisions, cancellation, Move confirmation and Sort preview remain available. The standard workspace opens from the app launcher or Open in app. Code checkpoint `67e6fea2a590a72a0e0f4a711ba5d5aff026ebde` passed [run 425](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48924750550).
 
+## 1.2.3-alpha — published context profile update
+
+Exact selected-item sources, independent Context Menu Profiles and Move and Sort ship on Development. Profiles opt in to direct jobs and retain a destination picker when needed. Move confirmation and SHA-256 verification remain required. Sort checks source and destination identities around its worker scan before publishing. Code checkpoint `9516f9e6951684d2e04e32733c556e2674a00b96` passed [run 430](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48926673803).
+
 ## Proposed ideas for exploration
 
 ### Super Duplicate — standalone duplicate-file finder
