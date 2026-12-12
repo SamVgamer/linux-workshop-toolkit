@@ -8,7 +8,15 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.2.3-alpha handover — 2026-12-12 (AWST)
+## Active v1.2.4-alpha handover — 2026-12-12 (AWST)
+
+- Published the Files runtime and Compress Here fixes on `alpha` from `development/v1.2.4-alpha`. Code checkpoint `2ce49b87fe85b453a32400185eb1cb3b8f2dc067` passed [run 435](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48928166047). Stable remains 1.1.0.
+- Toolkit jobs from Files start in a current-build process. The standalone launcher reuses a workspace only after checking its release. A local session-bus test kept 1.2.3-alpha open while launching the new workspace and running a direct Sort with the exact selected folder.
+- Files requests carry a protocol and release stamp. Stale requests alert the user to restart Files and reselect. Old clipboard entries are discarded so a previously captured parent folder cannot be used.
+- **Compress Here** sets the selected items' common parent as the destination. **Compress to…** opens a folder picker. Direct job actions use an enabled context profile or regular saved settings, with no setup preview. Move confirmation and verification still apply. Settings displays the running version.
+- Run `ToolsUpdate`, confirm UPDATE, close Files with `nautilus -q`, and reopen it. Reselect sources to refresh the Toolkit clipboard. `ToolsVersion` should report 1.2.4-alpha. The reported physical GNOME session remains to be checked after updating.
+
+## 1.2.3-alpha release — 2026-12-12 (AWST)
 
 - Published saved Nautilus job profiles on `alpha` from `development/v1.2.3-alpha`. Code checkpoint `9516f9e6951684d2e04e32733c556e2674a00b96` passed [run 430](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48926673803). Stable remains 1.1.0.
 - Use **Settings → Context Menu Profile** in each Super app. Profiles are saved separately from regular defaults. A saved, enabled profile runs selected-item jobs directly in the compact window. Files actions with a known destination use it first. Other jobs use the profile destination, save the archive beside selected items when configured, or open a destination picker.

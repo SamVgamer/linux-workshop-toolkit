@@ -89,6 +89,10 @@ Nautilus jobs in the three Super apps use compact review, progress and result vi
 
 Exact selected-item sources, independent Context Menu Profiles and Move and Sort ship on Development. Profiles opt in to direct jobs and retain a destination picker when needed. Move confirmation and SHA-256 verification remain required. Sort checks source and destination identities around its worker scan before publishing. Code checkpoint `9516f9e6951684d2e04e32733c556e2674a00b96` passed [run 430](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48926673803).
 
+## 1.2.4-alpha — published Files runtime update
+
+Files jobs launch the installed build and reject outdated requests and old clipboard data. **Compress Here** targets the selected items' parent. Direct Sort and Compress use regular saved options until a context profile is enabled. Code checkpoint `2ce49b87fe85b453a32400185eb1cb3b8f2dc067` passed [run 435](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48928166047). A local session-bus test covered launching alongside an older running workspace.
+
 ## Proposed ideas for exploration
 
 ### Super Duplicate — standalone duplicate-file finder
