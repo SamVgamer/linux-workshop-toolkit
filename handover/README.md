@@ -8,7 +8,14 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.2.6-alpha handover — 2026-12-12 (AWST)
+## Active v1.2.7-alpha handover — 2026-12-12 (AWST)
+
+- Published native archive browsing on `alpha` from `development/v1.2.7-alpha`. Code checkpoint `6800e1edbc7df3d55bebd94e2936afeddea3eb48` passed [run 451](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48933603026). Stable remains 1.1.0.
+- Both **Browse Archive** actions open supported archives as read-only folders in GNOME Files after Super Compress validates the archive. The context action closes its progress window when Files opens. Eject the archive in Files when finished.
+- The in-app browser handles fallback and keeps selective extraction and bounded text previews available. Passwords stay inside Super Compress. The native GVfs mount is optional and checks the archive fingerprint before and after mounting.
+- Tests cover the GTK launch, in-app fallback, Nautilus 4.0 and 4.1 providers and reading a ZIP member through the real read-only GVfs mount. Run `ToolsUpdate`, confirm UPDATE, and reopen Super Compress and Files.
+
+## 1.2.6-alpha release — 2026-12-12 (AWST)
 
 - Published archive browsing on `alpha` from `development/v1.2.6-alpha`. Code checkpoint `209dc7e9a0a90be04a7cbf3d1c6142735f03c6df` passed [run 446](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48931487143). Stable remains 1.1.0.
 - **Browse Archive…** in Super Compress opens an archive picker. In Files, **Super Compress → Browse Archive** opens the contents of a single supported archive directly. The browser lists names, sizes and folders. Checked entries remain available when switching to Extract.

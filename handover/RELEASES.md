@@ -101,6 +101,10 @@ Distinct selected-item and folder-background menu IDs keep the complete mixed se
 
 Super Compress exposes **Browse Archive** in its header and in Files. The browser reads the member list directly and offers an in-memory preview for UTF-8 text files up to 256 KiB. The read-only actions require no destination. Code checkpoint `209dc7e9a0a90be04a7cbf3d1c6142735f03c6df` passed [run 446](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48931487143).
 
+## 1.2.7-alpha — published Files archive viewer
+
+Both **Browse Archive** actions open supported archives as read-only folders in GNOME Files using GVfs. Super Compress keeps its built-in browser for fallback, text previews and selective extraction. Code checkpoint `6800e1edbc7df3d55bebd94e2936afeddea3eb48` passed [run 451](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48933603026), including a real read-only GVfs mount with a ZIP filename containing spaces, punctuation and Unicode.
+
 ## Proposed ideas for exploration
 
 ### Super Duplicate — standalone duplicate-file finder
