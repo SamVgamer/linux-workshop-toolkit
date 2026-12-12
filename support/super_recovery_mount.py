@@ -46,10 +46,14 @@ class Attachment:
         self.loop = result.unpack()[0]
         return self
 
+    def attached(self, objects):
+        loop = objects.get(self.loop, {}).get(LOOP, {})
+        return filename(loop.get("BackingFile", ())) == str(self.image)
+
     def owned(self, objects, readonly=True):
         entry = objects.get(self.loop, {})
         loop = entry.get(LOOP, {})
-        if loop.get("SetupByUID") != os.getuid() or filename(loop.get("BackingFile", ())) != str(self.image):
+        if loop.get("SetupByUID") != os.getuid() or not self.attached(objects):
             raise ValueError("The temporary loop device could not be identified. Review attached images in Files.")
         if readonly and entry.get(BLOCK, {}).get("ReadOnly") is not True:
             raise ValueError("The image loop device is not read-only.")
@@ -110,6 +114,8 @@ class Attachment:
     def __exit__(self, _type, error, _traceback):
         try:
             objects = self.objects()
+            if not self.attached(objects):
+                return
             self.owned(objects, readonly=False)
             if self.mounted:
                 entry = objects.get(self.mounted, {})
@@ -118,9 +124,14 @@ class Attachment:
                 if entry.get(FILESYSTEM, {}).get("MountPoints"):
                     self.call(self.mounted, FILESYSTEM, "Unmount", "(a{sv})", ({},))
             objects = self.objects()
-            if self.loop in objects:
+            if self.attached(objects):
                 self.owned(objects, readonly=False)
                 self.call(self.loop, LOOP, "Delete", "(a{sv})", ({},))
+                until = time.monotonic() + 5
+                while self.attached(self.objects()):
+                    if time.monotonic() >= until:
+                        raise ValueError("UDisks still lists the image as attached.")
+                    time.sleep(.15)
         except Exception as cleanup:
             raise RuntimeError(f"{error or 'Recovery data is retained.'} "
                                f"Could not release the temporary image attachment. {cleanup}") from cleanup

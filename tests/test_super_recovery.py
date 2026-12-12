@@ -98,6 +98,8 @@ class JobTests(unittest.TestCase):
         tree = self.root / "mounted"
         tree.mkdir()
         (tree / "file.txt").write_bytes(b"Fixture")
+        skipped = tree / "lost+found"
+        skipped.mkdir()
         steps = []
 
         class Mounted:
@@ -121,12 +123,15 @@ class JobTests(unittest.TestCase):
 
         plan = recovery.review(self.image, self.dest, None, recovery.Profile())
         job = recovery.Job(plan, attach)
-        job.run()
-        self.assertEqual(job.stage, "Completed", job.message)
-        self.assertEqual((job.folder / "Recovered files/mounted/file.txt").read_bytes(), b"Fixture")
+        can_access = os.access
+        with patch.object(recovery.os, "access", side_effect=lambda path, mode: path != skipped and can_access(path, mode)):
+            job.run()
+        self.assertEqual(job.stage, "Completed with warnings", job.message)
+        self.assertEqual((job.folder / "Recovered files/file.txt").read_bytes(), b"Fixture")
+        self.assertEqual(job.result["excluded"], 1)
         self.assertEqual(job.result["verified"], 7)
         self.assertEqual(steps, ["volume", ("volume", tree), "released"])
-        self.assertEqual(json.loads((job.folder / "job.json").read_text())["stage"], "Completed")
+        self.assertEqual(json.loads((job.folder / "job.json").read_text())["stage"], "Completed with warnings")
 
     def test_cancelled_partition_prompt_releases_attachment(self):
         class Mounted:
@@ -233,7 +238,7 @@ class NativeMountTests(unittest.TestCase):
         job.run()
         self.assertTrue(job.stage.startswith("Completed"), job.message)
         self.assertEqual(len(attachments), 1)
-        self.assertNotIn(attachments[0].loop, attachments[0].objects())
+        self.assertFalse(attachments[0].attached(attachments[0].objects()), "Image still attached")
         self.assertEqual(hashlib.sha256(self.image.read_bytes()).digest(), expected)
         files = list((job.folder / "Recovered files").rglob("readme.txt"))
         self.assertEqual([item.read_bytes() for item in files], [fixture])

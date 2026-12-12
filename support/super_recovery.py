@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from fnmatch import fnmatchcase
 import os
 from pathlib import Path
 import stat
@@ -13,7 +14,7 @@ from desktop_settings import config_path, read_json, write_json
 from disk_clone import map_complete
 from image_recover import RESERVE, Recovery, available, file_identity, open_image
 import sort_rules
-from super_transfer import DIR_FLAGS, Cancelled, Transfer, build_plan, identity
+from super_transfer import DIR_FLAGS, Cancelled, Transfer, build_plan, identity, mount_id
 
 
 @dataclass(frozen=True)
@@ -138,6 +139,39 @@ def review(image, destination, selected_map, profile):
     return Plan(path, expected, output, free, mapfile, map_expected, profile, rules)
 
 
+def mounted_sources(root, checkpoint, include_directory):
+    """Select readable entries directly on the reviewed mounted filesystem."""
+    sources, excluded = [], []
+    root_fd = os.open(root, DIR_FLAGS)
+    try:
+        expected = mount_id(root_fd)
+        with os.scandir(root_fd) as entries:
+            for entry in entries:
+                checkpoint()
+                child = root / entry.name
+                mode = entry.stat(follow_symlinks=False).st_mode
+                directory = stat.S_ISDIR(mode)
+                if directory and not include_directory(entry.name):
+                    continue
+                if not (directory or stat.S_ISREG(mode)):
+                    excluded.append((str(child), "symbolic link or special file"))
+                    continue
+                permissions = os.R_OK | os.X_OK if directory else os.R_OK
+                if not os.access(child, permissions):
+                    excluded.append((str(child), "cannot read source with the current user"))
+                    continue
+                fd = os.open(entry.name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=root_fd)
+                try:
+                    if mount_id(fd) != expected:
+                        raise ValueError("A nested mount was found in the source filesystem.")
+                finally:
+                    os.close(fd)
+                sources.append(child)
+    finally:
+        os.close(root_fd)
+    return sources, excluded
+
+
 class Job:
     def __init__(self, plan, attach):
         self.plan = plan
@@ -197,13 +231,16 @@ class Job:
         return sorted(folder for folder in run.job.glob("recup_dir.*")
                       if stat.S_ISDIR(folder.lstat().st_mode))
 
-    def organize(self, sources):
+    def organize(self, sources, excluded=()):
         self.checkpoint()
         self.record("Verifying recovered files")
         output = self.folder / "Recovered files"
         output.mkdir(mode=0o700)
         if not sources:
-            self.result = {"done": 0, "verified": 0, "unmatched": 0}
+            self.result = {"done": 0, "verified": 0, "unmatched": 0, "excluded": len(excluded)}
+            if excluded:
+                write_json(self.folder / "excluded.json", excluded)
+                self.message = "The source contained entries the current user could not export."
             return
 
         def planner(paths, destination, checkpoint, on_scan, move=False):
@@ -212,6 +249,7 @@ class Job:
             else:
                 plan = sort_rules.sort_plan(self.plan.rules, self.plan.profile.recursive,
                                             paths, destination, checkpoint, on_scan, move=False)
+            plan.excluded.extend(excluded)
             if available(destination) < plan.total + RESERVE:
                 raise ValueError("Insufficient space for the verified output. The raw results are retained.")
             return plan
@@ -236,7 +274,16 @@ class Job:
             self.checkpoint()
             self.record("Mounting the filesystem read-only")
             source = mount.open(self.selection)
-            self.organize([source])
+            def include_directory(name):
+                rules = self.plan.rules
+                if rules is None:
+                    return True
+                system = rules.exclude_system and any(
+                    fnmatchcase(name.casefold(), pattern.casefold()) for pattern in sort_rules.EXCLUDED)
+                return self.plan.profile.recursive and not system
+
+            sources, excluded = mounted_sources(source, self.checkpoint, include_directory)
+            self.organize(sources, excluded)
             mount.verify(self.selection, source)
         self.volumes = ()
 

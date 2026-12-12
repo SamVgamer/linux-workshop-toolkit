@@ -260,6 +260,9 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
             pass
         result = job.result or {}
         summary = f"{result.get('done', 0):,} files exported · {result.get('verified', 0):,} bytes verified"
+        excluded = result.get("excluded", 0)
+        if excluded:
+            summary += f" · {excluded:,} entries excluded"
         unmatched = result.get("unmatched", 0)
         if unmatched:
             summary += f" · {unmatched:,} unmatched files retained at the source"
