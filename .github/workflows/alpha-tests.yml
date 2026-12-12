@@ -29,6 +29,7 @@ jobs:
         run: |
           command -v rsync || sudo apt-get install -y rsync
           python3 tests/test_recovery_tools.py
+          python3 tests/test_super_recovery.py
       - name: Test hardware test logic without accessing devices
         run: python3 tests/test_hardware_tests.py
       - name: Test CPU selection and sensor history using synthetic fixtures

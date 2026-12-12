@@ -11,7 +11,7 @@ Updated: 2026-12-12 (AWST)
 ## Active v1.3.0-alpha development — 2026-12-12 (AWST)
 
 - Start Super Recovery on `development/v1.3.0-alpha` from the verified Stable 1.2.0 checkpoint `62a5f5e5b60bb342a3b2d72ee62c58136e718379`. This is an initial development checkpoint. Stable and Development channel publication still point to the v1.2 releases.
-- Begin with an existing raw image. The first change gives the current PhotoRec tool a reusable destination preflight. It pins the approved directory while creating a private job folder and checks directory identity and available space before launch. Local regressions cover destination replacement and low capacity. CI also runs PhotoRec against a synthetic image and checks the original image digest.
+- Begin with an existing raw image. Super Recovery has its own destination preflight in `support/super_recovery.py`. It pins the approved directory while creating a private job folder and checks identity and free space. Standalone regressions cover private job creation, destination replacement and low capacity. The existing Recover implementation and its tests match Stable 1.2.0.
 - Next build the standalone Super Recovery workflow for existing images with a review step and run results. Keep the standard workflow's read-only mount and verified copy or Super Sort, and the deep workflow's PhotoRec output and verified sorting. Physical drive acquisition and stage resume need their own validation before enablement.
 
 ## Stable 1.2.0 release — 2026-12-12 (AWST)

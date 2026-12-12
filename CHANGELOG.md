@@ -2,7 +2,7 @@
 
 ## 1.3.0-alpha (development)
 
-- Start the Super Recovery work on the existing-image workflow. Recover rechecks the approved output directory and its free-space reserve before starting PhotoRec.
+- Start Super Recovery with a standalone output preflight for existing-image jobs. It rechecks the approved directory and its free-space reserve before preparing a private job folder.
 
 ## 1.2.0 (stable)
 

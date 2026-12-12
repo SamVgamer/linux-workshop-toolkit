@@ -34,8 +34,7 @@ class RecoverTests(unittest.TestCase):
                 self.assertIn("partition_none",args[-1])
                 self.assertIn("wholespace",args[-1])
                 self.assertNotIn(str(image),args)
-                output, _free = recover.RecoveryOutput.inspect(folder)
-                run=recover.Recovery(path,fd,expected,output)
+                run=recover.Recovery(path,fd,expected,folder)
                 run.verify_source()
                 run.request_cancel()
                 run.run()
@@ -53,38 +52,6 @@ class RecoverTests(unittest.TestCase):
             image.write_bytes(b"QFI\xfb"+b"\0"*4096)
             with self.assertRaises(ValueError):
                 recover.open_image(image)
-
-    def test_output_replacement_after_review_stops_before_photo_rec(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            image = folder / "source.dd"
-            image.write_bytes(b"\0" * 4096)
-            destination = folder / "output"
-            destination.mkdir()
-            output, _free = recover.RecoveryOutput.inspect(destination)
-            moved = destination.rename(folder / "original output")
-            destination.mkdir()
-
-            path, fd, expected = recover.open_image(image)
-            try:
-                run = recover.Recovery(path, fd, expected, output)
-                with patch.object(recover.subprocess, "Popen") as start:
-                    run.run()
-                start.assert_not_called()
-                self.assertIn("output directory changed", run.reason)
-                self.assertIsNone(run.job)
-                self.assertEqual(list(destination.iterdir()), [])
-                self.assertEqual(list(moved.iterdir()), [])
-            finally:
-                os.close(fd)
-
-    def test_output_space_is_rechecked_after_review(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            output, _free = recover.RecoveryOutput.inspect(tmp)
-            with patch.object(recover, "available", return_value=recover.RESERVE - 1):
-                with self.assertRaisesRegex(ValueError, "Insufficient output space"):
-                    with output.open():
-                        self.fail("Preflight yielded a destination with insufficient space.")
 
     def test_counts_only_recovered_regular_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -115,8 +82,7 @@ class RecoverTests(unittest.TestCase):
             original=hashlib.sha256(image.read_bytes()).hexdigest()
             path,fd,expected=recover.open_image(image)
             try:
-                output, _free = recover.RecoveryOutput.inspect(folder)
-                run=recover.Recovery(path,fd,expected,output)
+                run=recover.Recovery(path,fd,expected,folder)
                 run.start()
                 if not run.finished.wait(45):
                     run.request_cancel()

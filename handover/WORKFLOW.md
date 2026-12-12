@@ -34,6 +34,7 @@ Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+).
 - Approved v1.2 scope authorizes full implementation and validated alpha publication without additional intermediate permission. Stable promotion requires separate agreement.
 
 ## File and recovery safety
+- Keep Super Recovery orchestration and its preflight in the standalone app. Call existing Toolkit functions through their current interfaces. Changes to existing Toolkit commands or backends require separate scope approval.
 - Recovery work: use an image or disposable test data, not failing original media for sorting or file transfers. ddrescue, read-only mounting and existing destructive-operation confirmations must remain intact.
 - Copy defaults to retaining originals. Never overwrite existing destination files; number conflicts or skip according to selected policy. SHA-256 verification default on copy; mandatory on move.
 - Remove originals only after verified publication and required syncs, with identity checks. Preserve failed/skipped sources. Super Sort never removes source folders.
