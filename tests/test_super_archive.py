@@ -13,12 +13,14 @@ import tempfile
 import time
 import unittest
 from unittest.mock import Mock, patch
+from urllib.parse import unquote, urlsplit
 import warnings
 import zipfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"support"))
+import archive_files
 import archive_jobs
 import desktop_context as context
 import desktop_entry
@@ -83,7 +85,47 @@ class ArchiveFixture(unittest.TestCase):
                                       self.opts(format=format_name, **values), noop, noop)
         return self.target/output if output else None, size
 
+@unittest.skipUnless(os.environ.get("LWT_GVFS_INTEGRATION") == "1", "requires the GVfs archive backend")
+class ArchiveFilesMountTests(ArchiveFixture):
+    def test_mount_reads_zip_member_through_readonly_gvfs(self):
+        from gi.repository import Gio, GLib
+
+        fixture = self.root / "Archive space % # ü.zip"
+        with zipfile.ZipFile(fixture, "w") as writer:
+            writer.writestr("folder/item.txt", b"Read directly from the archive.")
+        before = fixture.read_bytes()
+        loop = GLib.MainLoop()
+        outcomes = []
+
+        def complete(uri, error):
+            outcomes.append((uri, error))
+            loop.quit()
+
+        archive_files.mount_archive(Gio, GLib, fixture, archive_jobs.archive_fingerprint(fixture),
+                                    Gio.Cancellable(), complete)
+        if not outcomes:
+            loop.run()
+        uri, error = outcomes[0]
+        self.assertIsNone(error)
+        location = Gio.File.new_for_uri(uri)
+        details = location.query_filesystem_info("filesystem::readonly", None)
+        self.assertTrue(details.get_attribute_boolean("filesystem::readonly"))
+        found, contents, _etag = location.resolve_relative_path("folder/item.txt").load_contents(None)
+        self.assertTrue(found)
+        self.assertEqual(contents, b"Read directly from the archive.")
+        self.assertEqual(fixture.read_bytes(), before)
+        self.assertFalse((self.root / "folder").exists())
+
+
 class ArchiveTests(ArchiveFixture):
+    def test_archive_uri_preserves_special_characters(self):
+        fixture = self.root / "Archive space % # ü.zip"
+        location = urlsplit(archive_files.archive_uri(fixture))
+        self.assertEqual(location.scheme, "archive")
+        self.assertEqual(location.path, "/")
+        self.assertEqual(unquote(unquote(location.netloc)), fixture.as_uri())
+
+
     def test_all_formats_verify_and_extract(self):
         for format_name in FORMATS:
             with self.subTest(format=format_name):
@@ -817,7 +859,27 @@ app.run([])
         self.assertEqual({"/".join(item.parts) for item in tested if not item.directory},
                          {"Selected1/child1.txt","Selected2/child2.txt","space ü.txt"})
 
-    def test_context_browse_auto_opens_contents_and_previews_text(self):
+    def test_context_browse_launches_files_and_closes_progress(self):
+        import super_compress
+        fixture, _size = self.create()
+        request = {"mode": "browse", "sources": context.take([str(fixture)])}
+        files = Mock()
+        files.launch_uris.return_value = True
+
+        def mount(_gio, _glib, path, expected, _cancellable, complete):
+            self.assertEqual(Path(path), fixture)
+            self.assertEqual(expected, archive_jobs.archive_fingerprint(fixture))
+            complete(archive_files.archive_uri(path), None)
+
+        with patch.object(archive_files, "files_browser", return_value=files), \
+                patch.object(archive_files, "mount_archive", side_effect=mount):
+            window, _controls = self.context_window(super_compress.create_window, request=request)
+            self.wait_for(lambda: files.launch_uris.called and not window.get_visible())
+        files.launch_uris.assert_called_once()
+        self.assertEqual(files.launch_uris.call_args.args[0], [archive_files.archive_uri(fixture)])
+
+    @patch.object(archive_files, "files_browser", return_value=None)
+    def test_context_browse_falls_back_and_previews_text(self, _files):
         import super_compress
         fixture=self.root/"browser.zip"
         with zipfile.ZipFile(fixture,"w") as writer:
@@ -852,7 +914,8 @@ app.run([])
         controls["state"]["chooser"].emit("response",Gtk.ResponseType.CANCEL)
         self.assertIsNone(controls["state"]["batch"])
 
-    def test_archive_app_runs_and_browses(self):
+    @patch.object(archive_files, "files_browser", return_value=None)
+    def test_archive_app_runs_and_browses(self, _files):
         import gi
         gi.require_version("Gtk", "4.0")
         gi.require_version("Gdk", "4.0")
@@ -900,7 +963,7 @@ app.run([])
                     try:
                         if time.monotonic() > deadline:
                             raise AssertionError("GTK browse workflow timed out.")
-                        if not controller["message"].get_text().startswith("Completed"):
+                        if controller["state"]["browsed"] is None or not controller["run"].get_sensitive():
                             return True
                         self.assertEqual(len(controller["state"]["member_rows"]), 3)
                         seen.append("browsed")

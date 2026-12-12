@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.2.6-alpha (Development). Stable remains 1.1.0.**
+**Current version: 1.2.7-alpha (Development). Stable remains 1.1.0.**
 
 ## Performance example — Super Copy and Super Sort
 
@@ -70,7 +70,9 @@ The desktop applications choose initial logical-pixel sizes based on attached di
 
 Open **Super Compress** from the application menu or run `SuperCompress`. Create one archive from several sources, create separate archives in a batch, browse a member list, test integrity, or extract a whole archive or checked members. Extraction places each archive in a separate subfolder of the chosen destination. Files and source archives are retained. Keep All numbers conflicting output names. Skip leaves the existing output in place.
 
-Use **Browse Archive…** in the Super Compress header or **Super Compress → Browse Archive** on a single archive in Files. The browser lists member names, folders and sizes directly from the archive. **Preview text** reads a UTF-8 text member up to 256 KiB in memory. Browsing and previewing require no destination and create no extracted files. Switch to Extract when you want to save the checked members.
+Use **Browse Archive…** in the Super Compress header or **Super Compress → Browse Archive** on a single archive in Files. Supported archives open as read-only folders in GNOME Files. Navigate the folders with the usual Files controls and eject the archive from the sidebar when finished.
+
+Super Compress shows its built-in browser if Files or the GVfs archive backend is unavailable or cannot open the archive. Use **Archive contents** in Super Compress to preview UTF-8 text members up to 256 KiB or select entries for extraction. Both viewers browse without extracting files.
 
 Creation and extraction support ZIP, 7z, TAR, TAR.GZ, TAR.ZST, TAR.XZ and TAR.LZ4 through libarchive. RAR and RAR5 are extraction-only and contiguous volume sets are detected by name. Decoder support varies with the system libarchive version. Encrypted ZIP has regression coverage. Encrypted or multipart RAR variants that libarchive cannot read fail without publishing a partial extraction. Passwords are passed to the worker over a private pipe and retained only in memory during the operation.
 

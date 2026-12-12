@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 
+import archive_files
 import archive_jobs as jobs
 import desktop_context as context
 import desktop_settings as desktop
@@ -29,7 +30,8 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
     win.set_titlebar(header)
     sources = []
     state = {"batch": None, "dialog": None, "chooser": None, "close": False,
-             "browsed": None, "member_rows": [], "member_page": 0, "selected": set()}
+             "browsed": None, "member_rows": [], "member_page": 0, "selected": set(),
+             "files_mount": None}
 
     def box(vertical=True, spacing=8):
         return Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL,
@@ -365,7 +367,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                      browse_fingerprint=result["fingerprint"])
         selective.set_active(False)
         show_members(0)
-        members.set_expanded(True)
+        members.set_expanded(False)
         refresh_sources()
 
     def show_operation(*_args):
@@ -455,6 +457,53 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                      name=Path(record[0]).name if mode == "compress" else archive_name(Path(record[0])))
                 for record in records]
 
+    def browse_in_files(path, result):
+        def fallback(reason):
+            show_setup(True)
+            members.set_expanded(True)
+            message.set_text(f"Showing archive contents in Super Compress. {readable(reason)}")
+
+        if not result["files_supported"]:
+            fallback("Use the built-in browser for password-protected or multipart archives.")
+            return
+        files = archive_files.files_browser(Gio)
+        if files is None:
+            fallback("GNOME Files is unavailable.")
+            return
+
+        cancellable = Gio.Cancellable()
+        state["files_mount"] = cancellable
+        setup.set_sensitive(False)
+        browse_button.set_sensitive(False)
+        run.set_sensitive(False)
+        prefs.set_sensitive(False)
+        message.set_text("Opening archive in Files…")
+
+        def completed(uri, error):
+            if state["files_mount"] is not cancellable:
+                return
+            state["files_mount"] = None
+            setup.set_sensitive(True)
+            browse_button.set_sensitive(True)
+            run.set_sensitive(bool(sources))
+            prefs.set_sensitive(True)
+            if error is not None:
+                fallback(error)
+                return
+            try:
+                if not files.launch_uris([uri], win.get_display().get_app_launch_context()):
+                    raise RuntimeError("Files could not open the archive.")
+            except (GLib.Error, RuntimeError) as launch_error:
+                fallback(launch_error)
+                return
+            if compact:
+                win.close()
+            else:
+                show_setup(True)
+                message.set_text("Archive opened in Files.")
+
+        archive_files.mount_archive(Gio, GLib, path, result["fingerprint"], cancellable, completed)
+
     def tick():
         batch = state["batch"]
         progress, outcomes, elapsed = batch.snapshot()
@@ -467,6 +516,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             message.set_text("Working…" if not batch.cancelled.is_set() else "Cancelling…")
         if batch.finished.is_set():
             formatted = []
+            archive_to_open = None
             failures = cancelled = skipped = 0
             for index, outcome in sorted(outcomes.items()):
                 job = batch.jobs[index]
@@ -481,6 +531,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                     result = outcome["result"]
                     if "members" in result:
                         render_members(result, job["paths"][0])
+                        archive_to_open = (job["paths"][0], result)
                         formatted.append(f"{name} — {result['entries']:,} members")
                     elif "preview" in result:
                         show_text_preview(result["preview"], job["member"])
@@ -504,7 +555,8 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             desktop.notify(app, Gio, APP_NAME, desktop.classify(status), status)
             results.get_buffer().set_text("\n".join(formatted))
             details.set_visible(True)
-            show_setup(any(job["operation"] in ("browse","preview") for job in batch.jobs))
+            if archive_to_open is None:
+                show_setup(any(job["operation"] in ("browse","preview") for job in batch.jobs))
             details.set_expanded(bool(failures or skipped))
             bar.set_visible(False)
             setup.set_sensitive(True)
@@ -514,6 +566,8 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             run.set_sensitive(bool(sources))
             if state["close"]:
                 win.close()
+            elif archive_to_open is not None:
+                browse_in_files(*archive_to_open)
             return False
         if known and len(progress) == len(batch.jobs):
             bar.set_fraction(min(1, done / known))
@@ -561,6 +615,9 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
     def close(_widget):
         batch = state["batch"]
         if batch is None or batch.finished.is_set():
+            if state["files_mount"] is not None:
+                state["files_mount"].cancel()
+                state["files_mount"] = None
             if state["chooser"] is not None:
                 state["chooser"].destroy()
             return False

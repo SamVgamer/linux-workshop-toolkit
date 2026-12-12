@@ -60,6 +60,10 @@ jobs:
         run: |
           sudo apt-get install -y libarchive13t64 gir1.2-nautilus-4.0 zip
           dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 LWT_NAUTILUS_API=4.0 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_archive.py
+      - name: Read archive members through the real GVfs backend
+        run: |
+          sudo apt-get install -y gvfs-backends
+          dbus-run-session -- env LWT_GVFS_INTEGRATION=1 /usr/bin/python3 tests/test_super_archive.py ArchiveFilesMountTests
       - name: Test bundled Organize rules and menu
         run: |
           python3 -m venv /tmp/lwt-ci

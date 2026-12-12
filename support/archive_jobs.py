@@ -105,8 +105,9 @@ def run_job(job, checkpoint, progress, stage_ready):
             return {"entries": len(members), "bytes": sum(item.size for item in members)}
         if archive_fingerprint(paths[0], checkpoint) != expected:
             raise ArchiveError("Archive changed while browsing.")
-        return {"entries": len(members), "fingerprint": expected, "members": [[item.parts, item.size, item.directory]
-                                                    for item in members]}
+        return {"entries": len(members), "fingerprint": expected,
+                "files_supported": len(expected) == 1 and not password,
+                "members": [[item.parts, item.size, item.directory] for item in members]}
     target = desktop_context.checked(job["destination"], True)
     chosen = job.get("selected")
     if chosen is not None:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.7-alpha (development)
+
+- Open **Browse Archive** in GNOME Files as a read-only folder from Super Compress and from the Files context menu.
+- Retain the built-in archive browser for selective extraction, text previews and archives that Files cannot open.
+
 ## 1.2.6-alpha (development)
 
 - Add Browse Archive to the Super Compress header and the Files context menu.
