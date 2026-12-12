@@ -12,7 +12,7 @@ Updated: 2026-12-12 (AWST)
 
 - Standard and Deep expose a live recovery log with job stages, worker activity, and bounded excerpts from PhotoRec or verified export. The app distinguishes quiet periods, cancellation waiting, and detaching the read-only image. Log-file reads run outside GTK.
 - New job folders are grouped under **Recovery jobs** in the selected destination. Existing recovery outputs are kept in place.
-- A reported stall on a large image with 32 export workers motivated the diagnostics. Standard with 32 workers and native Deep carving use disposable fixtures. A matching stall on the reported image has yet to be reproduced.
+- A reported stall on a large image with 32 export workers motivated the diagnostics. Standard with 32 workers and native Deep carving use disposable fixtures. A matching stall on the reported image has yet to be reproduced. Code checkpoint `1f4d4deae3644f0ce093671b31dcb08cec7e1b39` passed [run 503](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48949050943), including a live GTK log while a worker is waiting, real PhotoRec carving, and native UDisks recovery. Run `ToolsUpdate` on Development after active jobs finish.
 
 ## v1.3.7-alpha development — 2026-12-12 (AWST)
 
