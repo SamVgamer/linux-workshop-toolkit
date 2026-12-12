@@ -70,7 +70,8 @@ class ArchiveFixture(unittest.TestCase):
         self.expanded = self.root/"expanded"
         self.expanded.mkdir()
         environment = patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root/"config"),
-                                              "XDG_DATA_HOME": str(self.root/"desktop")})
+                                              "XDG_DATA_HOME": str(self.root/"desktop"),
+                                              "XDG_STATE_HOME": str(self.root/"state")})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -393,6 +394,8 @@ class NautilusProviderTests(ArchiveFixture):
             self.assertEqual(request["mode"], "move")
             self.assertEqual(request["destination"], str(self.target))
             self.assertFalse(request["quick"])
+            copy_items["Open in app"].activate()
+            self.assertTrue(launch.call_args.kwargs["full_window"])
             desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"), {"nautilus": False})
             menu = item_map(provider.get_background_items(File(self.target)))
             self.assertNotIn("Super Copy", menu)
@@ -402,6 +405,103 @@ class NautilusProviderTests(ArchiveFixture):
 
 @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires GTK virtual display")
 class ArchiveGtkTests(ArchiveFixture):
+    def context_window(self, factory, **options):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+        application = Gtk.Application(application_id="io.github.samvgamer.ContextWindowTests",
+                                      flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.assertTrue(application.register())
+        window, controls = factory(application, Gtk, GLib, Gio, Gdk, Pango, **options)
+        self.addCleanup(window.destroy)
+        window.present()
+        self.wait_for(lambda: window.get_height() > 0)
+        return window, controls
+
+    def wait_for(self, predicate):
+        from gi.repository import GLib
+        loop = GLib.MainContext.default()
+        deadline = time.monotonic() + 10
+        while not predicate():
+            while loop.pending():
+                loop.iteration(False)
+            self.assertLess(time.monotonic(), deadline, "GTK context job timed out")
+            time.sleep(0.01)
+
+    def request(self, mode, source, destination, **options):
+        return dict(mode=mode, sources=context.take([str(source)]),
+                    destination=context.snapshot(destination, True), **options)
+
+    def test_context_quick_copy_uses_small_progress_and_result(self):
+        import super_copy
+        desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"), {"quick_start": True})
+        source = self.src/"space ü.txt"
+        window, controls = self.context_window(
+            super_copy.create_window, context=self.request("copy", source, self.target, quick=True))
+        self.assertIsNotNone(controls["state"]["run"])
+        self.assertLessEqual(window.get_height(), 340)
+        self.assertLessEqual(window.get_width(), 620)
+        self.wait_for(lambda: controls["stack"].get_visible_child_name() == "result")
+        self.assertLessEqual(window.get_height(), 340)
+        self.assertLessEqual(window.get_width(), 620)
+        self.assertEqual((self.target/source.name).read_bytes(), source.read_bytes())
+
+    def test_context_move_still_requires_confirmation(self):
+        import super_copy
+        desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"), {"quick_start": True})
+        source = self.src/"space ü.txt"
+        _window, controls = self.context_window(
+            super_copy.create_window, context=self.request("move", source, self.target, quick=True))
+        self.assertEqual(controls["stack"].get_visible_child_name(), "config")
+        controls["start"].emit("clicked")
+        dialog = controls["state"]["dialog"]
+        self.assertIsNotNone(dialog)
+        self.assertIsNone(controls["state"]["run"])
+        from gi.repository import Gtk
+        dialog.response(Gtk.ResponseType.CANCEL)
+        self.assertTrue(source.exists())
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_context_sort_preserves_preview_and_finishes_compactly(self):
+        import super_copy
+        import super_sort
+        source = self.src/"space ü.txt"
+        window, controls = self.context_window(
+            super_copy.create_window, sorter=super_sort, context=self.request("sort", source, self.target))
+        initial_height = window.get_height()
+        controls["start"].emit("clicked")
+        self.assertEqual(controls["stack"].get_visible_child_name(), "preview")
+        self.wait_for(controls["preview_apply"].get_sensitive)
+        self.assertIsNone(controls["state"]["run"])
+        self.assertEqual(list(self.target.iterdir()), [])
+        controls["preview_apply"].emit("clicked")
+        self.assertEqual(controls["stack"].get_visible_child_name(), "progress")
+        self.wait_for(lambda: controls["stack"].get_visible_child_name() == "result"
+                      and window.get_height() < initial_height)
+        self.assertLessEqual(window.get_height(), 340)
+        self.assertLessEqual(window.get_width(), 620)
+        outputs = list(self.target.rglob(source.name))
+        self.assertEqual(len(outputs), 1)
+        self.assertEqual(outputs[0].read_bytes(), source.read_bytes())
+
+    def test_context_extraction_hides_setup_during_job_and_results(self):
+        import super_compress
+        fixture, _ = self.create()
+        window, controls = self.context_window(
+            super_compress.create_window, request=self.request("extract", fixture, self.expanded))
+        initial_height = window.get_height()
+        self.assertTrue(controls["setup_scroll"].get_visible())
+        controls["run"].emit("clicked")
+        self.assertTrue(controls["bar"].get_visible())
+        self.assertFalse(controls["setup_scroll"].get_visible())
+        self.wait_for(lambda: controls["message"].get_text().startswith("Completed")
+                      and window.get_height() < initial_height)
+        self.assertLessEqual(window.get_height(), 340)
+        self.assertLessEqual(window.get_width(), 620)
+        self.assertFalse(controls["setup_scroll"].get_visible())
+        self.assertTrue((self.expanded/"sample"/"source"/"space ü.txt").exists())
+
     def test_archive_app_runs_and_browses(self):
         import gi
         gi.require_version("Gtk", "4.0")

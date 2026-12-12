@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.2.1-alpha (Development). Stable remains 1.1.0.**
+**Current version: 1.2.2-alpha (Development). Stable remains 1.1.0.**
 
 ## Performance example — Super Copy and Super Sort
 
@@ -80,7 +80,7 @@ Save named profiles to reuse compression format, level, verification, conflict p
 
 Each app has separate desktop notification settings. Completion, warnings, failures and attention are enabled by default. Cancellation is off by default. GNOME notification settings still apply.
 
-Nautilus submenus are enabled by default for the three Super apps and can be disabled per app. Restart Nautilus if it was open during installation. Super Copy and Super Sort share a toolkit-only selection clipboard. Choose Copy, Cut/Move or Select for sorting, then navigate to a destination and choose Paste here or Sort here. Context actions open a review window by default. A verified Keep All copy can opt into quick start for Paste here. Moves still require confirmation, and sorting still requires preview and revalidation. Local paths and supported mounted locations are accepted.
+Nautilus submenus are enabled by default for the three Super apps and can be disabled per app. Restart Nautilus if it was open during installation. Super Copy and Super Sort share a toolkit-only selection clipboard. Choose Copy, Cut/Move or Select for sorting, then navigate to a destination and choose Paste here or Sort here. Context actions use a smaller review window and a compact progress and results view. Open in app opens the regular workspace. Transfer details and logs remain available from the compact result. A verified Keep All copy can opt into quick start for Paste here. Moves still require confirmation, and sorting still requires preview and revalidation. Local paths and supported mounted locations are accepted.
 
 Switch to Development in Workshop Toolkit and confirm the update to install the published alpha. Switch back to Stable through the same selector to downgrade and remove the Super Compress and Nautilus integration while keeping your preferences. Close other toolkit apps before updating and restart after installation.
 

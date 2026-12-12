@@ -21,7 +21,8 @@ APP_NAME = desktop.COMPRESS
 
 def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
     win = Gtk.ApplicationWindow(application=app, title="Super Compress")
-    suite_layout.size_window(win, Gdk, (960, 780))
+    compact = context.compact_window(request)
+    suite_layout.size_window(win, Gdk, suite_layout.CONTEXT_REVIEW_SIZE if compact else (960, 780))
     Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(root/"assets"))
     win.set_icon_name(APP_ID)
     header = Gtk.HeaderBar()
@@ -248,6 +249,8 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
     member_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     member_box.append(member_scroll)
 
+    spacer = Gtk.Box(vexpand=True, visible=False)
+    outer.append(spacer)
     footer = box()
     margins(footer, 12)
     outer.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
@@ -264,6 +267,24 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
     bar.set_visible(False)
     actions = box(False)
     footer.append(actions)
+
+    def show_setup(show):
+        if not compact:
+            return
+        setup_scroll.set_visible(show)
+        spacer.set_visible(not show)
+        run.set_visible(show)
+        prefs.set_visible(show)
+        finished_actions.set_visible(not show and state["batch"].finished.is_set())
+        size = suite_layout.CONTEXT_REVIEW_SIZE if show else suite_layout.CONTEXT_PROGRESS_SIZE
+        suite_layout.size_window(win, Gdk, size)
+
+    def show_details(widget, _property):
+        if compact and not setup_scroll.get_visible():
+            size = suite_layout.CONTEXT_DETAILS_SIZE if widget.get_expanded() else suite_layout.CONTEXT_PROGRESS_SIZE
+            suite_layout.size_window(win, Gdk, size)
+
+    details.connect("notify::expanded", show_details)
 
     def persist():
         desktop.write_json(desktop.config_path(APP_NAME), current_options())
@@ -365,6 +386,8 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         summary = (f"{len(outcomes)} of {len(batch.jobs)} jobs • {duration_text(elapsed)}"
                    f" • {size_text(done / max(elapsed, .01))}/s processed")
         bar.set_text(summary)
+        if compact:
+            message.set_text("Working…" if not batch.cancelled.is_set() else "Cancelling…")
         if batch.finished.is_set():
             formatted = []
             failures = cancelled = skipped = 0
@@ -401,6 +424,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             desktop.notify(app, Gio, APP_NAME, desktop.classify(status), status)
             results.get_buffer().set_text("\n".join(formatted))
             details.set_visible(True)
+            show_setup(any("members" in entry.get("result", {}) for entry in outcomes.values()))
             details.set_expanded(bool(failures or skipped))
             bar.set_visible(False)
             setup.set_sensitive(True)
@@ -430,11 +454,13 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             message.set_text(readable(error))
             return
         setup.set_sensitive(False)
+        show_setup(False)
         prefs.set_sensitive(False)
         cancel.set_sensitive(True)
         cancel.set_visible(True)
         run.set_sensitive(False)
         bar.set_visible(True)
+        details.set_expanded(False)
         details.set_visible(False)
         message.set_text("Working…")
         GLib.timeout_add(100, tick)
@@ -476,6 +502,11 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
     cancel.set_visible(False)
     actions.append(cancel)
     actions.append(run)
+    finished_actions = box(False)
+    finished_actions.set_visible(False)
+    finished_actions.append(button("Back to setup", lambda _: show_setup(True)))
+    finished_actions.append(button("Close", lambda _: win.close(), True))
+    actions.append(finished_actions)
     win.connect("close-request", close)
     operation.connect("notify::selected", show_operation)
     if request:
@@ -486,7 +517,8 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
     show_operation()
     return win, {"state": state, "add_paths": add_paths, "operation": operation,
                  "destination": destination, "run": run, "cancel": cancel, "message": message,
-                 "selective": selective, "results": results, "formats": formats}
+                 "selective": selective, "results": results, "formats": formats,
+                 "setup_scroll": setup_scroll, "bar": bar}
 
 
 def main():

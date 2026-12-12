@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2-alpha (development)
+
+- Use compact review, progress and result windows for Nautilus jobs in Super Copy, Super Sort and Super Compress. Keep detailed results, logs and job controls accessible.
+- Keep the regular workspace for app launcher and Open in app requests. Preserve existing Move confirmation and Sort preview requirements.
+
 ## 1.2.1-alpha (development)
 
 - Fix missing Super menus on Nautilus releases that select the 4.1 API, including Ubuntu 26.04. The provider also accepts the 4.0 API used by Ubuntu 24.04.

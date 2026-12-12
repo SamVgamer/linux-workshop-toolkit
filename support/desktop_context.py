@@ -82,12 +82,16 @@ def validate(data):
     return paths, checked(to, True) if to is not None else ""
 
 
-def launch(root, app, *, mode, paths=(), destination=None, selection=None, quick=False):
+def compact_window(request):
+    return request is not None and request.get("full_window") is not True
+
+
+def launch(root, app, *, mode, paths=(), destination=None, selection=None, quick=False, full_window=False):
     import tempfile
     payload = {"app": app, "mode": mode,
                "sources": selection if selection is not None else take(paths) if paths else [],
                "destination": snapshot(destination, True) if destination else None,
-               "quick": quick is True}
+               "quick": quick is True, "full_window": full_window is True}
     validate(payload)
     parent = config_path("context").parent
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)

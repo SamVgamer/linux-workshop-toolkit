@@ -105,12 +105,14 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
     desktop_name=desktop.SORT if sorter else desktop.COPY
     config_path=settings_path().with_name("super-sort.json") if sorter else settings_path()
     settings=load_settings(config_path)
+    compact=desktop_context.compact_window(context)
     sources=[]
     state={"run":None,"timer":None,"chooser":None,"close_after":False,"dialog":None,
            "shown_conflict":None,"result":None,"preview":None,"preview_timer":None}
     win=Gtk.ApplicationWindow(application=app)
     win.set_title(app_name)
-    suite_layout.size_window(win,Gdk,(1080,920) if sorter else (1000,880))
+    full_size=(1080,920) if sorter else (1000,880)
+    suite_layout.size_window(win,Gdk,suite_layout.CONTEXT_REVIEW_SIZE if compact else full_size)
     Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(root/"assets"))
     win.set_icon_name(app_id)
     css=Gtk.CssProvider()
@@ -125,7 +127,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
     header=Gtk.HeaderBar()
     title=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
     title.append(Gtk.Label(label=app_name,css_classes=["heading"]))
-    title.append(Gtk.Label(label="Linux Workshop Toolkit Suite",css_classes=["dim-label","caption"]))
+    if not compact:
+        title.append(Gtk.Label(label="Linux Workshop Toolkit Suite",css_classes=["dim-label","caption"]))
     header.set_title_widget(title)
     win.set_titlebar(header)
 
@@ -166,8 +169,15 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
     version.set_hexpand(True)
     footer.append(version)
     footer.append(text("Rule-based file organisation" if sorter else "Verified file transfer",dim=True))
-    outer.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-    outer.append(footer)
+    if not compact:
+        outer.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        outer.append(footer)
+
+    def show_page(name, size=suite_layout.CONTEXT_REVIEW_SIZE):
+        stack.set_visible_child_name(name)
+        if compact:
+            suite_layout.size_window(win,Gdk,size)
+
 
     page_actions={}
     def page(name):
@@ -341,9 +351,9 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         page_actions["preview"].append(preview_actions)
 
     progress_page=page("progress")
-    status=text("Scanning","title-1")
+    status=text("Scanning","title-3" if compact else "title-1")
     progress_page.append(status)
-    totals=text("0 B of 0 B","title-2")
+    totals=text("0 B of 0 B","heading" if compact else "title-2")
     progress_page.append(totals)
     bar=Gtk.ProgressBar(show_text=True)
     bar.add_css_class("sc-progress")
@@ -363,9 +373,16 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         panel.append(value)
         metrics.append(panel)
     progress_page.append(metrics)
+    metrics.set_visible(not compact)
+    compact_metrics=text("",dim=True)
+    if compact:
+        progress_page.append(compact_metrics)
     moved_panel.get_parent().set_visible(False)
     current=text("",dim=True)
     current.set_selectable(True)
+    if compact:
+        current.set_wrap(False)
+        current.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
     progress_page.append(current)
     conflict_box=box(10)
     conflict_box.set_visible(False)
@@ -402,6 +419,9 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         state["shown_conflict"]=conflict
         clear(conflict_box)
         conflict_box.set_visible(conflict is not None)
+        if compact:
+            size=suite_layout.CONTEXT_DETAILS_SIZE if conflict else suite_layout.CONTEXT_PROGRESS_SIZE
+            suite_layout.size_window(win,Gdk,size)
         if not conflict:
             return
         conflict_box.add_css_class("sc-card")
@@ -441,10 +461,22 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
     def show_result(data):
         clear(result_body)
         status_text,ok=result_status(data,state["run"].move)
-        banner=text(status_text,"title-1")
+        banner=text(status_text,"title-3" if compact else "title-1")
         banner.set_xalign(.5)
         banner.add_css_class("sc-success" if ok else "sc-warning")
         result_body.append(banner)
+        report=result_body
+        if compact:
+            result_body.append(text(
+                f'{data["done"]-data["skipped"]:,} files transferred • {size_text(data["copied"])} • {duration_text(data["elapsed"])}'))
+            details=Gtk.Expander(label="Transfer details",expanded=not ok)
+            report=box(8)
+            details.set_child(report)
+            result_body.append(details)
+            def resize_details(widget,_property):
+                size=suite_layout.CONTEXT_DETAILS_SIZE if widget.get_expanded() else suite_layout.CONTEXT_PROGRESS_SIZE
+                suite_layout.size_window(win,Gdk,size)
+            details.connect("notify::expanded",resize_details)
         summary=Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE,homogeneous=True,min_children_per_line=1,max_children_per_line=2,column_spacing=18,row_spacing=3)
         summary.add_css_class("sc-card")
         rows=[("Transferred",size_text(data["copied"])),
@@ -471,27 +503,33 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
             line.append(label)
             line.append(text(value,"heading"))
             summary.append(line)
-        result_body.append(summary)
+        report.append(summary)
         if data["unsupported_permissions"]:
-            result_body.append(text(
+            report.append(text(
                 f'{data["unsupported_permissions"]:,} file(s): destination does not support setting Unix permissions. '
                 "File contents are unaffected by this metadata limitation. Details are retained in the log.",dim=True))
         if data["metadata_warnings"]>data["unsupported_permissions"]:
-            result_body.append(text("Other permissions or timestamps could not be preserved. See the transfer log for the affected files.",dim=True))
+            report.append(text("Other permissions or timestamps could not be preserved. See the transfer log for the affected files.",dim=True))
         if data["reason"]:
             reason=text(transfer.readable(data["reason"]))
             reason.set_selectable(True)
-            result_body.append(reason)
+            report.append(reason)
         log_label=text("Transfer log: "+str(state["run"].log),dim=True)
         log_label.set_selectable(True)
-        result_body.append(log_label)
+        report.append(log_label)
         clear(page_actions["result"])
         actions=row()
         actions.append(button("Open destination",lambda _:reveal(state["run"].destination)))
-        actions.append(button("Open log folder",lambda _:reveal(state["run"].log.parent)))
-        actions.append(button("New sort" if sorter else "New transfer",lambda _:stack.set_visible_child_name("config"),True))
+        logs=button("Open log folder",lambda _:reveal(state["run"].log.parent))
+        if compact:
+            logs.set_halign(Gtk.Align.START)
+            report.append(logs)
+            actions.append(button("Close",lambda _:win.close(),True))
+        else:
+            actions.append(logs)
+            actions.append(button("New sort" if sorter else "New transfer",lambda _:show_page("config"),True))
         page_actions["result"].append(actions)
-        stack.set_visible_child_name("result")
+        show_page("result",suite_layout.CONTEXT_PROGRESS_SIZE if ok else suite_layout.CONTEXT_DETAILS_SIZE)
 
     def tick():
         run=state["run"]
@@ -521,11 +559,15 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         moved_panel.get_parent().set_visible(run.move)
         values["workers"].set_text(f'{data["active_workers"]} / {data["workers"]}')
         values["moved"].set_text(f'{data["moved_files"]:,} files')
+        if compact:
+            files=f'{data["scanned"]:,} files found' if scanning else f'{values["files"].get_text()} files'
+            compact_metrics.set_text(f'{files} • {values["rate"].get_text()} • {values["eta"].get_text()}')
         current.set_text("Current: "+data["current"] if data["current"] else "")
         note.set_text("Stopping after the current safe cleanup…" if data["cancelled"] and not run.finished.is_set() else
                       "Move verifies each destination file before removing its original." if run.move else
                       "Verification rereads the destination file before publication." if run.verify else
                       "Checksum verification is disabled for this job.")
+        note.set_visible(not compact or (data["cancelled"] and not run.finished.is_set()))
         pause.set_label("Resume" if data["paused"] else "Pause")
         pause.set_sensitive(not data["conflict"] and not data["cancelled"])
         cancel.set_sensitive(not data["cancelled"])
@@ -624,12 +666,12 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
             state.update(run=run,shown_conflict=None,result=None,close_after=False)
             clear(conflict_box)
             conflict_box.set_visible(False)
-            stack.set_visible_child_name("progress")
+            show_page("progress",suite_layout.CONTEXT_PROGRESS_SIZE)
             run.start()
             prefs_button.set_sensitive(False)
             state["timer"]=GLib.timeout_add(250,tick)
         except (OSError,ValueError,RuntimeError) as error:
-            stack.set_visible_child_name("config")
+            show_page("config")
             config_error.set_text(transfer.readable(error))
 
     def begin_preview():
@@ -654,7 +696,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         preview_back.set_label("Cancel scan")
         preview_back.set_sensitive(True)
         preview_apply.set_sensitive(False)
-        stack.set_visible_child_name("preview")
+        show_page("preview")
 
         def checkpoint():
             if job["cancel"].is_set():
@@ -682,7 +724,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
             preview_back.set_label("Back to setup")
             if job["cancel"].is_set():
                 state["preview"]=None
-                stack.set_visible_child_name("config")
+                show_page("config")
                 return False
             if job["error"]:
                 preview_summary.set_text("Preview failed: "+transfer.readable(job["error"]))
@@ -716,7 +758,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
                 preview_summary.set_text("Cancelling scan…")
             else:
                 state["preview"]=None
-                stack.set_visible_child_name("config")
+                show_page("config")
         def apply_preview(_):
             job=state["preview"]
             if job and job["done"].is_set() and job["plan"] is not None and job["plan"].files:
@@ -762,7 +804,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         dialog.present()
         return True
     win.connect("close-request",close_requested)
-    stack.set_visible_child_name("config")
+    show_page("config")
     if context:
         initial,target=desktop_context.validate(context)
         destination.set_text(target)
@@ -779,7 +821,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         controls.update(preview_apply=preview_apply,preview_back=preview_back,recursive=recursive,profile=get_profile)
     if (context and not sorter and context.get("quick") and context["mode"]=="copy"
             and target and preferences_allow_quick(settings)):
-        GLib.idle_add(lambda: (begin(None),False)[1])
+        begin(None)
     return win,controls
 
 

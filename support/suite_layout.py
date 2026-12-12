@@ -1,6 +1,11 @@
 """Monitor-aware initial sizing for suite windows (logical pixels)."""
 
 
+CONTEXT_REVIEW_SIZE=(580,560)
+CONTEXT_PROGRESS_SIZE=(490,235)
+CONTEXT_DETAILS_SIZE=(550,440)
+
+
 def preferred_size(displays,desired=(1080,880)):
     # GTK4/Wayland does not expose a reliable global work area. Leave
     # clearance for shell panels and window decorations and accommodate

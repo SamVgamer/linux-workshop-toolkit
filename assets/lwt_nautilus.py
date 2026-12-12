@@ -130,7 +130,7 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
                             ROOT, app, mode="extract", paths=paths, destination=parent)
                     actions["Extract to…"] = lambda app=app: context.launch(ROOT, app, mode="extract", paths=paths)
             actions["Open in app"] = lambda app=app, mode=mode: context.launch(
-                ROOT, app, mode=mode, paths=paths, destination=destination if not paths else None)
+                ROOT, app, mode=mode, paths=paths, destination=destination if not paths else None, full_window=True)
             menu = Nautilus.Menu()
             for label, action in actions.items():
                 menu.append_item(self.item(app, label, action))

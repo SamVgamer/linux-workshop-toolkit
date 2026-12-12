@@ -157,13 +157,16 @@ def run_standalone(app_id, name, create_window, root):
             except SystemExit as error:
                 return error.code
             existing = application.get_active_window()
-            if not args.context and existing is not None:
-                existing.present()
-                return 0
+            if not args.context:
+                for window in application.get_windows():
+                    if not getattr(window, "lwt_compact_job", False) and not isinstance(window, Gtk.Dialog):
+                        window.present()
+                        return 0
             try:
                 payload = desktop_context.load(name, args.context) if args.context else None
                 window, _controls = create_window(application, Gtk, GLib, Gio, Gdk, Pango,
                                                   root=root, request=payload)
+                window.lwt_compact_job = desktop_context.compact_window(payload)
                 window.present()
             except (ValueError, OSError, RuntimeError, GLib.Error) as error:
                 if not args.context:
