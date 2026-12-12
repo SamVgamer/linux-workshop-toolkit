@@ -28,7 +28,7 @@ Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+).
 ## Shared desktop integration rules
 
 - All apps have independent notification settings; applicable Super apps have independent Nautilus menu toggles and configurable context defaults. Native notifications are best-effort and must never change operation outcomes.
-- Context-menu entry points must use the existing safety gates, preserve normal clipboard behavior, validate source/destination identity, and default to review. Quick start must not bypass mandatory confirmations or previews.
+- Context-menu entry points use exact selected-item URIs and treat the background as a destination. Preserve normal clipboard behavior and validate source and destination identity. A saved and enabled app-specific context profile authorizes direct execution with the chosen options. Sort scans and checks the selected roots and destination before publishing. Normal workspace reviews and mandatory Move confirmation remain in place.
 - Future Super apps inherit shared desktop integration. Installer, repair, uninstall and channel downgrade must safely manage only owned integration files and preserve user settings.
 - Archive features must preserve originals by default, verify outputs, guard extraction against traversal, unsafe links/special files, resource abuse and overwrites; do not expose passwords or private file data.
 - Approved v1.2 scope authorizes full implementation and validated alpha publication without additional intermediate permission. Stable promotion requires separate agreement.

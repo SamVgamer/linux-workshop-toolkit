@@ -241,18 +241,20 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         source_summary.set_text(f"{len(sources)} selected source"+("s" if len(sources)!=1 else "") if sources else "No sources selected")
         start.set_sensitive(bool(sources and destination.get_text().strip()))
 
-    def chooser(title,action,multiple,callback):
+    def chooser(title,action,multiple,callback,dismiss=None):
         if state["chooser"] is not None:
             return
         dialog=Gtk.FileChooserNative.new(title,win,action,"Select","Cancel")
         dialog.set_select_multiple(multiple)
         state["chooser"]=dialog
         def response(obj,code):
+            state["chooser"]=None
             if code==Gtk.ResponseType.ACCEPT:
                 model=obj.get_files()
                 paths=[model.get_item(i).get_path() for i in range(model.get_n_items())]
                 callback([p for p in paths if p is not None])
-            state["chooser"]=None
+            elif dismiss is not None:
+                dismiss()
             obj.destroy()
         dialog.connect("response",response)
         dialog.show()
@@ -320,7 +322,32 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
     page_actions["config"].append(start)
     destination.connect("changed",lambda _:start.set_sensitive(bool(sources and destination.get_text().strip())))
     copy_verify=[verify.get_active()]
-    prefs_button=desktop.settings_button(Gtk,win,desktop_name,lambda: save_settings(current_settings(operation.get_selected()==1),config_path))
+    def context_fields(sort_profiles=None):
+        fields=desktop.context_profile_fields()
+        fields.update(policy=("File conflicts","keep_all",dict(zip(policies,descriptions))),
+                      verify=("Verify copies with SHA-256",True),
+                      skip_identical=("Skip identical files on conflicts",False),
+                      workers=("Concurrent files",4,range(1,33)))
+        if sorter:
+            choices=sort_profiles if sort_profiles is not None else [sorter.rules.DEFAULT,*sorter.rules.load_profiles()]
+            fields.update(profile=("Sorting profile",sorter.rules.DEFAULT.name,{p.name:p.name for p in choices}),
+                          recursive=("Include subfolders",True))
+        return fields
+
+    def edit_profile(parent):
+        try:
+            fields=context_fields()
+            desktop.edit_context_profile(Gtk,parent,desktop_name,fields,current_settings(operation.get_selected()==1),
+                                         lambda values:desktop.validated_context_profile(fields,values))
+        except (OSError,ValueError,TypeError) as error:
+            issue=Gtk.MessageDialog(transient_for=parent,modal=True,buttons=Gtk.ButtonsType.CLOSE,
+                                    text="Could not load context menu profile")
+            issue.set_property("secondary-text",str(error))
+            issue.connect("response",lambda obj,_answer:obj.destroy())
+            issue.present()
+
+    prefs_button=desktop.settings_button(Gtk,win,desktop_name,
+        lambda: save_settings(current_settings(operation.get_selected()==1),config_path),edit_profile)
     header.pack_end(prefs_button)
     def operation_changed(*_):
         moving=operation.get_selected()==1
@@ -602,6 +629,9 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
             dialog.set_property("secondary-text","Verified originals will be removed after successful destination writes. Skipped and failed files remain at the source. Do not edit the selected files during transfer. Ownership, ACLs, extended attributes and hardlink relationships are not preserved. Permissions or timestamps unsupported by the destination may be lost and will be logged as warnings.")
             dialog.add_button("Cancel",Gtk.ResponseType.CANCEL)
             dialog.add_button("Start move",Gtk.ResponseType.ACCEPT)
+            if job and job.get("context"):
+                dialog.set_property("secondary-text",
+                    "SHA-256 verification is required before removing originals. Skipped and failed files remain at the source.")
             dialog.set_default_response(Gtk.ResponseType.CANCEL)
             state["dialog"]=dialog
             def response(obj,answer):
@@ -609,6 +639,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
                 obj.destroy()
                 if answer==Gtk.ResponseType.ACCEPT:
                     launch_transfer(True,job)
+                elif job and job.get("context"):
+                    win.close()
             dialog.connect("response",response)
             dialog.present()
         else:
@@ -644,7 +676,30 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
         config_error.set_text("")
         try:
             planner=None
-            if sorter:
+            direct=bool(job and job.get("context"))
+            if direct:
+                paths,target,selected=job["inputs"]
+                records=job["source_records"]
+                target_record=job["destination"]
+                def planner(paths,target,checkpoint,on_scan,move=False):
+                    # Check the exact Files selection on the worker before
+                    # and after the scan, before the transfer can publish.
+                    for record in records:
+                        checkpoint()
+                        desktop_context.checked(record)
+                    desktop_context.checked(target_record,True)
+                    if sorter:
+                        plan=sorter.rules.sort_plan(job["profile"],selected["recursive"],
+                                                    paths,target,checkpoint,on_scan,move)
+                    else:
+                        plan=transfer.build_plan(paths,target,checkpoint,on_scan,move)
+                    for record in records:
+                        checkpoint()
+                        desktop_context.checked(record)
+                    desktop_context.checked(target_record,True)
+                    return plan
+                log=transfer.log_path(paths,target,kind="sort" if sorter else "copy")
+            elif sorter:
                 if job is None or job.get("plan") is None:
                     raise ValueError("Generate a sorting preview first.")
                 paths,target,selected=job["inputs"]
@@ -657,7 +712,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
                 # Avoid modifying a selected source settings file or a
                 # settings directory contained in a source tree.
                 settings_file=config_path.resolve()
-                if not any(settings_file==p or p in settings_file.parents for p in
+                if not direct and not any(settings_file==p or p in settings_file.parents for p in
                            (Path(raw).resolve() for raw in paths)):
                     save_settings(selected,config_path)
             except (OSError,ValueError) as error:
@@ -666,6 +721,8 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
             state.update(run=run,shown_conflict=None,result=None,close_after=False)
             clear(conflict_box)
             conflict_box.set_visible(False)
+            bar.set_visible(True)
+            control_row.set_visible(True)
             show_page("progress",suite_layout.CONTEXT_PROGRESS_SIZE)
             run.start()
             prefs_button.set_sensitive(False)
@@ -808,7 +865,7 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
     if context:
         initial,target=desktop_context.validate(context)
         destination.set_text(target)
-        if context["mode"]=="move":
+        if context["mode"] in ("move","move-sort"):
             operation.set_selected(1)
     if initial:
         add_paths(initial)
@@ -819,8 +876,67 @@ def create_window(app,Gtk,GLib,Gio,Gdk,Pango,root=ROOT,initial=None,sorter=None,
                 "workers":workers,"pause":pause,"totals":totals,"bar":bar,"values":values,"page_actions":page_actions}
     if sorter:
         controls.update(preview_apply=preview_apply,preview_back=preview_back,recursive=recursive,profile=get_profile)
-    if (context and not sorter and context.get("quick") and context["mode"]=="copy"
-            and target and preferences_allow_quick(settings)):
+    def profile_error(error):
+        show_page("config")
+        config_error.set_text(transfer.readable(error))
+
+    def run_context_profile(raw):
+        try:
+            available=[sorter.rules.DEFAULT,*sorter.rules.load_profiles()] if sorter else None
+            selected=desktop.validated_context_profile(context_fields(available),raw)
+            paths,_target=desktop_context.validate(context)
+            if not paths:
+                raise ValueError("Select source files or folders in Files.")
+            moving=context["mode"] in ("move","move-sort")
+            profile=None
+            if sorter:
+                profile=next((p for p in available if p.name==selected["profile"]),None)
+                if profile is None:
+                    raise ValueError("Choose an available sorting profile in Settings.")
+            target=desktop_context.destination_for_job(context,selected,paths)
+        except (OSError,ValueError,TypeError) as error:
+            profile_error(error)
+            return
+
+        def start_at(path):
+            try:
+                records=context["sources"]
+                for record in records:
+                    desktop_context.checked(record)
+                dest=context.get("destination") or desktop_context.snapshot(path,True)
+                target=Path(desktop_context.checked(dest,True))
+                job={"context":True,"inputs":(paths,target,selected),"profile":profile,
+                     "source_records":records,"destination":dest}
+                confirm_transfer(moving,job)
+            except (OSError,ValueError) as error:
+                profile_error(error)
+
+        def pick_or_start():
+            if target:
+                start_at(target)
+            else:
+                chooser("Select destination",Gtk.FileChooserAction.SELECT_FOLDER,False,
+                        lambda paths:start_at(paths[0]) if paths else profile_error(
+                            "Choose a destination on a mounted filesystem."),win.close)
+            return False
+
+        status.set_text("Ready to move" if target and moving else
+                        "Preparing files…" if target else "Choose destination")
+        totals.set_text(f"{len(paths)} selected source(s)")
+        bar.set_visible(False)
+        control_row.set_visible(False)
+        show_page("progress",suite_layout.CONTEXT_PROGRESS_SIZE)
+        if target and not moving:
+            start_at(target)
+        else:
+            GLib.idle_add(pick_or_start)
+
+    profile=desktop_context.job_profile(desktop_name,context)
+    if profile is not None:
+        run_context_profile(profile)
+    elif (context and not sorter and context.get("quick") and context["mode"]=="copy"
+            and target and preferences_allow_quick(settings)
+            and not desktop_context.profile_path(desktop_name).exists()):
         begin(None)
     return win,controls
 

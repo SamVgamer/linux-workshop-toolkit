@@ -83,7 +83,7 @@ def notify(app, Gio, name, event, message, key="result"):
         pass
 
 
-def settings_button(Gtk, window, name, extra=None):
+def settings_button(Gtk, window, name, extra=None, edit_profile=None):
     button = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Settings")
 
     def open_settings(_button):
@@ -98,12 +98,16 @@ def settings_button(Gtk, window, name, extra=None):
         labels = {"notifications": "Desktop notifications", **EVENTS}
         if name != WORKSHOP:
             labels["nautilus"] = "Show menus in Nautilus"
-        if name == COPY:
+        if name == COPY and edit_profile is None:
             labels["quick_start"] = "Quick start for “Paste here” copies with Keep All"
         controls = {}
         for key, label in labels.items():
             controls[key] = Gtk.CheckButton(label=label, active=current[key])
             contents.append(controls[key])
+        if edit_profile is not None:
+            profile = Gtk.Button(label="Context Menu Profile…", halign=Gtk.Align.START)
+            profile.connect("clicked", lambda _: edit_profile(dialog))
+            contents.append(profile)
         if extra is not None:
             contents.append(Gtk.Separator())
             contents.append(Gtk.Label(label="Save the current setup as defaults.", xalign=0))
@@ -127,6 +131,134 @@ def settings_button(Gtk, window, name, extra=None):
 
     button.connect("clicked", open_settings)
     return button
+
+
+def context_profile_fields(destination_title="Default destination (optional)"):
+    return {
+        "enabled": ("Run Files actions with this profile", True),
+        "destination": (destination_title, ""),
+    }
+
+
+def validated_context_profile(fields, values):
+    result = {}
+    for key, (label, default, *choices) in fields.items():
+        value = values.get(key, default)
+        if (type(value) is not type(default) or
+                isinstance(value, str) and ("\0" in value or len(value) > 4096)):
+            raise ValueError("Invalid context profile value for " + label)
+        if choices:
+            allowed = choices[0]
+            if value not in allowed:
+                raise ValueError("Context profile selection unavailable for " + label)
+        result[key] = value
+    return result
+
+
+def edit_context_profile(Gtk, parent, name, fields, initial, validate, presets=None):
+    from desktop_context import profile_path
+    path = profile_path(name)
+    stored = read_json(path)
+    values = {key: initial[key] for key in fields if key in initial}
+    if isinstance(stored, dict):
+        values.update(stored)
+    dialog = Gtk.Dialog(title=NAMES[name] + " Context Menu Profile", transient_for=parent, modal=True)
+    dialog.set_default_size(540, 510)
+    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    dialog.add_button("Save profile", Gtk.ResponseType.ACCEPT)
+    scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+    area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    for side in ("top", "bottom", "start", "end"):
+        getattr(area, "set_margin_" + side)(12)
+    scroller.set_child(area)
+    dialog.get_content_area().append(scroller)
+    widgets = {}
+    folder_picker = None
+    if presets:
+        names = list(presets)
+        picker = Gtk.DropDown.new_from_strings(["Load a compression preset…", *names])
+        area.append(picker)
+
+        def apply_preset(widget, _param):
+            selected = widget.get_selected()
+            if selected:
+                for key, value in presets[names[selected-1]].items():
+                    widgets[key][2](value)
+                widget.set_selected(0)
+
+        picker.connect("notify::selected", apply_preset)
+    for key, (label, default, *choices) in fields.items():
+        value = values.get(key, default)
+        if type(value) is not type(default):
+            value = default
+        if type(default) is bool:
+            widget = Gtk.CheckButton(label=label)
+            get, set_value = widget.get_active, widget.set_active
+        else:
+            area.append(Gtk.Label(label=label, xalign=0, wrap=True))
+            if choices and isinstance(choices[0], range):
+                allowed = choices[0]
+                widget = Gtk.SpinButton.new_with_range(allowed.start, allowed.stop-1, 1)
+                get, set_value = widget.get_value_as_int, widget.set_value
+            elif choices:
+                keys = list(choices[0])
+                widget = Gtk.DropDown.new_from_strings(list(choices[0].values()))
+                get = lambda w=widget, keys=keys: keys[w.get_selected()]
+                set_value = lambda v, w=widget, keys=keys: w.set_selected(keys.index(v) if v in keys else 0)
+            else:
+                widget = Gtk.Entry(hexpand=True)
+                get, set_value = widget.get_text, widget.set_text
+        set_value(value)
+        widgets[key] = (widget, get, set_value)
+        if key == "destination":
+            row = Gtk.Box(spacing=6)
+            row.append(widget)
+            choose = Gtk.Button(label="Browse…")
+
+            def browse(_button):
+                nonlocal folder_picker
+                if folder_picker is not None:
+                    return
+                folder_picker = Gtk.FileChooserNative.new("Select default destination", dialog,
+                                                          Gtk.FileChooserAction.SELECT_FOLDER, "Select", "Cancel")
+                def chosen(obj, result):
+                    nonlocal folder_picker
+                    folder_picker = None
+                    folder = obj.get_file()
+                    if result == Gtk.ResponseType.ACCEPT and folder is not None and folder.get_path():
+                        widgets["destination"][2](folder.get_path())
+                    obj.destroy()
+                folder_picker.connect("response", chosen)
+                folder_picker.show()
+
+            choose.connect("clicked", browse)
+            row.append(choose)
+            area.append(row)
+        else:
+            area.append(widget)
+    hint = Gtk.Label(label="A destination chosen in Files takes precedence. An empty default lets you pick a folder when needed.",
+                     xalign=0, wrap=True, css_classes=["dim-label"])
+    area.append(hint)
+    issue = Gtk.Label(xalign=0, wrap=True, css_classes=["error"])
+    dialog.get_content_area().append(issue)
+
+    def response(widget, code):
+        if code == Gtk.ResponseType.ACCEPT:
+            try:
+                profile = validate({key: item[1]() for key, item in widgets.items()})
+                if profile["destination"]:
+                    from desktop_context import snapshot
+                    profile["destination"] = snapshot(profile["destination"], True)[0]
+                write_json(path, profile)
+            except (OSError, ValueError) as error:
+                issue.set_text(str(error))
+                return
+        if folder_picker is not None:
+            folder_picker.destroy()
+        widget.destroy()
+
+    dialog.connect("response", response)
+    dialog.present()
 
 
 def run_standalone(app_id, name, create_window, root):

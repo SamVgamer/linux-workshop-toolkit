@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.3-alpha (development)
+
+- Use the exact selected items for file manager source actions and reserve folder-background menus for destination actions.
+- Add independent Context Menu Profiles for Super Copy, Super Sort and Super Compress, with direct compact jobs and destination selection when needed.
+- Add Move and Sort actions with confirmation and mandatory SHA-256 verification before removing each original.
+
 ## 1.2.2-alpha (development)
 
 - Use compact review, progress and result windows for Nautilus jobs in Super Copy, Super Sort and Super Compress. Keep detailed results, logs and job controls accessible.

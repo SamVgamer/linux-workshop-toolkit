@@ -369,8 +369,11 @@ class NautilusProviderTests(ArchiveFixture):
             def __init__(self, path):
                 self.path = path
 
+            def get_uri(self):
+                return Gio.File.new_for_path(str(self.path)).get_uri()
+
             def get_location(self):
-                return Gio.File.new_for_path(str(self.path))
+                return Gio.File.new_for_path(str(self.path.parent))
 
             def is_directory(self):
                 return self.path.is_dir()
@@ -384,7 +387,8 @@ class NautilusProviderTests(ArchiveFixture):
 
         with patch.object(context, "launch") as launch:
             provider = extension.WorkshopToolkitMenus()
-            source = self.src/"space ü.txt"
+            source = self.src/"Selected"
+            source.mkdir()
             items = item_map(provider.get_file_items([File(source)]))
             copy_items = item_map(items["Super Copy"].props.menu.get_items())
             copy_items["Cut/Move"].activate()
@@ -394,6 +398,26 @@ class NautilusProviderTests(ArchiveFixture):
             self.assertEqual(request["mode"], "move")
             self.assertEqual(request["destination"], str(self.target))
             self.assertFalse(request["quick"])
+            self.assertTrue(request["profile_job"])
+            self.assertEqual(context.validate({"sources": request["selection"]})[0], [str(source)])
+            background_copy = item_map(menu["Super Copy"].props.menu.get_items())
+            self.assertNotIn("Copy", background_copy)
+            self.assertNotIn("Cut/Move", background_copy)
+            background_compress = item_map(menu["Super Compress"].props.menu.get_items())
+            self.assertNotIn("Compress…", background_compress)
+            self.assertNotIn("Sort to…", item_map(menu["Super Sort"].props.menu.get_items()))
+            item_map(items["Super Compress"].props.menu.get_items())["Compress…"].activate()
+            self.assertEqual(launch.call_args.kwargs["paths"], [str(source)])
+            self.assertTrue(launch.call_args.kwargs["profile_job"])
+            sort_items = item_map(items["Super Sort"].props.menu.get_items())
+            sort_items["Move and Sort to…"].activate()
+            self.assertEqual(launch.call_args.kwargs["mode"], "move-sort")
+            sort_items["Select for moving and sorting"].activate()
+            menu = item_map(provider.get_background_items(File(self.target)))
+            sort_dest = item_map(menu["Super Sort"].props.menu.get_items())
+            sort_dest["Move and Sort here"].activate()
+            self.assertEqual(launch.call_args.kwargs["mode"], "move-sort")
+            self.assertEqual(launch.call_args.kwargs["selection"], context.take([str(source)]))
             copy_items["Open in app"].activate()
             self.assertTrue(launch.call_args.kwargs["full_window"])
             desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"), {"nautilus": False})
@@ -501,6 +525,112 @@ class ArchiveGtkTests(ArchiveFixture):
         self.assertLessEqual(window.get_width(), 620)
         self.assertFalse(controls["setup_scroll"].get_visible())
         self.assertTrue((self.expanded/"sample"/"source"/"space ü.txt").exists())
+
+    def test_context_profile_editor_saves_its_own_settings(self):
+        import super_copy
+        window,_controls=self.context_window(super_copy.create_window)
+        from gi.repository import Gtk
+        fields=desktop.context_profile_fields()
+        fields["workers"]=("Concurrent files",4,range(1,33))
+        desktop.edit_context_profile(Gtk,window,desktop.COPY,fields,{"workers":9},
+                                     lambda values:desktop.validated_context_profile(fields,values))
+        dialog=next(w for w in Gtk.Window.list_toplevels() if w.get_transient_for()==window)
+        dialog.response(Gtk.ResponseType.ACCEPT)
+        self.assertEqual(desktop.read_json(context.profile_path(desktop.COPY)),
+                         {"enabled":True,"destination":"","workers":9})
+        self.assertIsNone(desktop.read_json(desktop.config_path(desktop.COPY)))
+
+    def test_copy_profile_keeps_exact_folder_and_regular_settings(self):
+        import super_copy
+        folder = self.src/"Screenshots"
+        folder.mkdir()
+        (folder/"shot.txt").write_text("screenshot fixture")
+        settings = desktop.config_path(desktop.COPY)
+        desktop.write_json(settings, {"workers":2,"verify":True})
+        desktop.write_json(context.profile_path(desktop.COPY),
+                           {"enabled":True,"destination":str(self.expanded),
+                            "workers":7,"verify":False,"policy":"skip"})
+        window, controls = self.context_window(
+            super_copy.create_window,
+            context=self.request("copy",folder,self.target,profile_job=True))
+        run = controls["state"]["run"]
+        self.assertIsNotNone(run)
+        self.assertFalse(run.verify)
+        self.assertEqual(run.requested_workers,7)
+        self.assertEqual(run.policy,"skip")
+        self.wait_for(lambda: controls["stack"].get_visible_child_name() == "result")
+        self.assertLessEqual(window.get_height(),340)
+        self.assertEqual(list(self.target.iterdir()), [self.target/"Screenshots"])
+        self.assertEqual((self.target/"Screenshots"/"shot.txt").read_text(), "screenshot fixture")
+        self.assertEqual(list(self.expanded.iterdir()), [])
+        self.assertEqual(desktop.read_json(settings), {"workers":2,"verify":True})
+
+    def test_sort_profile_starts_directly_with_saved_rules(self):
+        import super_copy
+        import super_sort
+        rule=super_sort.rules.clean_rule("extension","txt","Notes")
+        profile=super_sort.rules.clean_profile("My destination",[rule])
+        super_sort.rules.save_profiles([profile])
+        desktop.write_json(context.profile_path(desktop.SORT),
+                           {"enabled":True,"profile":profile.name,"workers":3})
+        source=self.src/"space ü.txt"
+        _window, controls=self.context_window(super_copy.create_window,sorter=super_sort,
+            context=self.request("sort",source,self.target,profile_job=True))
+        self.assertIsNotNone(controls["state"]["run"])
+        self.assertIsNone(controls["state"]["preview"])
+        self.wait_for(lambda: controls["stack"].get_visible_child_name()=="result")
+        self.assertEqual((self.target/"Notes"/source.name).read_bytes(),source.read_bytes())
+
+    def test_move_and_sort_profile_keeps_confirmation_and_verification(self):
+        import super_copy
+        import super_sort
+        desktop.write_json(context.profile_path(desktop.SORT), {"enabled":True,"verify":False})
+        source=self.src/"space ü.txt"
+        _window, controls=self.context_window(super_copy.create_window,sorter=super_sort,
+            context=self.request("move-sort",source,self.target,profile_job=True))
+        self.wait_for(lambda: controls["state"]["dialog"] is not None)
+        self.assertIsNone(controls["state"]["preview"])
+        self.assertIsNone(controls["state"]["run"])
+        self.assertTrue(source.exists())
+        from gi.repository import Gtk
+        controls["state"]["dialog"].response(Gtk.ResponseType.ACCEPT)
+        self.wait_for(lambda: controls["stack"].get_visible_child_name()=="result")
+        self.assertTrue(controls["state"]["run"].verify)
+        self.assertFalse(source.exists())
+        self.assertEqual(len(list(self.target.rglob(source.name))),1)
+
+    def test_profile_without_destination_opens_only_folder_picker(self):
+        import super_copy
+        desktop.write_json(context.profile_path(desktop.COPY), {"enabled":True})
+        request={"mode":"copy","sources":context.take([str(self.src)]),"profile_job":True}
+        window, controls=self.context_window(super_copy.create_window,context=request)
+        self.wait_for(lambda: controls["state"]["chooser"] is not None)
+        self.assertEqual(controls["stack"].get_visible_child_name(),"progress")
+        self.assertFalse(controls["bar"].get_visible())
+        self.assertIsNone(controls["state"]["run"])
+        from gi.repository import Gtk
+        controls["state"]["chooser"].emit("response",Gtk.ResponseType.CANCEL)
+        self.wait_for(lambda: not window.get_visible())
+        self.assertTrue(self.src.exists())
+
+    def test_compression_profile_starts_directly_beside_selected_folder(self):
+        import super_compress
+        desktop.write_json(context.profile_path(desktop.COMPRESS),
+                           {"enabled":True,"format":"tar.gz","level":3,"threads":2,"jobs":1,
+                            "verify":True,"alongside":True})
+        folder=self.src/"Selected"
+        folder.mkdir()
+        (folder/"content.txt").write_text("selected data")
+        request={"mode":"compress","sources":context.take([str(folder)]),"profile_job":True}
+        _window, controls=self.context_window(super_compress.create_window,request=request)
+        self.assertFalse(controls["setup_scroll"].get_visible())
+        self.assertIsNotNone(controls["state"]["batch"])
+        self.wait_for(lambda: controls["message"].get_text().startswith("Completed"))
+        self.assertEqual(controls["state"]["batch"].jobs[0]["options"]["level"],3)
+        self.assertEqual([m.parts for m in archive.inspect_archive(self.src/"Selected.tar.gz",None,noop,noop,verify=True)],
+                         [("Selected",),("Selected","content.txt")])
+        self.assertTrue((folder/"content.txt").exists())
+        self.assertIsNone(desktop.read_json(desktop.config_path(desktop.COMPRESS)))
 
     def test_archive_app_runs_and_browses(self):
         import gi

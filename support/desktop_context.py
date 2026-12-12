@@ -12,7 +12,7 @@ MAX_SELECTION = 2048
 MAX_REQUEST = 1024 * 1024
 MAX_AGE = 86400
 COMMANDS = {COPY: "SuperCopy", SORT: "SuperSort", COMPRESS: "SuperCompress"}
-MODES = {COPY: ("copy", "move"), SORT: ("sort",), COMPRESS: ("compress", "extract")}
+MODES = {COPY: ("copy", "move"), SORT: ("sort", "move-sort"), COMPRESS: ("compress", "extract")}
 
 
 def snapshot(path, directory=False):
@@ -86,12 +86,37 @@ def compact_window(request):
     return request is not None and request.get("full_window") is not True
 
 
-def launch(root, app, *, mode, paths=(), destination=None, selection=None, quick=False, full_window=False):
+def profile_path(app):
+    return config_path(app + "-context-profile")
+
+
+def job_profile(app, request):
+    if not compact_window(request) or request.get("profile_job") is not True:
+        return None
+    profile = read_json(profile_path(app))
+    return profile if isinstance(profile, dict) and profile.get("enabled") is True else None
+
+
+def destination_for_job(request, profile, sources, *, compress=False):
+    """Explicit menu destinations take precedence over the saved profile."""
+    if request.get("destination") is not None:
+        return checked(request["destination"], True)
+    if profile["destination"]:
+        return snapshot(profile["destination"], True)[0]
+    if compress and profile["alongside"]:
+        parents = {Path(path).parent for path in sources}
+        if len(parents) == 1:
+            return snapshot(parents.pop(), True)[0]
+    return ""
+
+
+def launch(root, app, *, mode, paths=(), destination=None, selection=None, quick=False,
+           full_window=False, profile_job=False):
     import tempfile
     payload = {"app": app, "mode": mode,
                "sources": selection if selection is not None else take(paths) if paths else [],
                "destination": snapshot(destination, True) if destination else None,
-               "quick": quick is True, "full_window": full_window is True}
+               "quick": quick is True, "full_window": full_window is True, "profile_job": profile_job is True}
     validate(payload)
     parent = config_path("context").parent
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)

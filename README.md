@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current version: 1.2.2-alpha (Development). Stable remains 1.1.0.**
+**Current version: 1.2.3-alpha (Development). Stable remains 1.1.0.**
 
 ## Performance example — Super Copy and Super Sort
 
@@ -80,7 +80,11 @@ Save named profiles to reuse compression format, level, verification, conflict p
 
 Each app has separate desktop notification settings. Completion, warnings, failures and attention are enabled by default. Cancellation is off by default. GNOME notification settings still apply.
 
-Nautilus submenus are enabled by default for the three Super apps and can be disabled per app. Restart Nautilus if it was open during installation. Super Copy and Super Sort share a toolkit-only selection clipboard. Choose Copy, Cut/Move or Select for sorting, then navigate to a destination and choose Paste here or Sort here. Context actions use a smaller review window and a compact progress and results view. Open in app opens the regular workspace. Transfer details and logs remain available from the compact result. A verified Keep All copy can opt into quick start for Paste here. Moves still require confirmation, and sorting still requires preview and revalidation. Local paths and supported mounted locations are accepted.
+Nautilus submenus are enabled by default in the three Super apps. Restart Files after installation to load the provider. Right-click a selected file or folder for source actions. Use the background or a selected destination folder for Paste here, Sort here, or Move and Sort here. Super Copy and Super Sort share a toolkit-only selection clipboard.
+
+Open **Settings → Context Menu Profile** in each app and save the settings for jobs started from Files. Set transfer workers, verification and conflict handling in Copy and Sort. Sort also lets you select a rules profile and choose whether to include subfolders. In Compress, load an existing compression preset or set the format, level, resources, verification, conflict handling, batch settings and archive name directly. Compress can save beside selected items with a common parent or in a configured destination.
+
+With a saved profile, actions go straight to compact progress once the destination is known. Choose a folder when needed, and confirm moves before verified originals are removed. Sort uses the saved rules after checking the selection and destination. Use **Open in app** for full review, custom one-off options, or archive passwords. Expanded details and logs are available on the compact result. Local paths and supported mounted locations are accepted.
 
 Switch to Development in Workshop Toolkit and confirm the update to install the published alpha. Switch back to Stable through the same selector to downgrade and remove the Super Compress and Nautilus integration while keeping your preferences. Close other toolkit apps before updating and restart after installation.
 

@@ -89,7 +89,7 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         run.set_sensitive(bool(sources))
         members.set_visible(len(sources) == 1 and sources[0] == state["browsed"])
 
-    def choose(title, action, multiple, callback):
+    def choose(title, action, multiple, callback, dismiss=None):
         if state["chooser"] is not None:
             return
         picker = Gtk.FileChooserNative.new(title, win, action, "Select", "Cancel")
@@ -104,7 +104,11 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
                 if paths and all(paths):
                     callback(paths)
                 else:
+                    if dismiss is not None:
+                        show_setup(True)
                     message.set_text("Choose files or folders on a local or mounted filesystem.")
+            elif dismiss is not None:
+                dismiss()
             obj.destroy()
 
         picker.connect("response", response)
@@ -175,7 +179,9 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         profile = dropdown.get_selected_item()
         if profile is None:
             return
-        prefs = saved[profile.get_string()]
+        apply_options(saved[profile.get_string()])
+
+    def apply_options(prefs):
         formats.set_selected(names.index(prefs["format"]))
         level.set_value(prefs["level"])
         threads.set_value(prefs["threads"])
@@ -275,7 +281,8 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         spacer.set_visible(not show)
         run.set_visible(show)
         prefs.set_visible(show)
-        finished_actions.set_visible(not show and state["batch"].finished.is_set())
+        batch = state["batch"]
+        finished_actions.set_visible(not show and batch is not None and batch.finished.is_set())
         size = suite_layout.CONTEXT_REVIEW_SIZE if show else suite_layout.CONTEXT_PROGRESS_SIZE
         suite_layout.size_window(win, Gdk, size)
 
@@ -289,7 +296,32 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
     def persist():
         desktop.write_json(desktop.config_path(APP_NAME), current_options())
 
-    prefs = desktop.settings_button(Gtk, win, APP_NAME, persist)
+    profile_fields = desktop.context_profile_fields("Default destination (optional)")
+    profile_fields.update(
+        alongside=("Save beside the selected items when Compress has no destination", True),
+        name=("Archive name (blank uses the selected item’s name)", ""),
+        batch=("Create a separate archive for each source", False),
+        format=("Archive format", "zip", {name: name.upper() for name in names}),
+        level=("Compression level", 6, range(10)),
+        threads=("Thread budget", 4, range(1,33)),
+        jobs=("Concurrent jobs", 2, range(1,9)),
+        verify=("Verify created archives", True),
+        conflict=("File conflicts", "keep_all", {"keep_all": "Keep All", "skip": "Skip existing names"}),
+    )
+
+    def validate_profile(values):
+        profile = desktop.validated_context_profile(profile_fields, values)
+        name = profile["name"].strip()
+        if "/" in name or "\\" in name or len(os.fsencode(name)) > 225:
+            raise ValueError("Enter a short archive name without path separators.")
+        profile["name"] = name
+        return profile
+
+    def edit_profile(parent):
+        initial = dict(current_options(), batch=batch_toggle.get_active())
+        desktop.edit_context_profile(Gtk,parent,APP_NAME,profile_fields,initial,validate_profile,jobs.profiles())
+
+    prefs = desktop.settings_button(Gtk, win, APP_NAME, persist, edit_profile)
     header.pack_end(prefs)
 
     def show_members(page):
@@ -440,17 +472,19 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
             bar.pulse()
         return True
 
-    def begin(_widget):
+    def begin(_widget, *, save_defaults=True):
         try:
             work = collect()
             options = current_options()
             password.set_text("")
-            try:
-                persist()
-            except (ValueError, OSError) as error:
-                print("Super Compress settings: " + str(error), file=sys.stderr)
+            if save_defaults:
+                try:
+                    persist()
+                except (ValueError, OSError) as error:
+                    print("Super Compress settings: " + str(error), file=sys.stderr)
             state["batch"] = jobs.Batch(work, options["threads"], options["jobs"])
         except (ValueError, OSError, RuntimeError) as error:
+            show_setup(True)
             message.set_text(readable(error))
             return
         setup.set_sensitive(False)
@@ -515,6 +549,50 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         destination.set_text(target)
         operation.set_selected(OPERATIONS.index(request["mode"]))
     show_operation()
+
+    def run_context_profile(raw):
+        try:
+            profile = validate_profile(raw)
+            paths, _target = context.validate(request)
+            if not paths:
+                raise ValueError("Select source files or folders in Files.")
+            compress = request["mode"] == "compress"
+            target = context.destination_for_job(request,profile,paths,compress=compress)
+            apply_options(profile)
+            if compress:
+                batch_toggle.set_active(profile["batch"])
+                source_name = Path(paths[0]).name if len(paths) == 1 else "Archive"
+                while len(os.fsencode(source_name)) > 225:
+                    source_name = source_name[:-1]
+                archive_field.set_text(readable(profile["name"] or source_name))
+        except (OSError, ValueError, TypeError) as error:
+            message.set_text(readable(error))
+            return
+
+        def start_at(path):
+            try:
+                destination.set_text(context.snapshot(path,True)[0])
+            except (OSError,ValueError) as error:
+                show_setup(True)
+                message.set_text(readable(error))
+                return
+            begin(None,save_defaults=False)
+
+        def pick():
+            choose("Select destination",Gtk.FileChooserAction.SELECT_FOLDER,False,
+                   lambda paths:start_at(paths[0]),win.close)
+            return False
+
+        if target:
+            start_at(target)
+        else:
+            show_setup(False)
+            message.set_text("Choose destination")
+            GLib.idle_add(pick)
+
+    profile = context.job_profile(APP_NAME,request)
+    if profile is not None:
+        run_context_profile(profile)
     return win, {"state": state, "add_paths": add_paths, "operation": operation,
                  "destination": destination, "run": run, "cancel": cancel, "message": message,
                  "selective": selective, "results": results, "formats": formats,

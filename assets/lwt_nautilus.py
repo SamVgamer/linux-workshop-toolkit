@@ -33,7 +33,9 @@ def available():
 
 
 def local_path(file):
-    location = file.get_location()
+    # Selected items carry their own URI. The opened folder is supplied only
+    # through the separate background callback.
+    location = Gio.File.new_for_uri(file.get_uri())
     path = location.get_path()
     if path:
         return path
@@ -92,7 +94,7 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
                 destination = paths[0]
         except (OSError, ValueError, RuntimeError, GLib.Error):
             return []
-        selection = paths or ([destination] if destination else [])
+        selection = paths
         result = []
         for app in context.COMMANDS:
             pref = settings.preferences(app)
@@ -105,20 +107,27 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
                 if selection:
                     actions["Copy"] = lambda app=app: context.remember(app, "copy", selection)
                     actions["Cut/Move"] = lambda app=app: context.remember(app, "move", selection)
-                    actions["Copy to…"] = lambda app=app: context.launch(ROOT, app, mode="copy", paths=selection)
+                    actions["Copy to…"] = lambda app=app: context.launch(ROOT, app, mode="copy", paths=selection, profile_job=True)
                 if destination and saved:
                     actions["Paste here"] = lambda app=app, saved=saved, quick=pref["quick_start"]: context.launch(
-                        ROOT, app, mode=saved["mode"], selection=saved["sources"], destination=destination, quick=quick)
+                        ROOT, app, mode=saved["mode"], selection=saved["sources"], destination=destination, quick=quick, profile_job=True)
             elif app == settings.SORT:
                 saved = context.recall(app)
                 if selection:
                     actions["Select for sorting"] = lambda app=app: context.remember(app, "sort", selection)
-                    actions["Sort to…"] = lambda app=app: context.launch(ROOT, app, mode="sort", paths=selection)
+                    actions["Sort to…"] = lambda app=app: context.launch(
+                        ROOT, app, mode="sort", paths=selection, profile_job=True)
+                    actions["Move and Sort to…"] = lambda app=app: context.launch(
+                        ROOT, app, mode="move-sort", paths=selection, profile_job=True)
+                    actions["Select for moving and sorting"] = lambda app=app: context.remember(
+                        app, "move-sort", selection)
                 if destination and saved:
-                    actions["Sort here"] = lambda app=app, saved=saved: context.launch(
-                        ROOT, app, mode="sort", selection=saved["sources"], destination=destination)
+                    label = "Move and Sort here" if saved["mode"] == "move-sort" else "Sort here"
+                    actions[label] = lambda app=app, saved=saved: context.launch(
+                        ROOT, app, mode=saved["mode"], selection=saved["sources"], destination=destination,
+                        profile_job=True)
             elif selection:
-                actions["Compress…"] = lambda app=app: context.launch(ROOT, app, mode="compress", paths=selection)
+                actions["Compress…"] = lambda app=app: context.launch(ROOT, app, mode="compress", paths=selection, profile_job=True)
                 if files and all(not file.is_directory() for file in files):
                     try:
                         parents = [local_path_from_parent(file) for file in files]
@@ -127,8 +136,8 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
                         parent = None
                     if parent:
                         actions["Extract here"] = lambda app=app, parent=parent: context.launch(
-                            ROOT, app, mode="extract", paths=paths, destination=parent)
-                    actions["Extract to…"] = lambda app=app: context.launch(ROOT, app, mode="extract", paths=paths)
+                            ROOT, app, mode="extract", paths=paths, destination=parent, profile_job=True)
+                    actions["Extract to…"] = lambda app=app: context.launch(ROOT, app, mode="extract", paths=paths, profile_job=True)
             actions["Open in app"] = lambda app=app, mode=mode: context.launch(
                 ROOT, app, mode=mode, paths=paths, destination=destination if not paths else None, full_window=True)
             menu = Nautilus.Menu()
