@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
-from backends import boot_protection, md_arrays, parse_pools, scan
+from backends import boot_protection, device_view_roots, md_arrays, parse_pools, scan, walk
 from inventory import block_device
 from manager_core import Manager
 
@@ -22,6 +22,16 @@ def node(path, kind, major_minor, **data):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_drives_are_shown_by_default_and_full_topology_is_available(self):
+        loop = block_device(node("/dev/loop0", "loop", "7:0", mountpoints=["/snap/core/1"]))
+        disk = block_device(node("/dev/nvme0n1", "disk", "259:0", children=[
+            node("/dev/nvme0n1p1", "part", "259:1", mountpoints=["/"])]))
+        zram = block_device(node("/dev/zram0", "disk", "252:0", mountpoints=["[SWAP]"]))
+        devices = (loop, disk, zram)
+        self.assertEqual(tuple(walk(device_view_roots(devices))), (disk, disk.children[0]))
+        self.assertEqual(device_view_roots(devices, show_all=True), devices)
+        self.assertEqual(device_view_roots((loop,)), ())
+
     def test_boot_protection_marks_all_multiple_parent_backing_disks(self):
         root = node("/dev/md0", "raid1", "9:0", mountpoints=["/"])
         a = block_device(node("/dev/sda", "disk", "8:0", children=[
@@ -85,9 +95,10 @@ class StorageLifecycleTests(unittest.TestCase):
             storage.bootstrap(ROOT)
             self.assertEqual(set(storage.state()["apps"]), {"storage-manager", "super-storage"})
             result = subprocess.check_output([str(storage.bin / "ToolkitStorageManager"), "list"], text=True)
-            self.assertIn("0.1.0-alpha", result)
+            version = (ROOT / "super-storage/VERSION").read_text().strip()
+            self.assertIn(version, result)
             self.assertNotIn("super-copy", result)
-            self.assertEqual((storage.root / "current/apps/super-storage/VERSION").read_text().strip(), "0.1.0-alpha")
+            self.assertEqual((storage.root / "current/apps/super-storage/VERSION").read_text().strip(), version)
             storage_entry = storage.data / "applications/io.github.samvgamer.SuperStorage.desktop"
             installed = storage_entry.read_bytes()
             subprocess.run([str(general.bin / "ToolkitManager"), "refresh-shortcuts"],
@@ -100,7 +111,8 @@ class StorageLifecycleTests(unittest.TestCase):
             candidate.mkdir()
             for name in ("support", "tools", "manager-bin", "super-storage"):
                 shutil.copytree(ROOT / name, candidate / name, ignore=shutil.ignore_patterns("__pycache__"))
-            (candidate / "super-storage/VERSION").write_text("0.1.1-alpha\n")
+            next_version = "0.1.2-alpha"
+            (candidate / "super-storage/VERSION").write_text(next_version + "\n")
 
             @contextmanager
             def fetch(channel, *, timeout):
@@ -109,9 +121,9 @@ class StorageLifecycleTests(unittest.TestCase):
                 yield candidate, "a" * 40
             storage.fetch = fetch
             storage.change(None)
-            self.assertEqual(storage.state()["apps"]["super-storage"]["version"], "0.1.1-alpha")
+            self.assertEqual(storage.state()["apps"]["super-storage"]["version"], next_version)
             storage.restore(["super-storage"], rollback=True)
-            self.assertEqual(storage.state()["apps"]["super-storage"]["version"], "0.1.0-alpha")
+            self.assertEqual(storage.state()["apps"]["super-storage"]["version"], version)
             with self.assertRaisesRegex(ValueError, "unavailable on Stable"):
                 storage.change({"super-storage": "stable"})
             with self.assertRaisesRegex(ValueError, "different Toolkit stream"):
@@ -124,6 +136,43 @@ class StorageLifecycleTests(unittest.TestCase):
             self.assertEqual(general.state(), state)
             self.assertEqual(general.current.readlink(), active)
             self.assertEqual(general_entry.stat().st_ino, registered)
+
+    @unittest.skipUnless(os.environ.get("LWT_PREVIOUS_STORAGE_SOURCE"), "requires the published Storage 0.1.0 source")
+    def test_previous_manager_updates_both_existing_desktop_entries(self):
+        previous = Path(os.environ["LWT_PREVIOUS_STORAGE_SOURCE"])
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "HOME": directory, "XDG_DATA_HOME": directory + "/data",
+            "XDG_CONFIG_HOME": directory + "/config", "XDG_STATE_HOME": directory + "/state",
+        }):
+            subprocess.run([sys.executable, "-c", """
+from contextlib import contextmanager
+from pathlib import Path
+import sys
+from manager_core import Manager
+
+@contextmanager
+def fetch(channel, *, timeout):
+    assert channel == "storage-development"
+    yield Path(sys.argv[1]), "a" * 40
+
+storage = Manager(stream="storage", provision=lambda *args: None)
+storage.bootstrap(Path.cwd())
+storage.fetch = fetch
+storage.change(None)
+""", str(ROOT)], env={**os.environ, "PYTHONPATH": str(previous / "support")}, cwd=previous, check=True)
+            storage = Manager(stream="storage")
+            desktop = storage.data / "applications"
+            manager_entry = desktop / "io.github.samvgamer.ToolkitStorageManager.desktop"
+            storage_entry = desktop / "io.github.samvgamer.SuperStorage.desktop"
+            self.assertIn("Name=Linux Toolkit Manager · Storage\n", manager_entry.read_text())
+            self.assertIn("Icon=drive-harddisk-symbolic\n", storage_entry.read_text())
+            command = storage.bin / "ToolkitStorageManager"
+            subprocess.run([str(command), "refresh-shortcuts"], check=True)
+            self.assertIn("Name=Storage Manager\n", manager_entry.read_text())
+            icon = storage.root / "icons/io.github.samvgamer.SuperStorage.svg"
+            self.assertIn(f"Icon={icon}\n", storage_entry.read_text())
+            self.assertIn("<svg ", icon.read_text())
+            self.assertEqual(len(list(desktop.glob("*.desktop"))), 2)
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ APPLICATIONS = {
          "desktop_context", "desktop_settings", "super_archive"),
         ("assets/lwt_nautilus.py",), since=(1, 4, 0)),
     "storage-manager": Application(
-        "Linux Toolkit Manager · Storage", ("ToolkitStorageManager",), "ToolkitStorageManager",
+        "Storage Manager", ("ToolkitStorageManager",), "ToolkitStorageManager",
         GTK + ("git", "pkexec"), ("manager_core", "manager_cli", "manager_ui", "manager_catalog", "suite_layout"),
         stream="storage", since=(0, 1, 0)),
     "workshop": Application(

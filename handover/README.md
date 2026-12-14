@@ -8,6 +8,13 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.1.1-alpha — desktop and device list feedback
+
+- The Devices tab defaults to drives and their descendants. **Show all block devices** restores the full tree. CLI inventory, boot ancestry and mdraid and ZFS discovery use the full topology.
+- The standalone launcher is named **Storage Manager** and retains its existing desktop ID and command. A packaged blue disk-stack icon replaces the symbolic icon for Super Storage. On upgrade from 0.1.0-alpha, the new Manager refreshes both existing entries when reopened.
+- Synthetic fixtures, the upgrade from the published 0.1.0-alpha recipe, coexistence with Stable 1.4.0, and independent update/rollback/removal passed locally. The [Storage workflow](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/storage-checks.yml?query=branch%3Adevelopment%2Fsuper-storage) also includes hosted GTK startup and disposable mdraid discovery. GNOME app-grid appearance on physical hardware is pending.
+- The next product checkpoint is 0.2 mdadm. Continue with isolated privilege-boundary, drive identity and clean-OS recovery tests.
+
 ## Super Storage 0.1.0-alpha — read-only inventory
 
 - The first Storage milestone adds a native GTK dashboard based on the existing block-device tree, disk identification, boot ancestry, sysfs mdraid status and imported OpenZFS pool discovery. No privileged Storage helper or mutation actions are installed.

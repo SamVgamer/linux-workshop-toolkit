@@ -18,6 +18,7 @@ from manager_catalog import (
     APPLICATIONS, CHANNELS, CONTEXT_APPS, DEFAULT_APPS, channel_for,
     validate_release, version_key,
 )
+from suite_layout import STORAGE_ICON, STORAGE_ICON_NAME
 
 REPOSITORY = "https://github.com/SamVgamer/linux-workshop-toolkit.git"
 MARKER = "Linux Toolkit Manager 1\n"
@@ -26,7 +27,7 @@ APP_ID = "io.github.samvgamer."
 ICONS = {"manager": "applications-system-symbolic", "workshop": APP_ID + "WorkshopToolkit",
          **{key: APP_ID + app.entry for key, app in APPLICATIONS.items() if key.startswith("super-")}}
 ENTRY_IDS = {**ICONS, "manager": APP_ID + "ToolkitManager", "storage-manager": APP_ID + "ToolkitStorageManager"}
-SYMBOLIC_ICONS = {"manager": "applications-system-symbolic", "storage-manager": "applications-system-symbolic",
+SYMBOLIC_ICONS = {"manager": "applications-system-symbolic", "storage-manager": "drive-harddisk-symbolic",
                   "super-storage": "drive-harddisk-symbolic"}
 MANAGER_KEYS = {"manager", "storage-manager"}
 TOKEN = re.compile(r"[a-z0-9][a-z0-9_-]{0,89}")
@@ -445,6 +446,17 @@ class Manager:
 
     def integrate(self, state, *, refresh_desktop=False):
         self.bin.mkdir(parents=True, exist_ok=True)
+        storage_icon = None
+        if "super-storage" in state["apps"]:
+            try:
+                directory = self.root / "icons"
+                private_dir(directory)
+                icon_path = directory / f"{STORAGE_ICON_NAME}.svg"
+                if not icon_path.exists() or not regular(icon_path) or icon_path.read_bytes() != STORAGE_ICON:
+                    write_atomic(icon_path, STORAGE_ICON)
+                storage_icon = str(icon_path)
+            except (OSError, ValueError) as error:
+                self.warnings.append(f"Could not install the Super Storage icon: {error}")
         refresh_entry = None
         refresh_key = "workshop" if "workshop" in state["apps"] else self.manager_key
         for key, app in self.applications.items():
@@ -469,6 +481,8 @@ class Manager:
                 continue
             desktop = self.data / "applications" / f"{ENTRY_IDS[key]}.desktop"
             icon = SYMBOLIC_ICONS.get(key)
+            if key == "super-storage" and storage_icon:
+                icon = storage_icon
             if icon is None:
                 icon = str(self.current / "apps" / key / "assets" / f"{ICONS[key]}.svg")
             data = (f"[Desktop Entry]\nType=Application\nName={app.name}\nExec={self.desktop_exec(key)}\n"

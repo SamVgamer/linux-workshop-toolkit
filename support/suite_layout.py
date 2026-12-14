@@ -5,6 +5,20 @@ CONTEXT_REVIEW_SIZE=(580,560)
 CONTEXT_PROGRESS_SIZE=(490,235)
 CONTEXT_DETAILS_SIZE=(550,440)
 
+# Storage 0.1.0 package recipes already carry this module, so they can deliver
+# the icon when upgrading even though their asset allowlist is fixed.
+STORAGE_ICON_NAME = "io.github.samvgamer.SuperStorage"
+STORAGE_ICON = b"""<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect x="5" y="9" width="118" height="112" rx="26" fill="#284767"/>
+  <rect x="10" y="9" width="108" height="106" rx="24" fill="#5481a8"/>
+  <rect x="29" y="29" width="70" height="29" rx="8" fill="#d2e9f9" stroke="#284767" stroke-width="3"/>
+  <rect x="29" y="66" width="70" height="29" rx="8" fill="#edf8ff" stroke="#284767" stroke-width="3"/>
+  <path d="M41 44h24m-24 37h24" stroke="#284767" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="84" cy="44" r="4" fill="#397c68"/>
+  <circle cx="84" cy="81" r="4" fill="#397c68"/>
+</svg>
+"""
+
 
 def preferred_size(displays,desired=(1080,880)):
     # GTK4/Wayland does not expose a reliable global work area. Leave

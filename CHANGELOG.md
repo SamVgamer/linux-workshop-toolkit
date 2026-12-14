@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.1.1-alpha (Storage Development)
+
+- Show drives and their topology first, with an opt-in view of all block devices.
+- Add a suite-style Super Storage icon and distinguish Storage Manager in the app menu.
+
 ## 1.4.0 (stable)
 
 - Introduce Linux Toolkit Manager for per-app installation, updates, repair, rollback and release channels. Manager checks for updates on startup at most once every 24 hours.

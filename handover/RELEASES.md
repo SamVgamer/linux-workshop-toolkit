@@ -1,6 +1,6 @@
 # Release planning register
 
-Updated: 2026-12-12
+Updated: 2026-12-15
 
 Public technical planning only. This register records agreed scope separately from implementation and validation. It is not a promise of release dates.
 
@@ -16,6 +16,10 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 - Validate existing installs, clean selective installs, dependencies, install/remove/repair, migration, rollback, downgrade, update interruption, channel separation and desktop integration. Keep existing safety safeguards and CLI compatibility. Ubuntu 24.04+ and current supported Ubuntu versions. Publish validated alpha only; stable requires separate approval.
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
+
+## Super Storage 0.1.1-alpha — Storage Development
+
+Read-only maintenance release for the drive-first Devices view, suite-style application icon and distinct Storage Manager launcher. See [installation and upgrade instructions](../super-storage/README.md).
 
 ## Super Storage 0.1.0-alpha — first Storage Development milestone
 

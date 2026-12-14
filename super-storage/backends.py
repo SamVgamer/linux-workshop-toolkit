@@ -48,6 +48,13 @@ def walk(devices):
         yield from walk(device.children)
 
 
+def device_view_roots(devices, *, show_all=False):
+    if show_all:
+        return devices
+    return tuple(device for device in devices if device.kind == "disk"
+                 and not re.fullmatch(r"(?:ram|zram)[0-9]+", Path(device.kernel_name or device.path).name))
+
+
 def boot_protection(devices):
     parents = defaultdict(set)
     protected = set()

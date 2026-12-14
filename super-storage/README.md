@@ -1,6 +1,6 @@
-# Super Storage 0.1.0-alpha
+# Super Storage 0.1.1-alpha
 
-Read-only GTK storage inventory for Ubuntu 24.04 and newer. Review device topology, boot and root backing devices, kernel mdraid arrays, imported OpenZFS pools and mount locations. Physical disk totals are deduplicated by kernel device number. Pool capacity and allocation are shown separately.
+Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows drives and their partitions and backing topology by default. Enable **Show all block devices** to see additional devices such as Snap loop mounts and RAM-backed disks. Disk totals are deduplicated by kernel device number. mdraid arrays and imported OpenZFS pools have their own tabs.
 
 ## Install on Storage Development
 
@@ -10,7 +10,9 @@ Download and extract the [Storage alpha ZIP](https://github.com/SamVgamer/linux-
 bash super-storage/install.sh
 ```
 
-Open **Super Storage** or **Linux Toolkit Manager · Storage** from the app menu. The Storage Manager uses its own activation state and can update, repair, roll back or remove Storage packages. Its installation does not switch the general Toolkit or its Manager to another channel. Storage Beta is reserved and has no release.
+Open **Super Storage** or **Storage Manager** from the app menu. Storage Manager can update, repair, roll back or remove Storage packages independently of the general Toolkit. Storage Beta is reserved and has no release.
+
+If you already have 0.1.0-alpha, open **Linux Toolkit Manager · Storage**, choose **Update All**, then close and reopen that window to refresh the desktop entries. It will reopen as **Storage Manager**. If your Linux Toolkit Manager offers a **Manage** button on the Super Storage row, that opens the same Storage Manager.
 
 ```bash
 ToolkitStorageManager list

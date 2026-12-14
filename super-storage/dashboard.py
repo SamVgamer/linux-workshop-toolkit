@@ -6,20 +6,22 @@ import subprocess
 import sys
 import threading
 
-from backends import scan, walk
+from backends import device_view_roots, scan
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "support"))
-from suite_layout import size_window, version_footer
+from suite_layout import STORAGE_ICON_NAME, size_window, version_footer
 
 
-APP_ID = "io.github.samvgamer.SuperStorage"
+APP_ID = STORAGE_ICON_NAME
 
 
 def window_for(application, Gtk, Gdk, GLib, *, load=scan):
     window = Gtk.ApplicationWindow(application=application, title="Super Storage")
     size_window(window, Gdk, (1080, 780))
-    window.set_icon_name("drive-harddisk-symbolic")
+    icons = Gtk.IconTheme.get_for_display(window.get_display())
+    icons.add_search_path(str(Path(GLib.get_user_data_dir()) / "Linux-ToolKit/storage/icons"))
+    window.set_icon_name(APP_ID if icons.has_icon(APP_ID) else "drive-harddisk-symbolic")
     header = Gtk.HeaderBar()
     window.set_titlebar(header)
     refresh = Gtk.Button(label="Refresh")
@@ -40,10 +42,18 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
     frame.append(version_footer(Gtk, Path(__file__).resolve().parent))
 
     lists = {}
+    show_all = Gtk.CheckButton(label="Show all block devices", margin_start=16)
+    latest = None
     for key, title in (("devices", "Devices"), ("arrays", "mdraid"), ("pools", "OpenZFS")):
         rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, margin_top=6, margin_bottom=12,
                            margin_start=16, margin_end=16, css_classes=["boxed-list"])
-        stack.add_titled(Gtk.ScrolledWindow(child=rows), key, title)
+        page = Gtk.ScrolledWindow(child=rows, vexpand=True)
+        if key == "devices":
+            devices_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            devices_page.append(show_all)
+            devices_page.append(page)
+            page = devices_page
+        stack.add_titled(page, key, title)
         lists[key] = rows
 
     def row(key, title, detail="", indent=0):
@@ -80,22 +90,35 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
         for child in device.children:
             display_device(child, protected, depth + 1)
 
+    def refresh_devices(_button=None):
+        if latest is None:
+            return
+        rows = lists["devices"]
+        while (child := rows.get_first_child()) is not None:
+            rows.remove(child)
+        roots = device_view_roots(latest.devices, show_all=show_all.get_active())
+        for device in roots:
+            display_device(device, latest.boot_devices)
+        if not roots:
+            row("devices", "No block devices reported" if show_all.get_active() else "No disks reported")
+
     def display(snapshot, error):
+        nonlocal latest
         refresh.set_sensitive(True)
         if error:
             status.set_text(f"Inventory refresh failed. Displayed data may be out of date. {error}")
             return False
-        for rows in lists.values():
+        latest = snapshot
+        refresh_devices()
+        for key in ("arrays", "pools"):
+            rows = lists[key]
             while (child := rows.get_first_child()) is not None:
                 rows.remove(child)
-        disks = {device.major_minor: device for device in walk(snapshot.devices) if device.kind == "disk"}
+        disks = {device.major_minor: device for device in device_view_roots(snapshot.devices)}
         measured = sum(device.size_bytes for device in disks.values() if device.size_bytes is not None)
         raw = capacity(measured) + (" measured" if any(device.size_bytes is None for device in disks.values()) else "")
-        summary.set_text(f"{len(disks)} disks · {raw} raw · {len(snapshot.arrays)} mdraid arrays · {len(snapshot.pools)} imported ZFS pools")
-        for device in snapshot.devices:
-            display_device(device, snapshot.boot_devices)
-        if not snapshot.devices:
-            row("devices", "No block devices reported")
+        disk_label = "disk" if len(disks) == 1 else "disks"
+        summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {len(snapshot.arrays)} mdraid arrays · {len(snapshot.pools)} imported ZFS pools")
         for array in snapshot.arrays:
             missing = f"{array.degraded} degraded" if array.degraded is not None else "Degradation unknown"
             members = f"{array.expected} expected devices" if array.expected is not None else "Expected device count unknown"
@@ -127,6 +150,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
         threading.Thread(target=worker, name="super-storage-inventory", daemon=True).start()
 
     refresh.connect("clicked", rescan)
+    show_all.connect("toggled", refresh_devices)
     rescan(refresh)
     return window
 

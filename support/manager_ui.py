@@ -10,14 +10,14 @@ import time
 from dataclasses import replace
 
 from manager_catalog import APPLICATIONS, CHANNELS
-from manager_core import ENTRY_IDS, Manager
+from manager_core import ENTRY_IDS, Manager, SYMBOLIC_ICONS
 from suite_layout import size_window
 
 
 def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
     window = Gtk.ApplicationWindow(application=application, title=APPLICATIONS[manager.manager_key].name)
     size_window(window, Gdk, (920, 720))
-    window.set_icon_name("applications-system-symbolic")
+    window.set_icon_name(SYMBOLIC_ICONS[manager.manager_key])
     header = Gtk.HeaderBar()
     window.set_titlebar(header)
     refresh = Gtk.Button(label="Refresh app menu")

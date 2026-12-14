@@ -21,7 +21,11 @@ jobs:
           git fetch --depth 1 origin 2b3ab1d1c545f7a6c436cd244df3f6801eb0ce39
           mkdir "$RUNNER_TEMP/lwt-published-stable"
           git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-published-stable"
-          LWT_GENERAL_SOURCE="$RUNNER_TEMP/lwt-published-stable" python3 tests/test_super_storage_alpha.py
+          git fetch --depth 1 origin db6dc791967028065be8cb2981e52f440004f9ea
+          mkdir "$RUNNER_TEMP/lwt-previous-storage"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-previous-storage"
+          LWT_GENERAL_SOURCE="$RUNNER_TEMP/lwt-published-stable" \
+            LWT_PREVIOUS_STORAGE_SOURCE="$RUNNER_TEMP/lwt-previous-storage" python3 tests/test_super_storage_alpha.py
           python3 tests/test_toolkit_manager.py
   desktop:
     runs-on: ubuntu-24.04
@@ -36,7 +40,7 @@ jobs:
           export XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config" XDG_STATE_HOME="$HOME/state"
           bash super-storage/install.sh
           "$HOME/.local/bin/ToolkitStorageManager" list | tee "$HOME/installed"
-          grep -q 'super-storage.*0.1.0-alpha' "$HOME/installed"
+          grep -F " $(cat super-storage/VERSION) " "$HOME/installed" | grep -F super-storage
           test ! -e "$HOME/.local/bin/ToolkitManager"
           dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 GSK_RENDERER=cairo LWT_NO_UPDATE_CHECK=1 \
             bash -ec '
@@ -45,7 +49,7 @@ jobs:
                 "$HOME/.local/bin/SuperStorage" > "$HOME/dashboard.log" 2>&1 &
                 dashboard=$!
                 trap "kill $manager $dashboard 2>/dev/null || true; cat \"$HOME/manager.log\" \"$HOME/dashboard.log\"" EXIT
-                timeout 12 xdotool search --sync --onlyvisible --name "^Linux Toolkit Manager · Storage$"
+                timeout 12 xdotool search --sync --onlyvisible --name "^Storage Manager$"
                 timeout 12 xdotool search --sync --onlyvisible --name "^Super Storage$"
             '
   disposable-raid:
