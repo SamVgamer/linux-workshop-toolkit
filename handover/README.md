@@ -8,6 +8,14 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## v1.4 — modular architecture (approved, planning checkpoint)
+
+- Starting baseline: stable 1.3.0 at 8279555b513113391845f4897a03e4c5c8ee08b0. Development branch: development/v1.4.0-alpha. No functional v1.4 implementation yet; keep main and published channels unchanged until validated and approved as appropriate.
+- Build Linux Toolkit Manager as the central installer/updater/repair/uninstaller. Standardise the installed directory name exactly as Linux-ToolKit, distinguish actual installation roots from repository checkouts, and migrate old managed installations safely. See RELEASES.md for acceptance scope.
+- General suite keeps main/alpha/beta. Add independent Super Storage development and beta channel support (storage-alpha/storage-beta), with unavailable state until real validated packages exist. Super Storage itself is a separate long-term project, not a v1.4 implementation requirement.
+- Inspect current installer, updater, CLI, desktop entries, Nautilus integration, security checks and existing regression workflows before designing manifests. Prioritise safe migration, rollback and compatibility, including existing installations and downgrade paths.
+- Full v1.4 scope approved. Implement and validate without intermediate scope confirmations unless a material unresolved decision or safety issue arises. Do not promote stable without approval.
+
 ## Stable 1.3.0 release — 2026-12-14 (AWST)
 
 - Approved for Stable after the user confirmed v1.3.9-alpha worked. The release uses the approved code at `c032e1bb992bd75b2178ed543ed728a73a7d8fcf` with the stable version and release documentation. The previous Stable checkpoint is `62a5f5e5b60bb342a3b2d72ee62c58136e718379`.
