@@ -13,7 +13,7 @@ Updated: 2026-12-14 (AWST)
 - Approved for Stable after the user confirmed v1.3.9-alpha worked. The release uses the approved code at `c032e1bb992bd75b2178ed543ed728a73a7d8fcf` with the stable version and release documentation. The previous Stable checkpoint is `62a5f5e5b60bb342a3b2d72ee62c58136e718379`.
 - Super Recovery includes guided drive imaging, read-only Standard recovery, Deep recovery through PhotoRec and verified exports. Existing Toolkit commands and recovery backends keep their established behavior.
 - Stable 1.2.0 users run `ToolsUpdate`. Development users run `ToolsUpdate --channel stable` or select Stable in Workshop Toolkit. Confirm with UPDATE and reopen the app. Recovery preferences and job folders are preserved.
-- The approved alpha passed [GitHub Actions](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49239604185). Stable release checks run on [development/v1.3.0-stable](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/alpha-tests.yml?query=branch%3Adevelopment%2Fv1.3.0-stable).
+- Stable candidate `60fda237e28487c5a47127f96df8a4d082e01d1d` passed [the stable candidate’s GitHub Actions run](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49240474975), including read-only UDisks recovery, native PhotoRec and GTK. Isolated upgrades from 1.2.0 and 1.3.9-alpha exercised the updater and installer with system dependencies stubbed. Both required UPDATE and retained settings, recovery output and an unrelated Nautilus extension.
 
 ## v1.3.9-alpha development — 2026-12-14 (AWST)
 
