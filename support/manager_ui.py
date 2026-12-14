@@ -171,6 +171,7 @@ def main():
     try:
         import gi
         gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
         from gi.repository import Gdk, GLib, Gtk
         if not Gtk.init_check():
             raise RuntimeError("No graphical session is available.")

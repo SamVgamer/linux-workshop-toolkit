@@ -209,6 +209,7 @@ class ManagerGtkTests(unittest.TestCase):
     def test_manager_exposes_review_controls_and_unpublished_storage(self):
         import gi
         gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
         from gi.repository import Gdk, GLib, Gtk
         from manager_ui import window_for
 
@@ -228,7 +229,8 @@ class ManagerGtkTests(unittest.TestCase):
         self.assertIn("Update All", labels)
         self.assertIn("Super Storage", labels)
         self.assertIn("Unavailable · Storage Development / Storage Beta", labels)
-        self.assertEqual(labels.count("Install"), 5)
+        buttons = [widget.get_label() for widget in inspect(window) if isinstance(widget, Gtk.Button)]
+        self.assertEqual(buttons.count("Install"), 5)
         window.destroy()
 
 

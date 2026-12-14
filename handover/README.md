@@ -13,7 +13,7 @@ Updated: 2026-12-14 (AWST)
 - Starting baseline is Stable 1.3.0 at `8279555b513113391845f4897a03e4c5c8ee08b0`. The active branch is `development/v1.4.0-alpha`.
 - Linux Toolkit Manager stages each app under `Linux-ToolKit/apps`. A single activation pointer selects the app revisions together. Cached packages support integrity-checked repair and rollback. Active jobs can continue using their original revisions. The old v1.3 payload, user configuration and recovery output are kept.
 - Selected recipes determine the dependency set. The Manager uses distro apt tools for system packages and stages Python environments as the user. General channels remain Stable, Beta and Development. Both Storage channels remain unavailable pending a compatible Super Storage package.
-- Validation covers selective install, real v1.3.0 payload migration, command and desktop ownership, update interruption, rollback, repair and unpublished channels. Use `ToolsUpdate --channel development` from v1.3.0 after active jobs finish, then restart Files.
+- Local discovery passed 265 tests with 43 environment-dependent skips, including tests against the actual v1.3.0 payload. A hosted Ubuntu runner bootstrapped Manager-only in a clean profile. The [development workflow](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/alpha-tests.yml?query=branch%3Adevelopment%2Fv1.4.0-alpha) checks GTK, Nautilus, UDisks and existing applications. Use `ToolsUpdate --channel development` from v1.3.0 after active jobs finish, then restart Files.
 
 ## Stable 1.3.0 release — 2026-12-14 (AWST)
 
