@@ -4,6 +4,21 @@ Updated: 2026-12-12
 
 Public technical planning only. This register records agreed scope separately from implementation and validation. It is not a promise of release dates.
 
+## v1.4 — Modular Architecture (agreed)
+
+- Rename the managed installation directory exactly to Linux-ToolKit. Introduce dedicated Linux Toolkit Manager, separate from Workshop Toolkit; centralise application install, update, repair, uninstall, version/channel management, selective updates, Update All and compatible rollback.
+- Modular app directories and versioned shared components; install only selected apps and their required dependencies. Preserve current installed apps by default during migration. Retain settings, profiles, logs, recovery data, shortcuts, commands, Nautilus integration and channel choices. Preserve unrelated files; safe transactional migration, interrupted update recovery and compatibility checks.
+- General channels remain main (stable), beta, alpha (development). Add independently installable Super Storage streams storage-alpha and storage-beta, separate from general updates. Manager must show unavailable when no validated release exists; no fake release or implicit switching. Super Storage may remain optional even after maturity. Keep privileged services in proper system locations; never let an unprivileged writable path become a root execution dependency.
+- Validate existing installs, clean selective installs, dependencies, install/remove/repair, migration, rollback, downgrade, update interruption, channel separation and desktop integration. Keep existing safety safeguards and CLI compatibility. Ubuntu 24.04+ and current supported Ubuntu versions. Publish validated alpha only; stable requires separate approval.
+
+## Super Storage — separate long-term stream (agreed direction)
+
+- Free/open-source Linux storage manager for personal two-drive mirrors through large multi-pool arrays. Start with read-only discovery, mdadm RAID and OpenZFS; ext4/Btrfs/XFS on traditional arrays. Native Btrfs management later; exclude unsafe native RAID5/6 creation; LVM later.
+- Replaceable independent boot drive is essential: discover and inspect existing pools read-only, import pools created elsewhere, restore mounts after fresh Ubuntu install without original app database. Use standard on-disk metadata and tools; no lock-in. Portable settings and separately secured encryption keys; verify data checksums before/after replacement, reboot and import for each supported backend.
+- Basic and advanced creation, redundancy, pool expansion, drive identity and replacement, health, SMART, performance, persistent monitoring, scheduled scrubs/checks, snapshots and retention where supported, event history and alerts. Maintenance continues without GUI via appropriate system services/timers.
+- Later acceleration: ZFS ARC/L2ARC, SLOG, special vdevs and spares; clearly distinguish cache vs permanent storage and failure risks; investigate bcache/LVM caching for mdadm, especially write-back safety. Preserve boot-drive portability with acceleration devices. No silent destructive operations; virtual disposable disks first, then extended hardware beta.
+- Separate development and beta release streams; no dependency on general release cadence. Storage-specific dependencies and privileged helper/service isolated from ordinary suite. Uninstall must never destroy pools. Super Duplicate and ordinary feature development may proceed independently. No specific Super Storage release date or implementation version committed.
+
 ## Status definitions
 
 - Proposed: discussed, not approved.
