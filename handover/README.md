@@ -11,7 +11,7 @@ Updated: 2026-12-14 (AWST)
 ## Active v1.3.9-alpha development — 2026-12-14 (AWST)
 
 - Standard recovery on a large image reported an incomplete job after verified export because temporary image cleanup timed out. Super Recovery now checks fresh UDisks state after timeout, retains the verified export totals and reports a cleanup warning only if release remains unconfirmed. A failed mount, source change, failed export or cancellation keeps its own outcome.
-- Regression coverage checks delayed UDisks unmount and detach, a partition that remains mounted, verified output with a cleanup warning, and source revalidation. The original large-image case still requires a hands-on retest. Run `ToolsUpdate` on Development after active jobs finish.
+- Local Super Recovery and updater regressions passed. The candidate `cee844bb939071db8229e9fe9956f21a79ba0dc6` passed native read-only ext4 and partitioned exFAT recovery, plus the Ubuntu 26.04 Nautilus, imaging, sudo-rs and picker checks in [the hosted workflow](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49239353358). The timeout regression uses simulated late UDisks replies. The original large-image case still requires a hands-on retest. Run `ToolsUpdate` on Development after active jobs finish.
 
 ## v1.3.8-alpha development — 2026-12-12 (AWST)
 
