@@ -8,6 +8,12 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage — read-only discovery checkpoint
+
+- Branch `development/super-storage` starts from Stable 1.4.0. The prototype lives in `super-storage/`. It reads the working kernel's block-device view with `lsblk` as the current user and returns device trees, filesystem metadata and mount locations.
+- Three synthetic tests passed. They cover shared mdraid topology, missing metadata and malformed inventory. The next step is backend-specific read-only mdadm and OpenZFS discovery against disposable virtual disks, then an inventory view in the standalone app.
+- Storage Development and Storage Beta remain reserved, with no installable build at this checkpoint. The stable Toolkit and Manager catalog retain their existing releases.
+
 ## Stable 1.4.0 release — 2026-12-14 (AWST)
 
 - The user approved publishing the tested v1.4.5-alpha application code at `b880e599962807f48af6916153beaea25a1a790d` on Stable. Stable 1.4.0 adds the modular Manager, the daily startup check, version footers, and the verified migration and desktop refresh work.
