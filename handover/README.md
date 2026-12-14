@@ -1,12 +1,19 @@
 # Development handover — Linux Workshop Toolkit
 
-Updated: 2026-12-14 (AWST)
+Updated: 2026-12-15 (AWST)
 
 ## Start here in every new development chat
 - Read this file, WORKFLOW.md, RELEASES.md, README.md and CHANGELOG.md from the current stable branch or active development branch.
 - Inspect actual branch heads, VERSION, source and CI results before claiming work is complete. GitHub is the source of truth, not chat history.
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
+
+## Super Storage 0.1.0-alpha — read-only inventory
+
+- The first Storage milestone adds a native GTK dashboard based on the existing block-device tree, disk identification, boot ancestry, sysfs mdraid status and imported OpenZFS pool discovery. No privileged Storage helper or mutation actions are installed.
+- Storage uses a separate Linux Toolkit Manager instance and activation state. The already-published Manager 1.4.0 has a fixed catalog. The Storage manager can manage its own channels without replacing the existing Manager or any general apps.
+- Local synthetic inventory, multi-parent boot ancestry, mdraid and ZFS parsing, and independent install/update/rollback/uninstall tests passed. The [Storage workflow](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/storage-checks.yml) verifies the packaged GTK application and disposable mdraid discovery. Native OpenZFS hardware and fresh-boot recovery remain later checkpoints.
+- Next milestone is 0.2 mdadm. Start with isolated drive identity revalidation, privilege boundaries, checksum acceptance and recovery from a clean OS before adding mutating operations.
 
 ## Super Storage — approved scope, 2026-12-15
 

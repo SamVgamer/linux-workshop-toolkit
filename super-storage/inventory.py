@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 import json
+import re
 import subprocess
 import sys
 
@@ -18,13 +19,22 @@ class BlockDevice:
     uuid: str | None
     mounts: tuple[str, ...]
     children: tuple["BlockDevice", ...]
+    kernel_name: str | None = None
+    model: str | None = None
+    serial: str | None = None
+    wwn: str | None = None
+    transport: str | None = None
+    partition_uuid: str | None = None
+    stable_paths: tuple[str, ...] = ()
 
 
 def block_device(row):
     path = row["path"]
     kind = row["type"]
     device_number = row["maj:min"]
-    if not isinstance(path, str) or not path.startswith("/dev/") or not kind or not device_number:
+    if (not isinstance(path, str) or not path.startswith("/dev/")
+            or not isinstance(kind, str) or not kind
+            or not isinstance(device_number, str) or not re.fullmatch(r"[0-9]+:[0-9]+", device_number)):
         raise ValueError("Incomplete block-device identity.")
     mounts = row.get("mountpoints") or []
     if not isinstance(mounts, list) or any(point is not None and not isinstance(point, str) for point in mounts):
@@ -46,13 +56,21 @@ def block_device(row):
         uuid=row.get("uuid"),
         mounts=tuple(point for point in mounts if point),
         children=tuple(block_device(child) for child in row.get("children", [])),
+        kernel_name=row.get("kname"),
+        model=row.get("model"),
+        serial=row.get("serial"),
+        wwn=row.get("wwn"),
+        transport=row.get("tran"),
+        partition_uuid=row.get("partuuid"),
+
     )
 
 
 def discover():
     result = subprocess.run(
         ["/usr/bin/lsblk", "--json", "--bytes", "--paths", "--tree",
-         "--output", "NAME,PATH,TYPE,MAJ:MIN,SIZE,RO,FSTYPE,LABEL,UUID,MOUNTPOINTS"],
+         "--output", "NAME,KNAME,PATH,TYPE,MAJ:MIN,SIZE,RO,FSTYPE,LABEL,UUID,MOUNTPOINTS,"
+         "MODEL,SERIAL,WWN,TRAN,PARTUUID"],
         check=True, capture_output=True, text=True, timeout=10,
     )
     rows = json.loads(result.stdout)["blockdevices"]

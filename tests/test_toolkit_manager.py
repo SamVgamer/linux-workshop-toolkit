@@ -39,7 +39,7 @@ class ManagerTests(unittest.TestCase):
     @staticmethod
     def fixture(source, destination):
         destination.mkdir()
-        for name in ("support", "tools", "manager-bin", "assets", "config"):
+        for name in ("support", "tools", "manager-bin", "assets", "config", "super-storage"):
             shutil.copytree(source / name, destination / name, ignore=shutil.ignore_patterns("__pycache__"))
         for name in ("VERSION", "toolkit-release.json"):
             shutil.copyfile(source / name, destination / name)
@@ -405,6 +405,9 @@ class ManagerGtkTests(unittest.TestCase):
 
         manager = Mock()
         manager.warnings = []
+        manager.manager_key = "manager"
+        manager.stream = "general"
+        manager.applications = {key: app for key, app in APPLICATIONS.items() if app.stream == "general"}
         manager.startup_update_check.return_value = {"manager": "1.4.6-alpha"}
         manager.state.return_value = {"apps": {"manager": {"version": "1.4.5-alpha", "channel": "development"}}, "history": {}, "default": "development"}
         application = Gtk.Application()

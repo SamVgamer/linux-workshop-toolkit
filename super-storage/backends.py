@@ -1,0 +1,158 @@
+"""Read-only backend observations and conservative boot topology."""
+
+from collections import defaultdict
+from dataclasses import dataclass, replace
+from pathlib import Path
+import re
+import subprocess
+
+from inventory import BlockDevice, discover
+
+
+BOOT_MOUNTS = frozenset(("/", "/boot", "/boot/efi", "/efi", "/usr"))
+
+
+@dataclass(frozen=True)
+class Array:
+    device: str
+    level: str | None
+    state: str | None
+    expected: int | None
+    degraded: int | None
+    members: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Pool:
+    name: str
+    guid: str
+    size: int
+    allocated: int
+    free: int
+    health: str
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    devices: tuple[BlockDevice, ...]
+    boot_devices: frozenset[str]
+    boot_observed: bool
+    arrays: tuple[Array, ...]
+    pools: tuple[Pool, ...]
+    messages: tuple[str, ...]
+
+
+def walk(devices):
+    for device in devices:
+        yield device
+        yield from walk(device.children)
+
+
+def boot_protection(devices):
+    parents = defaultdict(set)
+    protected = set()
+    root_observed = False
+    for device in walk(devices):
+        if BOOT_MOUNTS.intersection(device.mounts):
+            protected.add(device.major_minor)
+        root_observed |= "/" in device.mounts
+        for child in device.children:
+            parents[child.major_minor].add(device.major_minor)
+    pending = list(protected)
+    while pending:
+        parent_ids = parents[pending.pop()] - protected
+        protected.update(parent_ids)
+        pending.extend(parent_ids)
+    return frozenset(protected), root_observed
+
+
+def stable_links(devices, by_id=Path("/dev/disk/by-id")):
+    by_path = defaultdict(list)
+    try:
+        for entry in sorted(by_id.iterdir()):
+            if entry.is_symlink():
+                by_path[str(entry.resolve())].append(str(entry))
+    except OSError:
+        pass
+    return tuple(_attach_links(device, by_path) for device in devices)
+
+
+def _attach_links(device, by_path):
+    return replace(device, stable_paths=tuple(by_path[device.path]),
+                   children=tuple(_attach_links(child, by_path) for child in device.children))
+
+
+def sysfs_value(path):
+    try:
+        return path.read_text().strip() or None
+    except OSError:
+        return None
+
+
+def number(value):
+    return int(value) if value and re.fullmatch(r"[0-9]+", value) else None
+
+
+def md_arrays(devices, sys_root=Path("/sys/dev/block")):
+    arrays = {}
+    for device in walk(devices):
+        if device.major_minor in arrays:
+            continue
+        if not re.fullmatch(r"[0-9]+:[0-9]+", device.major_minor):
+            continue
+        node = sys_root / device.major_minor
+        md = node / "md"
+        if not md.is_dir():
+            continue
+        try:
+            members = tuple(sorted(entry.name for entry in (node / "slaves").iterdir()))
+        except OSError:
+            members = ()
+        arrays[device.major_minor] = Array(
+            device.path, sysfs_value(md / "level"), sysfs_value(md / "array_state"),
+            number(sysfs_value(md / "raid_disks")), number(sysfs_value(md / "degraded")), members)
+    return tuple(arrays.values())
+
+
+def parse_pools(output):
+    pools = []
+    if output.strip() == "no pools available":
+        return ()
+    for row in output.splitlines():
+        name, guid, size, allocated, free, health = row.split("\t")
+        if not name or not re.fullmatch(r"[0-9]+", guid) or not health:
+            raise ValueError("Invalid OpenZFS pool inventory.")
+        counters = size, allocated, free
+        if any(number(value) is None for value in counters):
+            raise ValueError("Invalid OpenZFS capacity.")
+        pools.append(Pool(name, guid, int(size), int(allocated), int(free), health))
+    return tuple(pools)
+
+
+def imported_pools():
+    # This command only enumerates already imported pools.
+    result = subprocess.run(
+        ["/usr/sbin/zpool", "list", "-Hp", "-o", "name,guid,size,allocated,free,health"],
+        env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
+        capture_output=True, text=True, timeout=8,
+    )
+    if result.returncode:
+        raise subprocess.CalledProcessError(result.returncode, result.args)
+    return parse_pools(result.stdout)
+
+
+def scan():
+    devices = stable_links(discover())
+    protected, root_observed = boot_protection(devices)
+    messages = []
+    if not root_observed:
+        messages.append("Root backing devices could not be identified from this inventory.")
+    try:
+        pools = imported_pools()
+    except FileNotFoundError:
+        pools = ()
+        messages.append("OpenZFS utilities are unavailable.")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        pools = ()
+        messages.append("OpenZFS pool inventory is unavailable for this user or system.")
+    return Snapshot(devices, protected, root_observed, md_arrays(devices), pools, tuple(messages))

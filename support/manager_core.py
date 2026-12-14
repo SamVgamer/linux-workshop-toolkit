@@ -25,7 +25,10 @@ OLD_MARKER = "Linux Workshop Toolkit\n"
 APP_ID = "io.github.samvgamer."
 ICONS = {"manager": "applications-system-symbolic", "workshop": APP_ID + "WorkshopToolkit",
          **{key: APP_ID + app.entry for key, app in APPLICATIONS.items() if key.startswith("super-")}}
-ENTRY_IDS = {**ICONS, "manager": APP_ID + "ToolkitManager"}
+ENTRY_IDS = {**ICONS, "manager": APP_ID + "ToolkitManager", "storage-manager": APP_ID + "ToolkitStorageManager"}
+SYMBOLIC_ICONS = {"manager": "applications-system-symbolic", "storage-manager": "applications-system-symbolic",
+                  "super-storage": "drive-harddisk-symbolic"}
+MANAGER_KEYS = {"manager", "storage-manager"}
 TOKEN = re.compile(r"[a-z0-9][a-z0-9_-]{0,89}")
 
 
@@ -121,13 +124,21 @@ def file_digest(root):
     return digest.hexdigest()
 
 
+def metadata_path(key, name):
+    return f"super-storage/{name}" if APPLICATIONS[key].stream == "storage" else name
+
+
+def release_version(source, key):
+    return checked_file(source, metadata_path(key, "VERSION")).read_text().strip()
+
+
 def release(source, key, channel):
-    version = checked_file(source, "VERSION").read_text().strip()
+    version = release_version(source, key)
     validate_release(key, channel, version)
     major_minor = version_key(version)[:2]
     if major_minor == (1, 3) and APPLICATIONS[key].stream == "general":
         return version
-    metadata = read_json(checked_file(source, "toolkit-release.json"))
+    metadata = read_json(checked_file(source, metadata_path(key, "toolkit-release.json")))
     if metadata != {"schema": 1, "stream": APPLICATIONS[key].stream}:
         raise ValueError("Unsupported application release layout.")
     return version
@@ -153,10 +164,11 @@ def local_modules(source, pending):
 
 def package_files(key, source, adapter):
     app = APPLICATIONS[key]
-    commands = "manager-bin" if key == "manager" else "tools"
+    commands = "manager-bin" if key in MANAGER_KEYS else "tools"
     files = {f"tools/{name}": (source, f"{commands}/{name}") for name in app.commands}
-    extras = set(app.extra) | local_modules(source, app.modules) | {"VERSION"}
-    if key != "manager":
+    extras = set(app.extra) | local_modules(source, app.modules)
+    files["VERSION"] = (source, metadata_path(key, "VERSION"))
+    if key not in SYMBOLIC_ICONS:
         extras.add(f"assets/{ICONS[key]}.svg")
     files.update({name: (source, name) for name in extras})
     if key == "manager":
@@ -201,9 +213,18 @@ def prepare_runtime(key, runtime):
 
 
 class Manager:
-    def __init__(self, graphical=False, provision=None, prepare=None):
+    def __init__(self, graphical=False, provision=None, prepare=None, *, stream="general"):
+        if stream not in ("general", "storage"):
+            raise ValueError("Unknown Toolkit stream.")
+        self.stream = stream
+        self.manager_key = "manager" if stream == "general" else "storage-manager"
+        self.default_channel = "development" if stream == "general" else "storage-development"
+        self.applications = {key: app for key, app in APPLICATIONS.items() if app.stream == stream}
+        self.default_apps = DEFAULT_APPS if stream == "general" else ("super-storage",)
         self.data = user_path("XDG_DATA_HOME", ".local/share")
         self.root = self.data / "Linux-ToolKit"
+        if stream == "storage":
+            self.root /= "storage"
         self.legacy = self.data / "linux-workshop-toolkit"
         self.current = self.root / "current"
         self.retired = self.root / "legacy-files"
@@ -246,6 +267,8 @@ class Manager:
             os.close(fd)
 
     def legacy_version(self, directory=None):
+        if self.stream == "storage":
+            return None
         directory = self.legacy if directory is None else directory
         marker = directory / ".lwt-install"
         try:
@@ -263,14 +286,14 @@ class Manager:
         if not self.current.is_symlink():
             if self.current.exists():
                 raise ValueError("Invalid Toolkit activation pointer.")
-            return {"apps": {}, "history": {}, "default": "development"}
+            return {"apps": {}, "history": {}, "default": self.default_channel}
         target = Path(os.readlink(self.current))
         if (len(target.parts) != 2 or target.parts[0] != "views"
                 or not TOKEN.fullmatch(target.parts[1])):
             raise ValueError("Invalid Toolkit activation pointer.")
         state = read_json(self.root / target / "state.json")
         if (set(state) != {"apps", "history", "default"}
-                or state["default"] not in CHANNELS or CHANNELS[state["default"]][0] != "general"
+                or state["default"] not in CHANNELS or CHANNELS[state["default"]][0] != self.stream
                 or not isinstance(state["apps"], dict) or not isinstance(state["history"], dict)):
             raise ValueError("Invalid Toolkit installation state.")
         for key, record in state["apps"].items():
@@ -282,9 +305,8 @@ class Manager:
                 self.validate_record(key, record)
         return state
 
-    @staticmethod
-    def validate_record(key, record):
-        if (key not in APPLICATIONS or not isinstance(record, dict)
+    def validate_record(self, key, record):
+        if (key not in self.applications or not isinstance(record, dict)
                 or set(record) != {"revision", "version", "channel", "commit", "digest"}
                 or not TOKEN.fullmatch(record["revision"])
                 or not re.fullmatch(r"[0-9a-f]{64}", record["digest"])
@@ -424,8 +446,8 @@ class Manager:
     def integrate(self, state, *, refresh_desktop=False):
         self.bin.mkdir(parents=True, exist_ok=True)
         refresh_entry = None
-        refresh_key = "workshop" if "workshop" in state["apps"] else "manager"
-        for key, app in APPLICATIONS.items():
+        refresh_key = "workshop" if "workshop" in state["apps"] else self.manager_key
+        for key, app in self.applications.items():
             for command in app.commands:
                 path = self.bin / command
                 if self.owned_link(path, command):
@@ -446,7 +468,9 @@ class Manager:
                 self.warnings.append("Install path cannot be represented in a desktop entry.")
                 continue
             desktop = self.data / "applications" / f"{ENTRY_IDS[key]}.desktop"
-            icon = ICONS[key] if key == "manager" else str(self.current / "apps" / key / "assets" / f"{ICONS[key]}.svg")
+            icon = SYMBOLIC_ICONS.get(key)
+            if icon is None:
+                icon = str(self.current / "apps" / key / "assets" / f"{ICONS[key]}.svg")
             data = (f"[Desktop Entry]\nType=Application\nName={app.name}\nExec={self.desktop_exec(key)}\n"
                     f"TryExec={target}\nIcon={icon}\nTerminal=false\nCategories=System;Utility;\n"
                     f"StartupNotify=true\nStartupWMClass={ENTRY_IDS[key]}\nX-LWT-Managed=true\n{marker}\n")
@@ -456,14 +480,15 @@ class Manager:
                     refresh_entry = (desktop, data, marker, old)
             else:
                 self.registration(desktop, None, marker, old, desktop=True)
-        provider = self.data / "nautilus-python/extensions/lwt_nautilus.py"
-        marker = "# X-LWT-Managed: " + ascii(str(self.root))
-        old = "# X-LWT-Managed: " + ascii(str(self.legacy))
-        data = None
-        if CONTEXT_APPS.intersection(state["apps"]) and "manager" in state["apps"]:
-            source = self.current / "apps/manager/assets/lwt_nautilus.py"
-            data = marker + "\n" + source.read_text()
-        self.registration(provider, data, marker, old)
+        if self.stream == "general":
+            provider = self.data / "nautilus-python/extensions/lwt_nautilus.py"
+            marker = "# X-LWT-Managed: " + ascii(str(self.root))
+            old = "# X-LWT-Managed: " + ascii(str(self.legacy))
+            data = None
+            if CONTEXT_APPS.intersection(state["apps"]) and "manager" in state["apps"]:
+                source = self.current / "apps/manager/assets/lwt_nautilus.py"
+                data = marker + "\n" + source.read_text()
+            self.registration(provider, data, marker, old)
         if refresh_desktop and refresh_entry:
             # Wake menu watchers after the complete set of shortcuts is ready.
             self.registration(*refresh_entry, desktop=True, refresh=True)
@@ -582,14 +607,21 @@ class Manager:
     def bootstrap(self, source, selected=None):
         source = source.resolve(strict=True)
         explicit = selected is not None
-        selected = tuple(selected) if explicit else DEFAULT_APPS
-        channel = channel_for(checked_file(source, "VERSION").read_text().strip())
+        selected = tuple(selected) if explicit else self.default_apps
+        if any(key not in self.applications for key in selected):
+            raise ValueError("Application belongs to a different Toolkit stream.")
+        version_channel = channel_for(release_version(source, self.manager_key))
+        channel = version_channel if self.stream == "general" else {
+            "development": "storage-development", "beta": "storage-beta",
+        }.get(version_channel)
+        if channel is None:
+            raise ValueError("Unsupported Storage channel.")
         with self.locked():
             state = self.state()
             if state["apps"]:
-                keys = ("manager", *selected) if explicit else ("manager",)
+                keys = (self.manager_key, *selected) if explicit else (self.manager_key,)
             else:
-                keys = ("manager", *selected)
+                keys = (self.manager_key, *selected)
                 state["default"] = channel
                 self.archive_legacy(state, selected)
             plan = [(key, source, channel, release(source, key, channel), "local") for key in dict.fromkeys(keys)]
@@ -660,8 +692,12 @@ class Manager:
         with (self.locked() if apply else nullcontext()), ExitStack() as stack:
             state = self.state()
             if requests is None:
-                requests = {key: (default if default and APPLICATIONS[key].stream == "general" else None)
+                requests = {key: (default if default and APPLICATIONS[key].stream == self.stream else None)
                             for key in state["apps"]}
+            if any(key not in self.applications for key in requests):
+                raise ValueError("Application belongs to a different Toolkit stream.")
+            if default and CHANNELS[default][0] != self.stream:
+                raise ValueError("Channel belongs to a different Toolkit stream.")
             plan, previews, sources = [], {}, {}
             for key, desired in requests.items():
                 app = APPLICATIONS[key]
@@ -671,7 +707,7 @@ class Manager:
                 if channel not in sources:
                     sources[channel] = stack.enter_context(self.fetch(channel, timeout=fetch_timeout))
                 source, commit = sources[channel]
-                version = checked_file(source, "VERSION").read_text().strip()
+                version = release_version(source, key)
                 # An older stable release predates Manager. Keep the current
                 # Manager while moving the selected general apps.
                 if key == "manager" and default and version_key(version)[:3] < app.since:
@@ -730,7 +766,7 @@ class Manager:
     def remove(self, key=None):
         with self.locked():
             state = self.state()
-            if key == "manager":
+            if key == self.manager_key:
                 raise ValueError("Use uninstall-all to remove the Manager with its applications.")
             if key is None:
                 state["apps"].clear()

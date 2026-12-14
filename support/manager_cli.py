@@ -27,10 +27,10 @@ def report(plan):
 
 def show(manager):
     state = manager.state()
-    current = state["apps"].get("manager", {}).get("version")
+    current = state["apps"].get(manager.manager_key, {}).get("version")
     if current:
-        print(f"Linux Workshop Toolkit {current}")
-    for key, app in APPLICATIONS.items():
+        print(f"{APPLICATIONS[manager.manager_key].name} {current}")
+    for key, app in manager.applications.items():
         installed = state["apps"].get(key)
         if installed:
             status = f'{installed["version"]} ({CHANNELS[installed["channel"]][2]})'
@@ -58,10 +58,11 @@ def auto_check(manager):
 
 def run(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--storage", action="store_true", help="manage only the Storage stream")
     actions = parser.add_subparsers(dest="action", required=True)
     bootstrap = actions.add_parser("bootstrap")
     bootstrap.add_argument("source", type=Path)
-    bootstrap.add_argument("--apps", nargs="+", choices=DEFAULT_APPS)
+    bootstrap.add_argument("--apps", nargs="+", choices=(*DEFAULT_APPS, "super-storage"))
     bootstrap.add_argument("--manager-only", action="store_true")
     actions.add_parser("list")
     actions.add_parser("version")
@@ -76,7 +77,7 @@ def run(argv=None):
     for action in ("update-all", "check-all", "uninstall-all", "legacy-update", "legacy-repair"):
         command = actions.add_parser(action)
         if action in ("update-all", "legacy-update"):
-            command.add_argument("--channel", choices=("stable", "beta", "development"))
+            command.add_argument("--channel", choices=CHANNELS)
         if action == "legacy-update":
             mode = command.add_mutually_exclusive_group()
             mode.add_argument("--auto-check", action="store_true")
@@ -84,7 +85,7 @@ def run(argv=None):
         if action != "check-all":
             command.add_argument("--yes", action="store_true")
     args = parser.parse_args(argv)
-    manager = Manager()
+    manager = Manager(stream="storage" if args.storage else "general")
     action = args.action
 
     def approve(plan):

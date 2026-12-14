@@ -1,0 +1,59 @@
+name: Super Storage alpha checks
+on:
+  push:
+    branches: ['development/super-storage', storage-alpha]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse fixtures and verify isolated package lifecycle
+        run: |
+          python3 -m py_compile super-storage/*.py support/manager_*.py
+          bash -n super-storage/install.sh
+          bash -n tools/SuperStorage
+          bash -n manager-bin/ToolkitStorageManager
+          python3 tests/test_super_storage_inventory.py
+          python3 tests/test_super_storage_alpha.py
+          python3 tests/test_toolkit_manager.py
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the packaged Storage dashboard and Manager
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y python3-gi gir1.2-gtk-4.0 pkexec xvfb xauth xdotool dbus-x11
+          export HOME="$(mktemp -d)"
+          export XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config" XDG_STATE_HOME="$HOME/state"
+          bash super-storage/install.sh
+          "$HOME/.local/bin/ToolkitStorageManager" list | tee "$HOME/installed"
+          grep -q 'super-storage.*0.1.0-alpha' "$HOME/installed"
+          test ! -e "$HOME/.local/bin/ToolkitManager"
+          dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 GSK_RENDERER=cairo LWT_NO_UPDATE_CHECK=1 \
+            bash -ec '
+                "$HOME/.local/bin/ToolkitStorageManager" > "$HOME/manager.log" 2>&1 &
+                manager=$!
+                "$HOME/.local/bin/SuperStorage" > "$HOME/dashboard.log" 2>&1 &
+                dashboard=$!
+                trap "kill $manager $dashboard 2>/dev/null || true; cat \"$HOME/manager.log\" \"$HOME/dashboard.log\"" EXIT
+                timeout 12 xdotool search --sync --onlyvisible --name "^Linux Toolkit Manager · Storage$"
+                timeout 12 xdotool search --sync --onlyvisible --name "^Super Storage$"
+            '
+  disposable-raid:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Discover an mdraid mirror backed by disposable loop images
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y mdadm
+          sudo modprobe loop
+          sudo modprobe raid1
+          LWT_DISPOSABLE_STORAGE_VM=1 bash tests/storage-disposable-integration.sh

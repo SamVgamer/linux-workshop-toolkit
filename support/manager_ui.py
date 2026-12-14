@@ -7,13 +7,15 @@ import threading
 import tempfile
 import time
 
+from dataclasses import replace
+
 from manager_catalog import APPLICATIONS, CHANNELS
 from manager_core import ENTRY_IDS, Manager
 from suite_layout import size_window
 
 
 def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
-    window = Gtk.ApplicationWindow(application=application, title="Linux Toolkit Manager")
+    window = Gtk.ApplicationWindow(application=application, title=APPLICATIONS[manager.manager_key].name)
     size_window(window, Gdk, (920, 720))
     window.set_icon_name("applications-system-symbolic")
     header = Gtk.HeaderBar()
@@ -44,6 +46,9 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
     status.set_text("\n".join(manager.warnings))
     busy = False
     available = {}
+    applications = dict(manager.applications)
+    if manager.stream == "general":
+        applications["super-storage"] = replace(APPLICATIONS["super-storage"], available=False)
     action_sequence = 0
 
     def update_message(updates):
@@ -140,7 +145,7 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
         except (OSError, ValueError, KeyError, TypeError) as error:
             status.set_text(str(error))
             return
-        for key, app in APPLICATIONS.items():
+        for key, app in applications.items():
             installed = state["apps"].get(key)
             row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
             for edge in ("top", "bottom", "start", "end"):
@@ -186,7 +191,7 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
                         f"Roll back {app.name}?", "Activate the previous compatible version with its saved channel.",
                         lambda: manager.restore([key], rollback=True), "Rolling back application…"))
                     undo.set_sensitive(bool(state["history"].get(key)))
-                    if key != "manager":
+                    if key != manager.manager_key:
                         button(controls, "Open", lambda key=key: open_app(key))
                         button(controls, "Remove", lambda key=key, app=app: confirm(
                             f"Remove {app.name}?", "Settings, logs and recovery files are kept.",
@@ -250,12 +255,12 @@ def main():
     except (ImportError, ValueError, RuntimeError) as error:
         print(f"Toolkit Manager: {error} Use ToolkitManager list for terminal access.", file=sys.stderr)
         return 1
-    app = Gtk.Application(application_id=ENTRY_IDS["manager"])
+    manager = Manager(graphical=True, stream="storage" if "--storage" in sys.argv[1:] else "general")
+    app = Gtk.Application(application_id=ENTRY_IDS[manager.manager_key])
 
     def activate(application):
         window = application.get_active_window()
         if window is None:
-            manager = Manager(graphical=True)
             try:
                 manager.reconcile()
             except (OSError, ValueError) as error:

@@ -17,6 +17,10 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
+## Super Storage 0.1.0-alpha — first Storage Development milestone
+
+Read-only GTK dashboard for block devices, mountpoints, boot backing devices, assembled mdraid arrays and imported OpenZFS pools. Independent application packages and a separate Storage instance of Toolkit Manager are validated on `development/super-storage`. The general application channels use their existing release refs. See [the Storage installation instructions](../super-storage/README.md).
+
 ## Super Storage — complete scope approved 2026-12-15
 
 See [SUPER_STORAGE.md](SUPER_STORAGE.md) for authoritative full scope: unrestricted safe custom layouts and drive-aware recommendations, interactive analyser, volume/shared folder management, SMB/NFS, storage-only users/groups, permissions and portable sharing configuration, maintenance, recovery and acceleration. Existing read-only prototype is the starting point. Milestones provisional; full implementation not complete.
