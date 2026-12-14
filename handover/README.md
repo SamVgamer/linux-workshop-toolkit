@@ -8,6 +8,11 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## v1.4.5-alpha — Manager startup update check
+
+- Toolkit Manager automatically checks installed app channels once per 24-hour period on startup. The attempt time is stored per install. Manual checks bypass the cooldown. The background check leaves app versions and controls untouched while release metadata is fetched.
+- Tests cover the exact cooldown boundary, offline retry suppression, read-only behavior, manual checks and update indicators in GTK.
+
 ## v1.4.4-alpha — refresh desktop shortcuts
 
 - On the reported machine, Manager Open and the desktop ID launched Workshop successfully while the system app grid icon failed. The updater now stages desktop entries outside the watched menu directory when both use the same filesystem, then publishes a final desktop entry update after registration is complete. Manager offers **Refresh app menu** and the CLI offers `ToolkitManager refresh-shortcuts`. These operations preserve unrelated shortcuts and leave active app versions in place.

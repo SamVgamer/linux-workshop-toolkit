@@ -12,7 +12,7 @@ from manager_core import ENTRY_IDS, Manager
 from suite_layout import size_window
 
 
-def window_for(application, Gtk, Gdk, GLib, manager):
+def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
     window = Gtk.ApplicationWindow(application=application, title="Linux Toolkit Manager")
     size_window(window, Gdk, (920, 720))
     window.set_icon_name("applications-system-symbolic")
@@ -44,6 +44,10 @@ def window_for(application, Gtk, Gdk, GLib, manager):
     status.set_text("\n".join(manager.warnings))
     busy = False
     available = {}
+    action_sequence = 0
+
+    def update_message(updates):
+        return "Updates are available." if updates else "Installed apps are up to date."
 
     def finished(message, updates=None):
         nonlocal busy, available
@@ -56,10 +60,11 @@ def window_for(application, Gtk, Gdk, GLib, manager):
         return False
 
     def submit(operation, label, preview=False, success="Done."):
-        nonlocal busy
+        nonlocal busy, action_sequence
         if busy:
             return
         busy = True
+        action_sequence += 1
         progress.start()
         status.set_text(label)
         render()
@@ -68,8 +73,7 @@ def window_for(application, Gtk, Gdk, GLib, manager):
             try:
                 result = operation()
                 if preview:
-                    message = "Updates are available." if result else "Installed apps are up to date."
-                    GLib.idle_add(finished, message, result)
+                    GLib.idle_add(finished, update_message(result), result)
                 else:
                     message = "\n".join(manager.warnings) if manager.warnings else success
                     GLib.idle_add(finished, message, {})
@@ -98,6 +102,8 @@ def window_for(application, Gtk, Gdk, GLib, manager):
         return item
 
     def open_app(key):
+        nonlocal action_sequence
+        action_sequence += 1
         log = tempfile.TemporaryFile()
         try:
             process = manager.launch(key, stderr=log)
@@ -187,6 +193,35 @@ def window_for(application, Gtk, Gdk, GLib, manager):
                             lambda: manager.remove(key), "Removing application…"))
             rows.append(row)
 
+    def check_startup_updates():
+        sequence = action_sequence
+
+        def display(updates):
+            nonlocal available
+            if sequence == action_sequence:
+                available = updates
+                status.set_text(update_message(updates))
+                render()
+            return False
+
+        def work():
+            try:
+                updates = manager.startup_update_check()
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                # An offline startup leaves the window available for manual checks.
+                return
+            if updates is not None:
+                GLib.idle_add(display, updates)
+
+        threading.Thread(target=work, name="lwt-manager-startup-check", daemon=True).start()
+
+    def close_requested(_window):
+        nonlocal action_sequence
+        if busy:
+            return True
+        action_sequence += 1
+        return False
+
     refresh.connect("clicked", lambda _button: submit(
         lambda: manager.reconcile(refresh_desktop=True), "Refreshing app menu…",
         success="Toolkit shortcuts refreshed."))
@@ -194,8 +229,10 @@ def window_for(application, Gtk, Gdk, GLib, manager):
     update_all.connect("clicked", lambda _button: confirm("Update installed applications?",
                        "Each application uses its saved release channel. Finish active jobs before updating.",
                        lambda: manager.change(None), "Updating applications…"))
-    window.connect("close-request", lambda _window: busy)
+    window.connect("close-request", close_requested)
     render()
+    if check_on_open:
+        check_startup_updates()
     return window
 
 
@@ -223,7 +260,7 @@ def main():
                 manager.reconcile()
             except (OSError, ValueError) as error:
                 print(f"Toolkit Manager: {error}", file=sys.stderr)
-            window = window_for(application, Gtk, Gdk, GLib, manager)
+            window = window_for(application, Gtk, Gdk, GLib, manager, check_on_open=True)
         window.present()
     app.connect("activate", activate)
     return app.run([])

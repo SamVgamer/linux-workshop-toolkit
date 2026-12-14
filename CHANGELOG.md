@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.5-alpha (development)
+
+- Check for installed app updates when Toolkit Manager opens, at most once every 24 hours. Manual checks remain available and the startup check runs in the background.
+
 ## 1.4.4-alpha (development)
 
 - Publish finished application shortcuts to desktop menu watchers after an update.

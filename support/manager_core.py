@@ -1,7 +1,7 @@
 """Stage application revisions and activate them through one directory link."""
 
 import ast
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, nullcontext
 import fcntl
 import hashlib
 import json
@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 
 from manager_catalog import (
     APPLICATIONS, CHANNELS, CONTEXT_APPS, DEFAULT_APPS, channel_for,
@@ -609,7 +610,7 @@ class Manager:
             state["history"][key] = [record]
 
     @contextmanager
-    def fetch(self, channel):
+    def fetch(self, channel, *, timeout=180):
         _, branch, _, _ = CHANNELS[channel]
         with tempfile.TemporaryDirectory(prefix="lwt-release-") as directory:
             base = Path(directory)
@@ -621,7 +622,7 @@ class Manager:
             result = subprocess.run(
                 ["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "clone", "--depth", "1",
                  "--single-branch", "--branch", branch, "--", REPOSITORY, str(repo)],
-                env=clean, timeout=180, capture_output=True, text=True)
+                env=clean, timeout=timeout, capture_output=True, text=True)
             if result.returncode:
                 raise ValueError(f"{CHANNELS[channel][2]} has no available release or could not be reached.")
             commit = subprocess.check_output(["/usr/bin/git", "-C", str(repo), "rev-parse", "HEAD"],
@@ -642,8 +643,21 @@ class Manager:
                     self.remember(state, key, record)
         self.activate(state)
 
-    def change(self, requests, *, default=None, apply=True, confirm=None):
-        with self.locked(), ExitStack() as stack:
+    def startup_update_check(self):
+        """Reserve one automatic check window before contacting release servers."""
+        if os.environ.get("LWT_NO_UPDATE_CHECK") == "1":
+            return None
+        with self.locked():
+            attempt = self.root / "manager-startup-check"
+            if attempt.exists() and 0 <= time.time() - attempt.stat().st_mtime < 24 * 60 * 60:
+                return None
+            write_atomic(attempt, b"1\n")
+        return self.change(None, apply=False, fetch_timeout=15)
+
+    def change(self, requests, *, default=None, apply=True, confirm=None, fetch_timeout=180):
+        # Read-only checks can keep using the captured view while an update
+        # activates a newer one. They do not need to hold the mutation lock.
+        with (self.locked() if apply else nullcontext()), ExitStack() as stack:
             state = self.state()
             if requests is None:
                 requests = {key: (default if default and APPLICATIONS[key].stream == "general" else None)
@@ -655,7 +669,7 @@ class Manager:
                 if not app.available or CHANNELS[channel][0] != app.stream:
                     raise ValueError(f"{app.name} is unavailable on {CHANNELS[channel][2]}.")
                 if channel not in sources:
-                    sources[channel] = stack.enter_context(self.fetch(channel))
+                    sources[channel] = stack.enter_context(self.fetch(channel, timeout=fetch_timeout))
                 source, commit = sources[channel]
                 version = checked_file(source, "VERSION").read_text().strip()
                 # An older stable release predates Manager. Keep the current
