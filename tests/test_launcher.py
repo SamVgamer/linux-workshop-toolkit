@@ -156,7 +156,7 @@ class LauncherTests(unittest.TestCase):
                     while child is not None:
                         children.append(child)
                         child=child.get_next_sibling()
-                    self.assertEqual(len(children),6)
+                    self.assertEqual(len(children),5)
                     controller["sidebar"].select_row(controller["rows"]["Stress Testing"])
                     controller["search"].set_text("CPU stress")
                     controller["render"]()
