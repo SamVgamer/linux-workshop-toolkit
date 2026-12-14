@@ -1,6 +1,6 @@
-# Super Storage 0.1.1-alpha
+# Super Storage 0.1.2-alpha
 
-Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows drives and their partitions and backing topology by default. Enable **Show all block devices** to see additional devices such as Snap loop mounts and RAM-backed disks. Disk totals are deduplicated by kernel device number. mdraid arrays and imported OpenZFS pools have their own tabs.
+Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows one row per drive by default. Enable **Show all block devices** to see partitions, mapped devices, Snap loop mounts and RAM-backed disks. Disk totals are deduplicated by kernel device number. mdraid arrays and imported OpenZFS pools have their own tabs.
 
 ## Install on Storage Development
 

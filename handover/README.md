@@ -8,6 +8,11 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.1.2-alpha — drive-only Devices view
+
+- Hands-on feedback confirmed the new Super Storage icon and found that the default list still showed EFI and root partitions as separate rows. The default view now shows one row per drive, with boot backing status. **Show all block devices** includes partitions and their topology. The hosted GTK test exercises the checkbox against a synthetic boot disk and Snap loop mount.
+- Treat the two current Manager apps and their icons as temporary. The agreed follow-up is one suite-styled Manager with **Toolkit** and **Storage** sections, a single launcher and a dedicated logo. Keep version and channel operations independent across the two sections. The Manager merge is deferred.
+
 ## Super Storage 0.1.1-alpha — desktop and device list feedback
 
 - The Devices tab defaults to drives and their descendants. **Show all block devices** restores the full tree. CLI inventory, boot ancestry and mdraid and ZFS discovery use the full topology.

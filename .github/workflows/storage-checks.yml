@@ -44,6 +44,7 @@ jobs:
           test ! -e "$HOME/.local/bin/ToolkitManager"
           dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 GSK_RENDERER=cairo LWT_NO_UPDATE_CHECK=1 \
             bash -ec '
+                LWT_STORAGE_GTK_TEST=1 /usr/bin/python3 tests/test_super_storage_alpha.py StorageDashboardTests
                 "$HOME/.local/bin/ToolkitStorageManager" > "$HOME/manager.log" 2>&1 &
                 manager=$!
                 "$HOME/.local/bin/SuperStorage" > "$HOME/dashboard.log" 2>&1 &

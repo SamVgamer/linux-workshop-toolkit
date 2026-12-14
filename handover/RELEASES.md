@@ -17,6 +17,14 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
+## Super Storage 0.1.2-alpha — Storage Development
+
+The default Devices list shows only drives. Partitions and device topology remain accessible via **Show all block devices**. The future unified Manager is tracked separately.
+
+## Future unified Linux Toolkit Manager
+
+Replace the temporary Toolkit and Storage Managers with a single GTK management app, one desktop launcher and a dedicated suite-style logo. Give the app separate **Toolkit** and **Storage** sections. Preserve independent application releases, channel selection, and update and rollback behaviour for each stream. No release version is assigned.
+
 ## Super Storage 0.1.1-alpha — Storage Development
 
 Read-only maintenance release for the drive-first Devices view, suite-style application icon and distinct Storage Manager launcher. See [installation and upgrade instructions](../super-storage/README.md).

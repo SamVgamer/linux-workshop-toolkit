@@ -1,5 +1,9 @@
 # Changelog
 
+## Super Storage 0.1.2-alpha (Storage Development)
+
+- Show only drives in the default Devices list. Partitions and other block devices are available in the full inventory.
+
 ## Super Storage 0.1.1-alpha (Storage Development)
 
 - Show drives and their topology first, with an opt-in view of all block devices.

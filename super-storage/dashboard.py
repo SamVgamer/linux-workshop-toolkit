@@ -69,7 +69,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
     def capacity(size):
         return GLib.format_size(size) if size is not None else "Unknown size"
 
-    def display_device(device, protected, depth=0):
+    def display_device(device, protected, *, show_children, depth=0):
         info = [device.kind, capacity(device.size_bytes)]
         if device.major_minor in protected:
             info.append("Boot or root filesystem backing")
@@ -87,8 +87,9 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
         lines.extend(device.stable_paths)
         title = f"{device.path}  {device.model}" if device.model else device.path
         row("devices", title, "\n".join(lines), depth)
-        for child in device.children:
-            display_device(child, protected, depth + 1)
+        if show_children:
+            for child in device.children:
+                display_device(child, protected, show_children=True, depth=depth + 1)
 
     def refresh_devices(_button=None):
         if latest is None:
@@ -96,11 +97,12 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
         rows = lists["devices"]
         while (child := rows.get_first_child()) is not None:
             rows.remove(child)
-        roots = device_view_roots(latest.devices, show_all=show_all.get_active())
+        full_inventory = show_all.get_active()
+        roots = device_view_roots(latest.devices, show_all=full_inventory)
         for device in roots:
-            display_device(device, latest.boot_devices)
+            display_device(device, latest.boot_devices, show_children=full_inventory)
         if not roots:
-            row("devices", "No block devices reported" if show_all.get_active() else "No disks reported")
+            row("devices", "No block devices reported" if full_inventory else "No drives reported")
 
     def display(snapshot, error):
         nonlocal latest
@@ -114,9 +116,9 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
             rows = lists[key]
             while (child := rows.get_first_child()) is not None:
                 rows.remove(child)
-        disks = {device.major_minor: device for device in device_view_roots(snapshot.devices)}
-        measured = sum(device.size_bytes for device in disks.values() if device.size_bytes is not None)
-        raw = capacity(measured) + (" measured" if any(device.size_bytes is None for device in disks.values()) else "")
+        disks = device_view_roots(snapshot.devices)
+        measured = sum(device.size_bytes for device in disks if device.size_bytes is not None)
+        raw = capacity(measured) + (" measured" if any(device.size_bytes is None for device in disks) else "")
         disk_label = "disk" if len(disks) == 1 else "disks"
         summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {len(snapshot.arrays)} mdraid arrays · {len(snapshot.pools)} imported ZFS pools")
         for array in snapshot.arrays:

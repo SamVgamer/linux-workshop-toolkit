@@ -7,14 +7,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
-from backends import boot_protection, device_view_roots, md_arrays, parse_pools, scan, walk
+from backends import Snapshot, boot_protection, device_view_roots, md_arrays, parse_pools, scan
 from inventory import block_device
-from manager_core import Manager
+from manager_core import Manager, version_key
 
 
 def node(path, kind, major_minor, **data):
@@ -28,7 +29,7 @@ class DiscoveryTests(unittest.TestCase):
             node("/dev/nvme0n1p1", "part", "259:1", mountpoints=["/"])]))
         zram = block_device(node("/dev/zram0", "disk", "252:0", mountpoints=["[SWAP]"]))
         devices = (loop, disk, zram)
-        self.assertEqual(tuple(walk(device_view_roots(devices))), (disk, disk.children[0]))
+        self.assertEqual(device_view_roots((*devices, disk)), (disk,))
         self.assertEqual(device_view_roots(devices, show_all=True), devices)
         self.assertEqual(device_view_roots((loop,)), ())
 
@@ -67,6 +68,58 @@ class DiscoveryTests(unittest.TestCase):
             snapshot = scan()
         self.assertFalse(snapshot.boot_observed)
         self.assertTrue(any("unavailable" in message for message in snapshot.messages))
+
+
+@unittest.skipUnless(os.environ.get("LWT_STORAGE_GTK_TEST"), "requires a GTK display")
+class StorageDashboardTests(unittest.TestCase):
+    def test_devices_toggle_changes_rendered_rows(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk, GLib, Gtk
+        from dashboard import window_for
+
+        disk = block_device(node("/dev/nvme0n1", "disk", "259:0", children=[
+            node("/dev/nvme0n1p1", "part", "259:1", mountpoints=["/boot/efi"]),
+            node("/dev/nvme0n1p2", "part", "259:2", mountpoints=["/"]),
+        ]))
+        loop = block_device(node("/dev/loop0", "loop", "7:0", mountpoints=["/snap/core/1"]))
+        devices = (loop, disk)
+        protected, observed = boot_protection(devices)
+        snapshot = Snapshot(devices, protected, observed, (), (), ())
+        load = Mock(return_value=snapshot)
+        app = Gtk.Application()
+        app.register()
+        window = window_for(app, Gtk, Gdk, GLib, load=load)
+        self.addCleanup(window.destroy)
+
+        def widgets(parent):
+            child = parent.get_first_child()
+            while child is not None:
+                yield child
+                yield from widgets(child)
+                child = child.get_next_sibling()
+
+        toggle = next(widget for widget in widgets(window) if isinstance(widget, Gtk.CheckButton))
+        rows = next(widget for widget in widgets(window) if isinstance(widget, Gtk.ListBox))
+
+        def names():
+            return [widget.get_text() for widget in widgets(rows)
+                    if isinstance(widget, Gtk.Label) and widget.has_css_class("heading")]
+
+        context = GLib.MainContext.default()
+        deadline = time.monotonic() + 3
+        while not names() and time.monotonic() < deadline:
+            if not context.iteration(False):
+                time.sleep(0.01)
+        self.assertEqual(names(), ["/dev/nvme0n1"])
+        self.assertTrue(any("Boot or root filesystem backing" in widget.get_text()
+                            for widget in widgets(rows) if isinstance(widget, Gtk.Label)))
+        toggle.set_active(True)
+        self.assertEqual(names(), ["/dev/loop0", "/dev/nvme0n1", "/dev/nvme0n1p1", "/dev/nvme0n1p2"])
+        toggle.set_active(False)
+        self.assertEqual(names(), ["/dev/nvme0n1"])
+        load.assert_called_once_with()
 
 
 class StorageLifecycleTests(unittest.TestCase):
@@ -111,7 +164,8 @@ class StorageLifecycleTests(unittest.TestCase):
             candidate.mkdir()
             for name in ("support", "tools", "manager-bin", "super-storage"):
                 shutil.copytree(ROOT / name, candidate / name, ignore=shutil.ignore_patterns("__pycache__"))
-            next_version = "0.1.2-alpha"
+            major, minor, patch_level, _ = version_key(version)
+            next_version = f"{major}.{minor}.{patch_level + 1}-alpha"
             (candidate / "super-storage/VERSION").write_text(next_version + "\n")
 
             @contextmanager
