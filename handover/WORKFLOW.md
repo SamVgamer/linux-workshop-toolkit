@@ -24,6 +24,10 @@ Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+).
 - Selective installation, update, repair, uninstall and rollback must preserve user data and unrelated registrations. Protect privileged service/helper trust boundaries; never execute root code from a user-writable installation directory. Test interrupted migration, downgrade and channel independence.
 - Super Storage development is separate and requires extended safety validation; no pool creation/destruction during discovery or uninstall. Standard backend metadata and fresh-boot import are foundational. See RELEASES.md.
 
+## Super Storage specific workflow
+
+- Read [SUPER_STORAGE.md](SUPER_STORAGE.md) before changes on development/super-storage. No artificial limits or lock-in; safe custom layouts and standard metadata. Storage-specific alpha/beta streams remain isolated. Preserve root trust boundary, read-only discovery, explicit destructive confirmation, boot-drive protection and data-preserving uninstall. Validate actual access permissions and fresh-OS imports with disposable isolated fixtures. Record tested vs pending milestones; no live-data tests. Publish validated Storage alpha only; beta/stable require separate approval.
+
 ## Architecture and compatibility
 
 - Standalone data-management applications follow the agreed naming convention **Super <function>**. Preserve independent launch, consistent GTK4 interface, shared installer and release channels, configurable resources where appropriate, and data integrity before performance. Workshop Toolkit remains the diagnostic, recovery and maintenance utility collection.
