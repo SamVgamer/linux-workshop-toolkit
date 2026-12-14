@@ -66,11 +66,21 @@ class StorageLifecycleTests(unittest.TestCase):
             "XDG_CONFIG_HOME": directory + "/config", "XDG_STATE_HOME": directory + "/state",
         }):
             general = Manager(provision=Mock(), prepare=Mock())
-            general.bootstrap(ROOT, ["super-copy"])
+            stable_checkout = os.environ.get("LWT_GENERAL_SOURCE")
+            if stable_checkout:
+                subprocess.run(
+                    [sys.executable, "-c",
+                     "from pathlib import Path; from manager_core import Manager; "
+                     "import sys; Manager(provision=lambda *args: None).bootstrap(Path(sys.argv[1]), ['super-copy'])",
+                     stable_checkout],
+                    env={**os.environ, "PYTHONPATH": str(Path(stable_checkout) / "support")},
+                    check=True, cwd=stable_checkout,
+                )
+            else:
+                general.bootstrap(ROOT, ["super-copy"])
             state = general.state()
             active = general.current.readlink()
             general_entry = general.data / "applications/io.github.samvgamer.ToolkitManager.desktop"
-            registered = general_entry.stat().st_ino
             storage = Manager(stream="storage", provision=Mock(), prepare=Mock())
             storage.bootstrap(ROOT)
             self.assertEqual(set(storage.state()["apps"]), {"storage-manager", "super-storage"})
@@ -78,6 +88,13 @@ class StorageLifecycleTests(unittest.TestCase):
             self.assertIn("0.1.0-alpha", result)
             self.assertNotIn("super-copy", result)
             self.assertEqual((storage.root / "current/apps/super-storage/VERSION").read_text().strip(), "0.1.0-alpha")
+            storage_entry = storage.data / "applications/io.github.samvgamer.SuperStorage.desktop"
+            installed = storage_entry.read_bytes()
+            subprocess.run([str(general.bin / "ToolkitManager"), "refresh-shortcuts"],
+                           capture_output=True, check=True)
+            self.assertEqual(storage_entry.read_bytes(), installed)
+            self.assertTrue((storage.bin / "SuperStorage").is_file())
+            registered = general_entry.stat().st_ino
 
             candidate = Path(directory) / "checkout"
             candidate.mkdir()

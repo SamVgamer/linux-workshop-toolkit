@@ -18,7 +18,10 @@ jobs:
           bash -n tools/SuperStorage
           bash -n manager-bin/ToolkitStorageManager
           python3 tests/test_super_storage_inventory.py
-          python3 tests/test_super_storage_alpha.py
+          git fetch --depth 1 origin 2b3ab1d1c545f7a6c436cd244df3f6801eb0ce39
+          mkdir "$RUNNER_TEMP/lwt-published-stable"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-published-stable"
+          LWT_GENERAL_SOURCE="$RUNNER_TEMP/lwt-published-stable" python3 tests/test_super_storage_alpha.py
           python3 tests/test_toolkit_manager.py
   desktop:
     runs-on: ubuntu-24.04

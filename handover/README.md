@@ -12,7 +12,7 @@ Updated: 2026-12-15 (AWST)
 
 - The first Storage milestone adds a native GTK dashboard based on the existing block-device tree, disk identification, boot ancestry, sysfs mdraid status and imported OpenZFS pool discovery. No privileged Storage helper or mutation actions are installed.
 - Storage uses a separate Linux Toolkit Manager instance and activation state. The already-published Manager 1.4.0 has a fixed catalog. The Storage manager can manage its own channels without replacing the existing Manager or any general apps.
-- Local synthetic inventory, multi-parent boot ancestry, mdraid and ZFS parsing, and independent install/update/rollback/uninstall tests passed. The [Storage workflow](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/storage-checks.yml) verifies the packaged GTK application and disposable mdraid discovery. Native OpenZFS hardware and fresh-boot recovery remain later checkpoints.
+- [Storage CI](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49420187724) passed the GTK package launch and unprivileged discovery of a RAID1 array backed by two disposable loop images on an Ubuntu VM. Local fixtures cover multi-parent boot ancestry, mdraid, ZFS parsing and Storage package lifecycle. OpenZFS pool discovery is fixture-tested only. Physical-drive testing and fresh-boot recovery remain later checkpoints.
 - Next milestone is 0.2 mdadm. Start with isolated drive identity revalidation, privilege boundaries, checksum acceptance and recovery from a clean OS before adding mutating operations.
 
 ## Super Storage — approved scope, 2026-12-15
