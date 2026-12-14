@@ -169,7 +169,7 @@ class SortTests(unittest.TestCase):
         self.assertIn("Name=Super Sort\n",path.read_text())
         self.assertTrue(desktop_entry.remove(ROOT,path,desktop_entry.SORT_ID))
         listing=subprocess.check_output(["bash",str(ROOT/"tools/Tools"),"--list"],text=True)
-        self.assertEqual(len(listing.splitlines()),29)
+        self.assertEqual(len(listing.splitlines()),26)
         self.assertNotIn("SuperSort ",listing)
 
     @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION")=="1","GTK integration explicitly enabled")

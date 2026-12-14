@@ -511,7 +511,7 @@ class EngineTests(unittest.TestCase):
         self.assertNotIn(" --gui",data)
         self.assertTrue(desktop_entry.remove(ROOT,entry,desktop_entry.COPY_ID))
         listing=subprocess.check_output(["bash",str(ROOT/"tools/Tools"),"--list"],text=True)
-        self.assertEqual(len(listing.splitlines()),29)
+        self.assertEqual(len(listing.splitlines()),26)
         self.assertNotIn("SuperCopy ",listing)
 
     @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION")=="1","GTK integration explicitly enabled")

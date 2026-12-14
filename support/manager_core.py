@@ -55,6 +55,10 @@ def sync_dir(path):
         os.close(fd)
 
 
+def registration_identity(info):
+    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def write_atomic(path, data, mode=0o600, *, previous=None, create_only=False):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
@@ -63,7 +67,7 @@ def write_atomic(path, data, mode=0o600, *, previous=None, create_only=False):
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-            if previous is not None and path.lstat() != previous:
+            if previous is not None and registration_identity(path.lstat()) != registration_identity(previous):
                 raise FileExistsError("Registration changed during installation.")
             if create_only:
                 os.link(temporary, path)
@@ -375,7 +379,7 @@ class Manager:
                     if data is not None:
                         self.warnings.append(f"Kept unrelated registration {path.name}.")
                     return
-            if data is None and previous is not None and path.lstat() == previous:
+            if data is None and previous is not None and registration_identity(path.lstat()) == registration_identity(previous):
                 path.unlink()
             elif data is not None:
                 path.parent.mkdir(parents=True, exist_ok=True)

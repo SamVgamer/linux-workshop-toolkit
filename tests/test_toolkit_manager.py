@@ -112,6 +112,16 @@ class ManagerTests(unittest.TestCase):
         self.manager.change(None)
         self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.1-alpha")
 
+    def test_reconcile_restores_registration_after_activation(self):
+        with patch.object(self.manager, "integrate", side_effect=OSError("interrupted after activation")):
+            with self.assertRaisesRegex(OSError, "after activation"):
+                self.manager.bootstrap(self.source, ["super-sort"])
+        self.assertIn("super-sort", self.manager.state()["apps"])
+        self.assertFalse((self.manager.bin / "SuperSort").is_symlink())
+        self.manager.reconcile()
+        self.assertTrue((self.manager.bin / "SuperSort").is_file())
+        self.assertTrue((self.manager.data / "nautilus-python/extensions/lwt_nautilus.py").is_file())
+
     def test_unpublished_channels_cannot_change_other_apps(self):
         self.manager.bootstrap(self.source, ["super-sort"])
         self.releases({})
