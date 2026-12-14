@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.3.0.** This Development branch contains **1.4.0-alpha**.
+**Current stable version is 1.3.0.** This Development branch contains **1.4.1-alpha**.
 
 ## Performance example — Super Copy and Super Sort
 
@@ -34,7 +34,7 @@ bash install.sh --manager-only
 
 The first command installs the full suite, the second installs the named apps and the Manager, and the third installs the Manager by itself. The installer runs as your normal user on Ubuntu 24.04 or newer and asks for authentication when it needs system packages.
 
-From an existing v1.3.0 installation, close Toolkit windows and finish active jobs, then use `ToolsUpdate --channel development` and confirm with `UPDATE`. The Manager activates the modular installation at `${XDG_DATA_HOME:-$HOME/.local/share}/Linux-ToolKit`. Default migration keeps all v1.3 applications. The old installation is kept for recovery. Settings, profiles and logs stay in their existing XDG locations. Recovery job and image folders stay wherever you saved them. After migration, close Files with `nautilus -q` and reopen it.
+From an existing v1.3.0 installation, close Toolkit windows and finish active jobs, then use `ToolsUpdate --channel development` and confirm with `UPDATE`. The Manager activates the modular installation at `${XDG_DATA_HOME:-$HOME/.local/share}/Linux-ToolKit`. Default migration keeps all v1.3 applications. After it verifies the new launchers and rollback packages, the Manager retires the old installation directory and removes verified duplicate files. It keeps unmatched files under `Linux-ToolKit/legacy-files`. If the update started in an old Workshop window, close that window and reopen Toolkit Manager to finish migration. Settings, profiles and logs stay in their existing XDG locations. Recovery job and image folders stay wherever you saved them. After migration, close Files with `nautilus -q` and reopen it.
 
 ## Linux Toolkit Manager
 

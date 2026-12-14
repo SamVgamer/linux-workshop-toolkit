@@ -37,6 +37,7 @@ def window_for(application, Gtk, Gdk, GLib, manager):
     footer.append(status)
     outer.append(footer)
     window.set_child(outer)
+    status.set_text("\n".join(manager.warnings))
     busy = False
     available = {}
 

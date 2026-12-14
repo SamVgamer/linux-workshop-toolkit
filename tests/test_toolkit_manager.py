@@ -78,28 +78,28 @@ class ManagerTests(unittest.TestCase):
     def test_updates_rollback_and_offline_repair(self):
         self.manager.bootstrap(self.source, ["super-copy", "super-sort"])
         start = self.manager.state()
-        self.releases({"stable": "1.3.0", "development": "1.4.1-alpha"})
+        self.releases({"stable": "1.3.0", "development": "1.4.2-alpha"})
         self.manager.change({"super-copy": "stable"})
         changed = self.manager.state()
         self.assertEqual(changed["apps"]["super-copy"]["channel"], "stable")
         self.assertEqual(changed["apps"]["super-copy"]["version"], "1.3.0")
         self.assertEqual(changed["apps"]["super-sort"], start["apps"]["super-sort"])
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.1-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.2-alpha")
         self.manager.restore(["super-copy"], rollback=True)
         self.assertEqual(self.manager.state()["apps"]["super-copy"]["channel"], "development")
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.0-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.1-alpha")
         app = self.manager.current / "apps/super-copy"
         (app / "tools/SuperCopy").unlink()
         self.manager.fetch.reset_mock()
         self.manager.restore(["super-copy"])
         self.manager.fetch.assert_not_called()
         self.assertTrue((app / "tools/SuperCopy").exists())
-        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.0-alpha")
+        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.1-alpha")
 
     def test_failed_or_declined_update_keeps_active_generation(self):
         self.manager.bootstrap(self.source, ["super-copy"])
-        self.releases({"development": "1.4.1-alpha"})
+        self.releases({"development": "1.4.2-alpha"})
         active = self.manager.current.readlink()
         self.manager.change({"super-copy": None}, confirm=lambda _: False)
         self.assertEqual(self.manager.current.readlink(), active)
@@ -107,10 +107,10 @@ class ManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "interrupted"):
             self.manager.change(None)
         self.assertEqual(self.manager.current.readlink(), active)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.0-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.1-alpha")
         self.prepare.side_effect = None
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.1-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.2-alpha")
 
     def test_reconcile_restores_registration_after_activation(self):
         with patch.object(self.manager, "integrate", side_effect=OSError("interrupted after activation")):
@@ -155,7 +155,8 @@ class ManagerTests(unittest.TestCase):
         settings.mkdir(parents=True)
         profile = settings / "super-copy.json"
         profile.write_text('{"retained":true}')
-        self.manager.bootstrap(self.source)
+        with patch.object(self.manager, "legacy_running", return_value=True):
+            self.manager.bootstrap(self.source)
         state = self.manager.state()
         self.assertEqual(set(state["apps"]), {"manager", *DEFAULT_APPS})
         self.assertEqual((self.manager.bin / "SuperCopy").readlink(),
@@ -164,10 +165,19 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual((self.manager.bin / "SuperCompress").read_text(), "unrelated")
         self.assertEqual(profile.read_text(), '{"retained":true}')
         self.assertEqual((legacy / "VERSION").read_text(), "1.3.0\n")
+        self.assertTrue(any("Close the old Workshop" in warning for warning in self.manager.warnings))
+        (legacy / "personal-file").write_text("preserved")
+        (legacy / "tools/SuperSort").write_text("local customization")
+        with patch.object(self.manager, "legacy_running", return_value=False):
+            self.manager.reconcile()
+        self.assertFalse(legacy.exists())
+        self.assertEqual((self.manager.retired / "personal-file").read_text(), "preserved")
+        self.assertFalse((self.manager.retired / "tools/SuperCopy").exists())
+        self.assertEqual((self.manager.retired / "tools/SuperSort").read_text(), "local customization")
         self.manager.restore(["workshop"], rollback=True)
         result = subprocess.check_output([str(self.manager.bin / "Tools"), "--version"], text=True)
         self.assertEqual(result.strip(), "1.3.0")
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.0-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.1-alpha")
 
     def test_unsafe_payload_and_unmanaged_root_are_refused(self):
         self.manager.root.mkdir(parents=True)
@@ -214,7 +224,8 @@ class ManagerGtkTests(unittest.TestCase):
         from manager_ui import window_for
 
         manager = Mock()
-        manager.state.return_value = {"apps": {"manager": {"version": "1.4.0-alpha", "channel": "development"}}, "history": {}, "default": "development"}
+        manager.warnings = []
+        manager.state.return_value = {"apps": {"manager": {"version": "1.4.1-alpha", "channel": "development"}}, "history": {}, "default": "development"}
         application = Gtk.Application()
         application.register(None)
         window = window_for(application, Gtk, Gdk, GLib, manager)

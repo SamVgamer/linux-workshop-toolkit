@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1-alpha (development)
+
+- Retire the old installation after verifying the modular launchers and rollback packages. Remove verified duplicates, preserve unmatched files, and wait for legacy applications to close before finishing.
+
 ## 1.4.0-alpha (development)
 
 - Add Linux Toolkit Manager for selective installation, updates, repair, removal, Update All and rollback.

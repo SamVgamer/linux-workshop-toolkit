@@ -204,6 +204,7 @@ class Manager:
         self.root = self.data / "Linux-ToolKit"
         self.legacy = self.data / "linux-workshop-toolkit"
         self.current = self.root / "current"
+        self.retired = self.root / "legacy-files"
         self.bin = Path.home() / ".local/bin"
         self.graphical = graphical
         self.provision = provision or dependencies
@@ -242,13 +243,14 @@ class Manager:
         finally:
             os.close(fd)
 
-    def legacy_version(self):
-        marker = self.legacy / ".lwt-install"
+    def legacy_version(self, directory=None):
+        directory = self.legacy if directory is None else directory
+        marker = directory / ".lwt-install"
         try:
-            info = self.legacy.lstat()
+            info = directory.lstat()
             if (stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022
                     and regular(marker) and marker.read_text() == OLD_MARKER):
-                version = checked_file(self.legacy, "VERSION").read_text().strip()
+                version = checked_file(directory, "VERSION").read_text().strip()
                 version_key(version)
                 return version
         except (OSError, ValueError):
@@ -355,6 +357,7 @@ class Manager:
         sync_dir(self.root / "views")
         atomic_link(self.current, view.relative_to(self.root))
         self.integrate(state)
+        self.finish_migration(state)
 
     def owned_link(self, path, command):
         if not path.is_symlink():
@@ -426,6 +429,107 @@ class Manager:
             source = self.current / "apps/manager/assets/lwt_nautilus.py"
             data = marker + "\n" + source.read_text()
         self.registration(provider, data, marker, old)
+
+    def legacy_running(self):
+        root = os.fsencode(self.legacy)
+        for process in Path("/proc").iterdir():
+            if not process.name.isdecimal():
+                continue
+            try:
+                with (process / "cmdline").open("rb") as stream:
+                    args = stream.read(1024 * 1024).split(b"\0")
+                if any(arg == root or arg.startswith(root + b"/") for arg in args):
+                    return True
+                for name in ("cwd", "exe"):
+                    target = os.fsencode(os.readlink(process / name))
+                    if target == root or target.startswith(root + b"/"):
+                        return True
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                continue
+        return False
+
+    def legacy_packages(self, state, version):
+        """Require a checked rollback copy for each retired application."""
+        packages = []
+        for key in DEFAULT_APPS:
+            records = [state["apps"][key], *state["history"].get(key, [])]
+            candidate = next((record for record in records if record["version"] == version
+                              and record["commit"] == "local"), None)
+            if candidate is None:
+                return []
+            cache = self.revision(key, candidate) / "package"
+            if file_digest(cache) != candidate["digest"]:
+                return []
+            packages.append(cache)
+        return packages
+
+    def legacy_shortcuts_replaced(self):
+        for key in ("manager", *DEFAULT_APPS):
+            app = APPLICATIONS[key]
+            desktop = self.data / "applications" / f"{ENTRY_IDS[key]}.desktop"
+            target = self.current / "tools" / app.entry
+            if not regular(desktop) or not target.is_file():
+                return False
+            entry = desktop.read_text().splitlines()
+            if f"TryExec={target}" not in entry or f"X-LWT-InstallRoot={self.root}" not in entry:
+                return False
+            if not all((self.current / "tools" / command).is_file() for command in app.commands):
+                return False
+            if any((self.bin / command).is_symlink() and
+                   (self.bin / command).resolve().is_relative_to(self.legacy) for command in app.commands):
+                return False
+        provider = self.data / "nautilus-python/extensions/lwt_nautilus.py"
+        return regular(provider) and provider.read_bytes().startswith(
+            ("# X-LWT-Managed: " + ascii(str(self.root)) + "\n").encode())
+
+    def remove_legacy_duplicates(self, packages):
+        directories = set()
+        for cache in packages:
+            for copy in cache.rglob("*"):
+                if copy.is_dir() or copy.name == "VERSION":
+                    continue
+                relative = copy.relative_to(cache)
+                for base in (self.retired, self.retired / "source"):
+                    path = base / relative
+                    try:
+                        saved = checked_file(base, str(relative))
+                    except (OSError, ValueError):
+                        continue
+                    if saved.stat().st_nlink != 1 or saved.read_bytes() != copy.read_bytes():
+                        continue
+                    saved.unlink()
+                    directories.update(folder for folder in saved.parents
+                                       if folder != self.retired and folder.is_relative_to(self.retired))
+        for directory in sorted(directories, key=lambda path: len(path.parts), reverse=True):
+            if not any(directory.iterdir()):
+                directory.rmdir()
+
+    def finish_migration(self, state):
+        if not set(DEFAULT_APPS).union({"manager"}).issubset(state["apps"]):
+            return
+        version = self.legacy_version()
+        retired_version = None if (self.retired / ".migration-complete").is_file() else self.legacy_version(self.retired)
+        if not version and not retired_version:
+            return
+        try:
+            packages = self.legacy_packages(state, version or retired_version)
+            if not packages:
+                self.warnings.append("Legacy installation kept because its rollback copies could not be verified.")
+                return
+            if version:
+                if self.retired.exists() or self.retired.is_symlink() or not self.legacy_shortcuts_replaced():
+                    self.warnings.append("Legacy installation kept because its shortcuts or destination need attention.")
+                    return
+                if self.legacy_running():
+                    self.warnings.append("Close the old Workshop window and reopen Toolkit Manager to finish migration.")
+                    return
+                self.legacy.rename(self.retired)
+                sync_dir(self.data)
+                sync_dir(self.root)
+            self.remove_legacy_duplicates(packages)
+            write_atomic(self.retired / ".migration-complete", b"1\n")
+        except (OSError, ValueError) as error:
+            self.warnings.append(f"Could not finish legacy cleanup: {error}")
 
     def bootstrap(self, source, selected=None):
         source = source.resolve(strict=True)
@@ -558,7 +662,9 @@ class Manager:
     def reconcile(self):
         if self.current.is_symlink():
             with self.locked():
-                self.integrate(self.state())
+                state = self.state()
+                self.integrate(state)
+                self.finish_migration(state)
 
     def remove(self, key=None):
         with self.locked():

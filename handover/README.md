@@ -8,6 +8,10 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## v1.4.1-alpha — finish legacy migration
+
+- The user found Workshop Toolkit still open at 1.3.8-alpha after installing the modular suite. After verifying active launchers, Nautilus and local rollback copies, the Manager now retires the legacy directory and removes duplicate payload files. Files without a verified duplicate remain under `Linux-ToolKit/legacy-files`. Cleanup waits for legacy processes to close and resumes when the Manager opens.
+
 ## v1.4.0-alpha — modular Manager
 
 - Starting baseline is Stable 1.3.0 at `8279555b513113391845f4897a03e4c5c8ee08b0`. The active branch is `development/v1.4.0-alpha`.
