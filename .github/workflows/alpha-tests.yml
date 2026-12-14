@@ -26,7 +26,10 @@ jobs:
           git fetch --depth 1 origin 8279555b513113391845f4897a03e4c5c8ee08b0
           mkdir "$RUNNER_TEMP/lwt-stable"
           git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-stable"
-          LWT_LEGACY_CHECKOUT="$RUNNER_TEMP/lwt-stable" python3 tests/test_toolkit_manager.py
+          git fetch --depth 1 origin db6dc791967028065be8cb2981e52f440004f9ea
+          mkdir "$RUNNER_TEMP/lwt-storage-alpha"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-storage-alpha"
+          LWT_LEGACY_CHECKOUT="$RUNNER_TEMP/lwt-stable" LWT_STORAGE_CHECKOUT="$RUNNER_TEMP/lwt-storage-alpha" python3 tests/test_toolkit_manager.py
           git fetch --depth 1 origin 4ef9f09337f320c742066f5bd6e58bc8805d2efc
           mkdir "$RUNNER_TEMP/lwt-legacy-alpha"
           git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-legacy-alpha"

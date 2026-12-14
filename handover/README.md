@@ -1,12 +1,17 @@
 # Development handover — Linux Workshop Toolkit
 
-Updated: 2026-12-14 (AWST)
+Updated: 2026-12-15 (AWST)
 
 ## Start here in every new development chat
 - Read this file, WORKFLOW.md, RELEASES.md, README.md and CHANGELOG.md from the current stable branch or active development branch.
 - Inspect actual branch heads, VERSION, source and CI results before claiming work is complete. GitHub is the source of truth, not chat history.
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
+
+## v1.4.6-alpha — install Super Storage from Toolkit Manager
+
+- The general Manager offers Install for published Super Storage 0.1.0-alpha and Open or Manage after installation. `ToolkitManager install super-storage` follows the same path. Storage installs from `storage-alpha` and uses its own state and Manager. General Update All continues to operate on the general suite.
+- Channel isolation is regression-tested with the published Storage payload. Stable 1.4.0 and Storage Development are separate release checkpoints.
 
 ## v1.4.5-alpha — Manager startup update check
 

@@ -36,6 +36,10 @@ APPLICATIONS = {
         ("manager_core", "manager_cli", "manager_ui", "manager_catalog", "suite_layout",
          "desktop_context", "desktop_settings", "super_archive"),
         ("assets/lwt_nautilus.py",), since=(1, 4, 0)),
+    "storage-manager": Application(
+        "Linux Toolkit Manager · Storage", ("ToolkitStorageManager",), "ToolkitStorageManager",
+        GTK + ("git", "pkexec"), ("manager_core", "manager_cli", "manager_ui", "manager_catalog", "suite_layout"),
+        stream="storage", since=(0, 1, 0)),
     "workshop": Application(
         "Linux Workshop Toolkit", WORKSHOP, "Tools",
         GTK + RECOVERY_PACKAGES + (
@@ -59,11 +63,14 @@ APPLICATIONS = {
     "super-recovery": Application("Super Recovery", ("SuperRecovery",), "SuperRecovery",
                                    GTK + RECOVERY_PACKAGES, ("super_recovery_ui",),
                                    ("tools/Rescue", "assets/gui-bin/askpass")),
-    "super-storage": Application("Super Storage", ("SuperStorage",), "SuperStorage", GTK,
-                                 stream="storage", available=False),
+    "super-storage": Application("Super Storage", ("SuperStorage",), "SuperStorage",
+                                 GTK + ("util-linux",), ("suite_layout",),
+                                 ("super-storage/inventory.py", "super-storage/backends.py",
+                                  "super-storage/dashboard.py", "super-storage/VERSION"),
+                                 stream="storage", since=(0, 1, 0)),
 }
 CONTEXT_APPS = frozenset(("super-copy", "super-sort", "super-compress"))
-DEFAULT_APPS = tuple(key for key, app in APPLICATIONS.items() if key != "manager" and app.available)
+DEFAULT_APPS = tuple(key for key, app in APPLICATIONS.items() if key != "manager" and app.available and app.stream == "general")
 CHANNELS = {
     "stable": ("general", "main", "Stable", ""),
     "beta": ("general", "beta", "Beta", "-beta"),

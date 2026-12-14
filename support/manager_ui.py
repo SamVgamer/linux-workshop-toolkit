@@ -13,7 +13,7 @@ from suite_layout import size_window
 
 
 def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
-    window = Gtk.ApplicationWindow(application=application, title="Linux Toolkit Manager")
+    window = Gtk.ApplicationWindow(application=application, title=APPLICATIONS[manager.manager_key].name)
     size_window(window, Gdk, (920, 720))
     window.set_icon_name("applications-system-symbolic")
     header = Gtk.HeaderBar()
@@ -44,6 +44,8 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
     status.set_text("\n".join(manager.warnings))
     busy = False
     available = {}
+    applications = dict(manager.applications)
+    storage = manager.storage_scope() if manager.stream == "general" else None
     action_sequence = 0
 
     def update_message(updates):
@@ -59,7 +61,7 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
         render()
         return False
 
-    def submit(operation, label, preview=False, success="Done."):
+    def submit(operation, label, preview=False, success="Done.", *, target=manager):
         nonlocal busy, action_sequence
         if busy:
             return
@@ -75,13 +77,13 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
                 if preview:
                     GLib.idle_add(finished, update_message(result), result)
                 else:
-                    message = "\n".join(manager.warnings) if manager.warnings else success
+                    message = "\n".join(target.warnings) if target.warnings else success
                     GLib.idle_add(finished, message, {})
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 GLib.idle_add(finished, str(error))
         threading.Thread(target=work, name="lwt-manager-operation", daemon=True).start()
 
-    def confirm(title, description, operation, label):
+    def confirm(title, description, operation, label, *, target=manager):
         dialog = Gtk.MessageDialog(transient_for=window, modal=True, text=title,
                                    message_type=Gtk.MessageType.QUESTION, secondary_text=description)
         dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
@@ -91,7 +93,7 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
         def reply(_dialog, response):
             dialog.destroy()
             if response == Gtk.ResponseType.ACCEPT:
-                submit(operation, label)
+                submit(operation, label, target=target)
         dialog.connect("response", reply)
         dialog.present()
 
@@ -101,12 +103,12 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
         parent.append(item)
         return item
 
-    def open_app(key):
+    def open_app(key, *, target=manager):
         nonlocal action_sequence
         action_sequence += 1
         log = tempfile.TemporaryFile()
         try:
-            process = manager.launch(key, stderr=log)
+            process = target.launch(key, stderr=log)
         except (OSError, ValueError) as error:
             log.close()
             status.set_text(str(error))
@@ -128,6 +130,31 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
 
         GLib.timeout_add(200, check_startup)
 
+    def storage_offer():
+        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, margin_top=12, margin_bottom=12,
+                      margin_start=12, margin_end=12)
+        row.append(Gtk.Label(label="Super Storage", xalign=0, css_classes=["heading"]))
+        controls = Gtk.Box(spacing=6)
+        row.append(controls)
+        try:
+            installed = storage.state()["apps"].get("super-storage")
+        except (OSError, ValueError, KeyError, TypeError):
+            row.append(Gtk.Label(label="Storage installation state could not be read.", xalign=0, wrap=True))
+            rows.append(row)
+            return
+        detail = "Storage Development"
+        if installed:
+            detail = f'Installed {installed["version"]} · {CHANNELS[installed["channel"]][2]}'
+            button(controls, "Open", lambda: open_app("super-storage", target=storage))
+            button(controls, "Manage", lambda: open_app("storage-manager", target=storage))
+        else:
+            button(controls, "Install", lambda: confirm(
+                "Install Super Storage?",
+                "Install the read-only alpha and its Storage Manager from Storage Development.",
+                storage.install_storage, "Installing Super Storage…", target=storage))
+        row.insert_child_after(Gtk.Label(label=detail, xalign=0, css_classes=["dim-label"]), row.get_first_child())
+        rows.append(row)
+
     def render():
         while rows.get_first_child():
             rows.remove(rows.get_first_child())
@@ -140,7 +167,7 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
         except (OSError, ValueError, KeyError, TypeError) as error:
             status.set_text(str(error))
             return
-        for key, app in APPLICATIONS.items():
+        for key, app in applications.items():
             installed = state["apps"].get(key)
             row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
             for edge in ("top", "bottom", "start", "end"):
@@ -186,12 +213,14 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
                         f"Roll back {app.name}?", "Activate the previous compatible version with its saved channel.",
                         lambda: manager.restore([key], rollback=True), "Rolling back application…"))
                     undo.set_sensitive(bool(state["history"].get(key)))
-                    if key != "manager":
+                    if key != manager.manager_key:
                         button(controls, "Open", lambda key=key: open_app(key))
                         button(controls, "Remove", lambda key=key, app=app: confirm(
                             f"Remove {app.name}?", "Settings, logs and recovery files are kept.",
                             lambda: manager.remove(key), "Removing application…"))
             rows.append(row)
+        if storage is not None:
+            storage_offer()
 
     def check_startup_updates():
         sequence = action_sequence
@@ -250,12 +279,12 @@ def main():
     except (ImportError, ValueError, RuntimeError) as error:
         print(f"Toolkit Manager: {error} Use ToolkitManager list for terminal access.", file=sys.stderr)
         return 1
-    app = Gtk.Application(application_id=ENTRY_IDS["manager"])
+    manager = Manager(graphical=True, stream="storage" if "--storage" in sys.argv[1:] else "general")
+    app = Gtk.Application(application_id=ENTRY_IDS[manager.manager_key])
 
     def activate(application):
         window = application.get_active_window()
         if window is None:
-            manager = Manager(graphical=True)
             try:
                 manager.reconcile()
             except (OSError, ValueError) as error:

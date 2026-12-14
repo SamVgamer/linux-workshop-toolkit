@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.3.0.** This Development branch contains **1.4.5-alpha**.
+**Current stable version is 1.4.0.** This Development branch contains **1.4.6-alpha**.
 
 ## Performance example — Super Copy and Super Sort
 
@@ -41,6 +41,10 @@ From an existing v1.3.0 installation, close Toolkit windows and finish active jo
 Open **Linux Toolkit Manager** from your application menu or run `ToolkitManager`. Use **Open** to launch an installed app directly. The Manager refreshes the desktop shortcuts after updating. Use **Refresh app menu** to request another refresh without reinstalling. Each app can be installed, switched to a compatible channel, updated, repaired, removed or rolled back. **Update All** uses each installed app’s selected channel. The Manager checks for updates in the background when opened, at most once every 24 hours. **Check for updates** checks immediately. Repair checks the local package before restoring files. Rollback activates a previous compatible package and its channel. Installed system dependencies remain available for other applications, and removed apps’ settings and data are retained. The Manager keeps cached revisions for repair, rollback and programs that were open during an update.
 
 Use `ToolkitManager list` to see app identifiers or `ToolkitManager --help` for available operations. Existing commands remain available. `ToolsUpdate` checks for updates and prompts before installing, `ToolsRepair` restores installed apps, and `ToolsVersion` shows installed package versions. If terminal commands are missing from your shell path, add `$HOME/.local/bin`.
+
+### Install Super Storage
+
+In Toolkit Manager, find **Super Storage** and select **Install**. The same action is available as `ToolkitManager install super-storage`. This installs the read-only Storage Development release and its separate Manager. Use **Manage** beside Super Storage for its updates, channel, repair and rollback. General **Update All** continues to update the general suite.
 
 ## Standalone suite applications
 

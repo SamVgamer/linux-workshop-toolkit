@@ -86,7 +86,7 @@ class ManagerTests(unittest.TestCase):
         script = self.manager.current / "apps/workshop/support/launcher.py"
         script.write_text("from pathlib import Path\nprint((Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip())\n")
         result = subprocess.check_output(argv, stdin=subprocess.DEVNULL, text=True)
-        self.assertEqual(result.strip(), "1.4.5-alpha")
+        self.assertEqual(result.strip(), "1.4.6-alpha")
         with patch("manager_core.subprocess.Popen") as launch:
             self.manager.launch("workshop")
             launch.assert_called_once_with(argv, stdin=subprocess.DEVNULL, stderr=None, start_new_session=True)
@@ -109,7 +109,7 @@ class ManagerTests(unittest.TestCase):
     def test_startup_checks_are_read_only_and_wait_24_hours_between_attempts(self):
         self.manager.bootstrap(self.source, ["super-copy"])
         active = self.manager.current.readlink()
-        self.releases({"development": "1.4.6-alpha"})
+        self.releases({"development": "1.4.7-alpha"})
         attempt = self.manager.root / "manager-startup-check"
         with patch.dict(os.environ, {"LWT_NO_UPDATE_CHECK": "0"}):
             self.assertIn("super-copy", self.manager.startup_update_check())
@@ -139,28 +139,28 @@ class ManagerTests(unittest.TestCase):
     def test_updates_rollback_and_offline_repair(self):
         self.manager.bootstrap(self.source, ["super-copy", "super-sort"])
         start = self.manager.state()
-        self.releases({"stable": "1.3.0", "development": "1.4.6-alpha"})
+        self.releases({"stable": "1.3.0", "development": "1.4.7-alpha"})
         self.manager.change({"super-copy": "stable"})
         changed = self.manager.state()
         self.assertEqual(changed["apps"]["super-copy"]["channel"], "stable")
         self.assertEqual(changed["apps"]["super-copy"]["version"], "1.3.0")
         self.assertEqual(changed["apps"]["super-sort"], start["apps"]["super-sort"])
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.6-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.7-alpha")
         self.manager.restore(["super-copy"], rollback=True)
         self.assertEqual(self.manager.state()["apps"]["super-copy"]["channel"], "development")
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.5-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.6-alpha")
         app = self.manager.current / "apps/super-copy"
         (app / "tools/SuperCopy").unlink()
         self.manager.fetch.reset_mock()
         self.manager.restore(["super-copy"])
         self.manager.fetch.assert_not_called()
         self.assertTrue((app / "tools/SuperCopy").exists())
-        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.5-alpha")
+        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.6-alpha")
 
     def test_failed_or_declined_update_keeps_active_generation(self):
         self.manager.bootstrap(self.source, ["super-copy"])
-        self.releases({"development": "1.4.6-alpha"})
+        self.releases({"development": "1.4.7-alpha"})
         active = self.manager.current.readlink()
         self.manager.change({"super-copy": None}, confirm=lambda _: False)
         self.assertEqual(self.manager.current.readlink(), active)
@@ -168,10 +168,10 @@ class ManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "interrupted"):
             self.manager.change(None)
         self.assertEqual(self.manager.current.readlink(), active)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.5-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.6-alpha")
         self.prepare.side_effect = None
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.6-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.7-alpha")
 
     def test_reconcile_restores_registration_after_activation(self):
         with patch.object(self.manager, "integrate", side_effect=OSError("interrupted after activation")):
@@ -245,7 +245,7 @@ class ManagerTests(unittest.TestCase):
         self.manager.restore(["workshop"], rollback=True)
         result = subprocess.check_output([str(self.manager.bin / "Tools"), "--version"], text=True)
         self.assertEqual(result.strip(), legacy_version.strip())
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.5-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.6-alpha")
 
     def test_unsafe_payload_and_unmanaged_root_are_refused(self):
         self.manager.root.mkdir(parents=True)
@@ -271,9 +271,44 @@ class ManagerTests(unittest.TestCase):
             self.manager.restore(["super-copy"])
         self.assertEqual(self.manager.current.readlink(), before)
 
+    @unittest.skipUnless(os.environ.get("LWT_STORAGE_CHECKOUT"), "requires the published Storage checkout")
+    def test_general_manager_installs_published_storage_independently(self):
+        import manager_cli
+
+        self.manager.bootstrap(self.source, ["super-copy"])
+        original = self.manager.state()
+        active = self.manager.current.readlink()
+        published = Path(os.environ["LWT_STORAGE_CHECKOUT"])
+        storage = self.manager.storage_scope()
+
+        @contextmanager
+        def fetch(channel, *, timeout):
+            self.assertEqual(channel, "storage-development")
+            yield published, "a" * 40
+
+        storage.fetch = fetch
+        with patch.object(manager_cli, "Manager", return_value=self.manager), \
+             patch.object(self.manager, "storage_scope", return_value=storage), \
+             patch("builtins.input", return_value=""):
+            self.assertEqual(manager_cli.run(["install", "super-storage"]), 0)
+            self.assertEqual(storage.state()["apps"], {})
+        with patch.object(manager_cli, "Manager", return_value=self.manager), \
+             patch.object(self.manager, "storage_scope", return_value=storage), \
+             patch("builtins.input", return_value="UPDATE"):
+            self.assertEqual(manager_cli.run(["install", "super-storage"]), 0)
+
+        self.assertEqual(self.manager.state(), original)
+        self.assertEqual(self.manager.current.readlink(), active)
+        installed = storage.state()["apps"]
+        self.assertEqual(set(installed), {"storage-manager", "super-storage"})
+        self.assertEqual(installed["super-storage"]["channel"], "storage-development")
+        self.assertEqual(installed["super-storage"]["version"], "0.1.0-alpha")
+        result = subprocess.check_output([str(storage.bin / "ToolkitStorageManager"), "list"], text=True)
+        self.assertIn("0.1.0-alpha", result)
+
     def test_every_application_includes_its_runtime_imports_and_launchers(self):
         for key, app in APPLICATIONS.items():
-            if not app.available:
+            if not app.available or app.stream != "general":
                 continue
             with self.subTest(key=key):
                 files = package_files(key, self.source, ROOT)
@@ -373,8 +408,12 @@ class ManagerGtkTests(unittest.TestCase):
 
         manager = Mock()
         manager.warnings = []
-        manager.startup_update_check.return_value = {"manager": "1.4.6-alpha"}
-        manager.state.return_value = {"apps": {"manager": {"version": "1.4.5-alpha", "channel": "development"}}, "history": {}, "default": "development"}
+        manager.manager_key = "manager"
+        manager.stream = "general"
+        manager.applications = {key: app for key, app in APPLICATIONS.items() if app.stream == "general"}
+        manager.storage_scope.return_value.state.return_value = {"apps": {}}
+        manager.startup_update_check.return_value = {"manager": "1.4.7-alpha"}
+        manager.state.return_value = {"apps": {"manager": {"version": "1.4.6-alpha", "channel": "development"}}, "history": {}, "default": "development"}
         application = Gtk.Application()
         application.register(None)
         window = window_for(application, Gtk, Gdk, GLib, manager, check_on_open=True)
@@ -387,7 +426,7 @@ class ManagerGtkTests(unittest.TestCase):
                 child = child.get_next_sibling()
         loop = GLib.MainContext.default()
         deadline = time.monotonic() + 4
-        while not any(isinstance(widget, Gtk.Label) and "1.4.6-alpha available" in widget.get_text()
+        while not any(isinstance(widget, Gtk.Label) and "1.4.7-alpha available" in widget.get_text()
                       for widget in inspect(window)):
             self.assertLess(time.monotonic(), deadline, "Startup check result was not displayed")
             while loop.pending():
@@ -398,9 +437,9 @@ class ManagerGtkTests(unittest.TestCase):
         self.assertIn("Update All", labels)
         self.assertIn("Refresh app menu", labels)
         self.assertIn("Super Storage", labels)
-        self.assertIn("Unavailable · Storage Development / Storage Beta", labels)
+        self.assertIn("Storage Development", labels)
         buttons = [widget.get_label() for widget in inspect(window) if isinstance(widget, Gtk.Button)]
-        self.assertEqual(buttons.count("Install"), 5)
+        self.assertEqual(buttons.count("Install"), 6)
         window.destroy()
 
 

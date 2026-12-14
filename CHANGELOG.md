@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.6-alpha (development)
+
+- Install Super Storage from Toolkit Manager and open its independent Manager from the Super Storage row.
+
 ## 1.4.5-alpha (development)
 
 - Check for installed app updates when Toolkit Manager opens, at most once every 24 hours. Manual checks remain available and the startup check runs in the background.
