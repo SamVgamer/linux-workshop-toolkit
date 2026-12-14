@@ -185,6 +185,10 @@ Both recovery modes expose a live log, current stage and quiet-period feedback i
 
 Standard recovery checks UDisks after a timeout to confirm whether the image was released. When cleanup remains unresolved after a successful verified export, the app reports **Completed with warnings** and keeps the verified counts and log. Recovery and source validation failures retain **Incomplete**. Changes are confined to standalone Super Recovery.
 
+## 1.3.0 — Stable Super Recovery release
+
+The user approved promotion of `c032e1bb992bd75b2178ed543ed728a73a7d8fcf` from v1.3.9-alpha. Stable includes Super Recovery with the existing Rescue imaging workflow, read-only Standard recovery, Deep recovery through PhotoRec, verified exports, progress, live logs and separate reporting of cleanup warnings. The release changes the version and documentation from the approved alpha. See the [stable release branch checks](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/alpha-tests.yml?query=branch%3Adevelopment%2Fv1.3.0-stable).
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.

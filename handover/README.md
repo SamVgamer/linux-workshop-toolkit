@@ -8,10 +8,17 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.3.9-alpha development — 2026-12-14 (AWST)
+## Stable 1.3.0 release — 2026-12-14 (AWST)
+
+- Approved for Stable after the user confirmed v1.3.9-alpha worked. The release uses the approved code at `c032e1bb992bd75b2178ed543ed728a73a7d8fcf` with the stable version and release documentation. The previous Stable checkpoint is `62a5f5e5b60bb342a3b2d72ee62c58136e718379`.
+- Super Recovery includes guided drive imaging, read-only Standard recovery, Deep recovery through PhotoRec and verified exports. Existing Toolkit commands and recovery backends keep their established behavior.
+- Stable 1.2.0 users run `ToolsUpdate`. Development users run `ToolsUpdate --channel stable` or select Stable in Workshop Toolkit. Confirm with UPDATE and reopen the app. Recovery preferences and job folders are preserved.
+- The approved alpha passed [GitHub Actions](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49239604185). Stable release checks run on [development/v1.3.0-stable](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/alpha-tests.yml?query=branch%3Adevelopment%2Fv1.3.0-stable).
+
+## v1.3.9-alpha development — 2026-12-14 (AWST)
 
 - Standard recovery on a large image reported an incomplete job after verified export because temporary image cleanup timed out. Super Recovery now checks fresh UDisks state after timeout, retains the verified export totals and reports a cleanup warning only if release remains unconfirmed. A failed mount, source change, failed export or cancellation keeps its own outcome.
-- Local Super Recovery and updater regressions passed. The candidate `cee844bb939071db8229e9fe9956f21a79ba0dc6` passed native read-only ext4 and partitioned exFAT recovery, plus the Ubuntu 26.04 Nautilus, imaging, sudo-rs and picker checks in [the hosted workflow](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49239353358). The timeout regression uses simulated late UDisks replies. The original large-image case still requires a hands-on retest. Run `ToolsUpdate` on Development after active jobs finish.
+- Local Super Recovery and updater regressions passed. The candidate `cee844bb939071db8229e9fe9956f21a79ba0dc6` passed native read-only ext4 and partitioned exFAT recovery, plus the Ubuntu 26.04 Nautilus, imaging, sudo-rs and picker checks in [the hosted workflow](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49239353358). The timeout regression uses simulated late UDisks replies. The user subsequently confirmed v1.3.9-alpha worked and approved stable promotion.
 
 ## v1.3.8-alpha development — 2026-12-12 (AWST)
 

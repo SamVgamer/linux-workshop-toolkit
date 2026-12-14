@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 (stable)
+
+- Add standalone Super Recovery with guided drive imaging through Rescue and automatic handoff of the completed image and mapfile.
+- Recover from a read-only filesystem mount or carve files with PhotoRec. Save named recovery profiles and export verified copies or use Super Sort rules.
+- Show imaging percentage, verified export speed and ETA, and live recovery logs. Group each run and its logs under **Recovery jobs**.
+- Recheck temporary image cleanup after a timeout. If successful recovery is followed by unresolved cleanup, show **Completed with warnings** and retain verified totals.
+
 ## 1.3.9-alpha (development)
 
 - Report a temporary disk image cleanup problem as a warning after a verified recovery export, while retaining recovery failures and cancellations.
