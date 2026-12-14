@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.3.0.** This Development branch contains **1.4.5-alpha**.
+**Current stable version is 1.4.0.**
 
 ## Performance example — Super Copy and Super Sort
 
@@ -24,7 +24,7 @@ This is an illustrative single-system benchmark, not a controlled or independent
 
 ## Installation
 
-Install the alpha from the [Development ZIP](https://github.com/SamVgamer/linux-workshop-toolkit/archive/refs/heads/alpha.zip). Open a terminal in the extracted checkout and run one of these commands.
+Install from the [Stable ZIP](https://github.com/SamVgamer/linux-workshop-toolkit/archive/refs/heads/main.zip). Open a terminal in the extracted checkout and run one of these commands.
 
 ```bash
 bash install.sh
@@ -34,7 +34,7 @@ bash install.sh --manager-only
 
 The first command installs the full suite, the second installs the named apps and the Manager, and the third installs the Manager by itself. The installer runs as your normal user on Ubuntu 24.04 or newer and asks for authentication when it needs system packages.
 
-From an existing v1.3.0 installation, close Toolkit windows and finish active jobs, then use `ToolsUpdate --channel development` and confirm with `UPDATE`. The Manager activates the modular installation at `${XDG_DATA_HOME:-$HOME/.local/share}/Linux-ToolKit`. Default migration keeps all v1.3 applications. After it verifies the new launchers and rollback packages, the Manager retires the old installation directory and removes verified duplicate files. It keeps unmatched files under `Linux-ToolKit/legacy-files`. If the update started in an old Workshop window, close that window and reopen Toolkit Manager to finish migration. Settings, profiles and logs stay in their existing XDG locations. Recovery job and image folders stay wherever you saved them. After migration, close Files with `nautilus -q` and reopen it.
+From an existing v1.3.0 installation, close Toolkit windows and finish active jobs, then run `ToolsUpdate` and confirm with `UPDATE`. If you are switching from Development, run `ToolsUpdate --channel stable` and confirm with `UPDATE`. The Manager activates the modular installation at `${XDG_DATA_HOME:-$HOME/.local/share}/Linux-ToolKit`. Default migration keeps all v1.3 applications. After it verifies the new launchers and rollback packages, the Manager retires the old installation directory and removes verified duplicate files. It keeps unmatched files under `Linux-ToolKit/legacy-files`. If the update started in an old Workshop window, close that window and reopen Toolkit Manager to finish migration. Settings, profiles and logs stay in their existing XDG locations. Recovery job and image folders stay wherever you saved them. After migration, close Files with `nautilus -q` and reopen it.
 
 ## Linux Toolkit Manager
 
@@ -99,7 +99,7 @@ Open **Settings → Context Menu Profile** in each app and save the settings for
 
 Files actions go straight to compact progress once the destination is known. They use the enabled context profile when available and the regular saved options until you configure one. **Compress Here** writes the archive beside the selected items and **Compress to…** opens a destination picker. Choose a folder when needed, and confirm moves before verified originals are removed. Sort uses the saved rules after checking the selection and destination. Use **Open in app** for full review, custom one-off options, or archive passwords. Expanded details and logs are available on the compact result. Local paths and supported mounted locations are accepted.
 
-Super Compress and the Files menus are available on Stable. If you tested them on Development, select **Stable** in Workshop Toolkit or run `ToolsUpdate --channel stable`. Confirm with `UPDATE` to switch while keeping your preferences. Finish active jobs, close the other toolkit apps before updating, and restart Files after installation.
+Super Compress and the Files menus are available on Stable. If you tested them on Development, select **Stable** per app in Toolkit Manager or run `ToolsUpdate --channel stable` for the suite. Confirm with `UPDATE` to switch while keeping your preferences. Finish active jobs, close the other toolkit apps before updating, and restart Files after installation.
 
 ## Commands
 
@@ -259,7 +259,7 @@ Whole-image carving deliberately ignores partition boundaries; partition-specifi
 
 ### Updates and repair
 
-Use **Linux Toolkit Manager** for update checks, channel changes, selective repair and rollback. Workshop Toolkit opens the Manager from its footer. `ToolsUpdate --channel stable` switches compatible general applications to Stable and keeps the Manager available to administer them. On Stable 1.3, compatible application packages can be selected individually inside the Manager. Finish active jobs before changing versions and reopen applications afterward.
+Use **Linux Toolkit Manager** for update checks, channel changes, selective repair and rollback. Workshop Toolkit opens the Manager from its footer. `ToolsUpdate --channel stable` switches compatible general applications to Stable and keeps the Manager available to administer them. Finish active jobs before changing versions and reopen applications afterward.
 
 ## Testing
 

@@ -4,6 +4,10 @@ Updated: 2026-12-12
 
 Public technical planning only. This register records agreed scope separately from implementation and validation. It is not a promise of release dates.
 
+## 1.4.0 — Stable modular Toolkit
+
+The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1a790d` to Stable. The release keeps its application code and adds the stable version, documentation and channel-switch regression coverage. Super Storage remains a separate development stream.
+
 ## v1.4.0-alpha — Modular Architecture
 
 - Rename the managed installation directory exactly to Linux-ToolKit. Introduce dedicated Linux Toolkit Manager, separate from Workshop Toolkit; centralise application install, update, repair, uninstall, version/channel management, selective updates, Update All and compatible rollback.

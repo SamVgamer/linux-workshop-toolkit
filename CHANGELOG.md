@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0 (stable)
+
+- Introduce Linux Toolkit Manager for per-app installation, updates, repair, rollback and release channels. Manager checks for updates on startup at most once every 24 hours.
+- Migrate older installations to `Linux-ToolKit` with verified rollback packages and preserved preferences and recovery data.
+- Refresh managed desktop shortcuts after updates and add **Refresh app menu** and direct app launch controls.
+- Display the installed release in Super Recovery and the full Super Compress workspace.
+
 ## 1.4.5-alpha (development)
 
 - Check for installed app updates when Toolkit Manager opens, at most once every 24 hours. Manual checks remain available and the startup check runs in the background.

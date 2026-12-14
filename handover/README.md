@@ -8,6 +8,12 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Stable 1.4.0 release — 2026-12-14 (AWST)
+
+- The user approved publishing the tested v1.4.5-alpha application code at `b880e599962807f48af6916153beaea25a1a790d` on Stable. Stable 1.4.0 adds the modular Manager, the daily startup check, version footers, and the verified migration and desktop refresh work.
+- Users on Stable 1.3.0 run `ToolsUpdate`. Development users run `ToolsUpdate --channel stable` and confirm the switch with `UPDATE`. Finish jobs first, then reopen Manager and other Toolkit apps.
+- The approved alpha passed [GitHub Actions](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49274085987). Stable validation runs on [development/v1.4.0-stable](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/alpha-tests.yml?query=branch%3Adevelopment%2Fv1.4.0-stable). The previous Stable checkpoint is `8279555b513113391845f4897a03e4c5c8ee08b0`.
+
 ## v1.4.5-alpha — Manager startup update check
 
 - Toolkit Manager automatically checks installed app channels once per 24-hour period on startup. The attempt time is stored per install. Manual checks bypass the cooldown. The background check leaves app versions and controls untouched while release metadata is fetched.

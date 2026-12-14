@@ -34,6 +34,7 @@ class ManagerTests(unittest.TestCase):
         self.manager = Manager(provision=self.provision, prepare=self.prepare)
         self.source = Path(storage.name) / "source"
         self.fixture(ROOT, self.source)
+        (self.source / "VERSION").write_text("1.4.5-alpha\n")
 
     @staticmethod
     def fixture(source, destination):
@@ -157,6 +158,37 @@ class ManagerTests(unittest.TestCase):
         self.manager.fetch.assert_not_called()
         self.assertTrue((app / "tools/SuperCopy").exists())
         self.assertEqual((app / "VERSION").read_text().strip(), "1.4.5-alpha")
+
+    def test_switch_installed_suite_from_development_to_stable(self):
+        self.manager.bootstrap(self.source)
+        original = self.manager.state()
+        active = self.manager.current.readlink()
+        self.releases({"stable": "1.4.0"})
+        published_version = (ROOT / "VERSION").read_text().strip()
+        if published_version == "1.4.0":
+            @contextmanager
+            def candidate(channel, *, timeout):
+                self.assertEqual(channel, "stable")
+                yield ROOT, "a" * 40
+            self.manager.fetch = candidate
+
+        preferences = self.home / "config/saved-profile"
+        preferences.parent.mkdir(parents=True)
+        preferences.write_text("keep")
+        preview = self.manager.change(None, default="stable", confirm=lambda _: False)
+        self.assertEqual(set(preview), set(original["apps"]))
+        self.assertEqual(self.manager.current.readlink(), active)
+
+        self.manager.change(None, default="stable", confirm=lambda _: True)
+        switched = self.manager.state()
+        self.assertEqual(switched["default"], "stable")
+        self.assertEqual(set(switched["apps"]), set(original["apps"]))
+        for key, record in switched["apps"].items():
+            self.assertEqual((record["version"], record["channel"]), ("1.4.0", "stable"))
+            self.assertIn(original["apps"][key], switched["history"][key])
+            command = APPLICATIONS[key].entry
+            self.assertTrue((self.manager.bin / command).is_file())
+        self.assertEqual(preferences.read_text(), "keep")
 
     def test_failed_or_declined_update_keeps_active_generation(self):
         self.manager.bootstrap(self.source, ["super-copy"])
