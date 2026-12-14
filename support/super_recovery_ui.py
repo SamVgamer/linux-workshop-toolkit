@@ -7,7 +7,7 @@ import threading
 
 import desktop_settings as desktop
 import sort_rules
-from suite_layout import size_window
+from suite_layout import size_window, version_footer
 from super_copy import duration_text, size_text
 import super_recovery as recovery
 from super_recovery_imaging import Imaging, default_output_directory, imaging_progress
@@ -573,13 +573,16 @@ def create_window(app, Gtk, Gdk, Gio, GLib):
             state["chooser"].destroy()
         return False
 
+    release = version_footer(Gtk, ROOT)
+    layout.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+    layout.append(release)
     window.connect("close-request", close)
     return window, {
         "image": image, "mapfile": mapfile, "output": output, "method": method,
         "review": start, "status": status, "state": state, "open_result": open_result,
         "settings": settings, "notifications": notify, "image_drive": image_drive,
         "view_log": view_log, "view_recovery_log": view_recovery_log,
-        "cancel_image": cancel_image, "progress": progress,
+        "cancel_image": cancel_image, "progress": progress, "version": release,
     }
 
 

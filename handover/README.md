@@ -8,6 +8,11 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## v1.4.3-alpha — version display and Workshop startup
+
+- Super Recovery and the full Super Compress workspace display their own installed release from the package's VERSION file.
+- Toolkit Manager shows early launch failures after Open. Hosted verification launches the packaged Workshop shortcut on Ubuntu 26.04 from a clean temporary profile without a terminal.
+
 ## v1.4.2-alpha — correct migrated app launches
 
 - The modular Workshop desktop entry omitted `--gui`, so desktop launches without a terminal could exit from the CLI. Desktop and Manager launch commands now use the same graphical arguments. The Manager opens the current installed app and reports when a matching legacy window needs to close.

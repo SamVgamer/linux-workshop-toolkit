@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -85,36 +86,36 @@ class ManagerTests(unittest.TestCase):
         script = self.manager.current / "apps/workshop/support/launcher.py"
         script.write_text("from pathlib import Path\nprint((Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip())\n")
         result = subprocess.check_output(argv, stdin=subprocess.DEVNULL, text=True)
-        self.assertEqual(result.strip(), "1.4.2-alpha")
+        self.assertEqual(result.strip(), "1.4.3-alpha")
         with patch("manager_core.subprocess.Popen") as launch:
             self.manager.launch("workshop")
-            launch.assert_called_once_with(argv, stdin=subprocess.DEVNULL, start_new_session=True)
+            launch.assert_called_once_with(argv, stdin=subprocess.DEVNULL, stderr=None, start_new_session=True)
 
     def test_updates_rollback_and_offline_repair(self):
         self.manager.bootstrap(self.source, ["super-copy", "super-sort"])
         start = self.manager.state()
-        self.releases({"stable": "1.3.0", "development": "1.4.3-alpha"})
+        self.releases({"stable": "1.3.0", "development": "1.4.4-alpha"})
         self.manager.change({"super-copy": "stable"})
         changed = self.manager.state()
         self.assertEqual(changed["apps"]["super-copy"]["channel"], "stable")
         self.assertEqual(changed["apps"]["super-copy"]["version"], "1.3.0")
         self.assertEqual(changed["apps"]["super-sort"], start["apps"]["super-sort"])
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.3-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.4-alpha")
         self.manager.restore(["super-copy"], rollback=True)
         self.assertEqual(self.manager.state()["apps"]["super-copy"]["channel"], "development")
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.2-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.3-alpha")
         app = self.manager.current / "apps/super-copy"
         (app / "tools/SuperCopy").unlink()
         self.manager.fetch.reset_mock()
         self.manager.restore(["super-copy"])
         self.manager.fetch.assert_not_called()
         self.assertTrue((app / "tools/SuperCopy").exists())
-        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.2-alpha")
+        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.3-alpha")
 
     def test_failed_or_declined_update_keeps_active_generation(self):
         self.manager.bootstrap(self.source, ["super-copy"])
-        self.releases({"development": "1.4.3-alpha"})
+        self.releases({"development": "1.4.4-alpha"})
         active = self.manager.current.readlink()
         self.manager.change({"super-copy": None}, confirm=lambda _: False)
         self.assertEqual(self.manager.current.readlink(), active)
@@ -122,10 +123,10 @@ class ManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "interrupted"):
             self.manager.change(None)
         self.assertEqual(self.manager.current.readlink(), active)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.2-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.3-alpha")
         self.prepare.side_effect = None
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.3-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.4-alpha")
 
     def test_reconcile_restores_registration_after_activation(self):
         with patch.object(self.manager, "integrate", side_effect=OSError("interrupted after activation")):
@@ -199,7 +200,7 @@ class ManagerTests(unittest.TestCase):
         self.manager.restore(["workshop"], rollback=True)
         result = subprocess.check_output([str(self.manager.bin / "Tools"), "--version"], text=True)
         self.assertEqual(result.strip(), legacy_version.strip())
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.2-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.3-alpha")
 
     def test_unsafe_payload_and_unmanaged_root_are_refused(self):
         self.manager.root.mkdir(parents=True)
@@ -236,6 +237,38 @@ class ManagerTests(unittest.TestCase):
                     self.assertTrue((base / path).is_file(), path)
 
 
+@unittest.skipUnless(os.environ.get("LWT_INSTALLED_GUI") == "1", "requires X11 and xdotool")
+class InstalledWorkshopGtkTests(unittest.TestCase):
+    def test_modular_desktop_entry_opens_workshop_window(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "HOME": directory, "XDG_DATA_HOME": directory + "/data",
+            "XDG_CONFIG_HOME": directory + "/config", "XDG_STATE_HOME": directory + "/state",
+        }):
+            manager = Manager(provision=Mock(), prepare=Mock())
+            manager.bootstrap(ROOT, ["workshop"])
+            desktop = manager.data / "applications/io.github.samvgamer.WorkshopToolkit.desktop"
+            command = next(line[5:] for line in desktop.read_text().splitlines() if line.startswith("Exec="))
+            environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+            with tempfile.TemporaryFile() as output:
+                with subprocess.Popen(shlex.split(command), stdin=subprocess.DEVNULL, stdout=output,
+                                      stderr=output, cwd=directory, env=environment) as process:
+                    try:
+                        until = time.monotonic() + 12
+                        while time.monotonic() < until and process.poll() is None:
+                            result = subprocess.run(["xdotool", "search", "--onlyvisible", "--name",
+                                                     "^Linux Workshop Toolkit$"], capture_output=True)
+                            if result.returncode == 0:
+                                return
+                            time.sleep(.15)
+                        output.seek(0)
+                        self.fail(f"Installed Workshop did not appear (exit {process.poll()}): "
+                                  + output.read().decode(errors="replace"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.wait(timeout=5)
+
+
 @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires a GTK display")
 class ManagerGtkTests(unittest.TestCase):
     def test_manager_exposes_review_controls_and_unpublished_storage(self):
@@ -247,7 +280,7 @@ class ManagerGtkTests(unittest.TestCase):
 
         manager = Mock()
         manager.warnings = []
-        manager.state.return_value = {"apps": {"manager": {"version": "1.4.2-alpha", "channel": "development"}}, "history": {}, "default": "development"}
+        manager.state.return_value = {"apps": {"manager": {"version": "1.4.3-alpha", "channel": "development"}}, "history": {}, "default": "development"}
         application = Gtk.Application()
         application.register(None)
         window = window_for(application, Gtk, Gdk, GLib, manager)

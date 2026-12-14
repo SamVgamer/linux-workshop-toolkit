@@ -27,3 +27,10 @@ def size_window(window,Gdk,desired=(1080,880)):
             geometry=monitors.get_item(i).get_geometry()
             sizes.append((geometry.width,geometry.height))
     window.set_default_size(*preferred_size(sizes,desired))
+
+
+def version_footer(Gtk, root):
+    """Keep the running release visible below a standalone app's workspace."""
+    return Gtk.Label(label=(root / "VERSION").read_text().strip(), xalign=0,
+                     margin_start=14, margin_end=14, margin_top=5, margin_bottom=7,
+                     css_classes=["dim-label"])

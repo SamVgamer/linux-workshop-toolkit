@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 import threading
+import tempfile
+import time
 
 from manager_catalog import APPLICATIONS, CHANNELS
 from manager_core import ENTRY_IDS, Manager
@@ -94,11 +96,29 @@ def window_for(application, Gtk, Gdk, GLib, manager):
         return item
 
     def open_app(key):
+        log = tempfile.TemporaryFile()
         try:
-            manager.launch(key)
-            status.set_text("")
+            process = manager.launch(key, stderr=log)
         except (OSError, ValueError) as error:
+            log.close()
             status.set_text(str(error))
+            return
+        status.set_text("")
+        deadline = time.monotonic() + 8
+
+        def check_startup():
+            code = process.poll()
+            if code is None and time.monotonic() < deadline:
+                return True
+            with log:
+                if code is not None and code != 0:
+                    log.seek(max(0, log.seek(0, os.SEEK_END) - 2048))
+                    detail = log.read().decode("utf-8", errors="replace").strip()
+                    status.set_text(f"{APPLICATIONS[key].name} exited with status {code}."
+                                    + ("\n" + detail if detail else ""))
+            return False
+
+        GLib.timeout_add(200, check_startup)
 
     def render():
         while rows.get_first_child():

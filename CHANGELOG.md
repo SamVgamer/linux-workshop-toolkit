@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.3-alpha (development)
+
+- Show the running release at the bottom of Super Recovery and the full Super Compress workspace.
+- Show app startup errors in Toolkit Manager when an app exits immediately after Open.
+- Check the installed modular Workshop desktop launch on Ubuntu 26.04.
+
 ## 1.4.2-alpha (development)
 
 - Launch Workshop Toolkit in graphical mode from its migrated application-menu shortcut.

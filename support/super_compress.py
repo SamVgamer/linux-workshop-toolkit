@@ -722,7 +722,11 @@ def create_window(app, Gtk, GLib, Gio, Gdk, Pango, root=ROOT, request=None):
         profile = context.job_profile(APP_NAME,request,current_options())
         if profile is not None:
             run_context_profile(profile)
-    return win, {"state": state, "add_paths": add_paths, "operation": operation,
+    release = suite_layout.version_footer(Gtk, root)
+    if not compact:
+        outer.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        outer.append(release)
+    return win, {"state": state, "version": release, "add_paths": add_paths, "operation": operation,
                  "destination": destination, "run": run, "cancel": cancel, "message": message,
                  "selective": selective, "results": results, "formats": formats,
                  "setup_scroll": setup_scroll, "bar": bar, "browse": browse_button,

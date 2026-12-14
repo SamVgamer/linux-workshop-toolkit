@@ -692,6 +692,7 @@ class RecoveryGtkTests(unittest.TestCase):
                                   flags=Gio.ApplicationFlags.NON_UNIQUE)
             self.assertTrue(app.register())
             window, controls = ui.create_window(app, Gtk, Gdk, Gio, GLib)
+            self.assertEqual(controls["version"].get_text(), (ui.ROOT / "VERSION").read_text().strip())
             self.addCleanup(window.destroy)
             window.present()
             self.assertEqual(controls["settings"].get_icon_name(), "emblem-system-symbolic")

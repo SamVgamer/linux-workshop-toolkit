@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.3.0.** This Development branch contains **1.4.2-alpha**.
+**Current stable version is 1.3.0.** This Development branch contains **1.4.3-alpha**.
 
 ## Performance example — Super Copy and Super Sort
 

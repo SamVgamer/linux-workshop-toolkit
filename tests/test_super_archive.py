@@ -596,6 +596,12 @@ class ArchiveGtkTests(ArchiveFixture):
         self.wait_for(lambda: window.get_height() > 0)
         return window, controls
 
+    def test_compress_workspace_displays_running_version(self):
+        import super_compress
+        _window, controls = self.context_window(super_compress.create_window)
+        self.assertTrue(controls["version"].get_visible())
+        self.assertEqual(controls["version"].get_text(), (ROOT / "VERSION").read_text().strip())
+
     def wait_for(self, predicate):
         from gi.repository import GLib
         loop = GLib.MainContext.default()

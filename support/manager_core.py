@@ -402,7 +402,7 @@ class Manager:
         quoted = quoted.replace("\\", "\\\\")
         return " ".join([interpreter, '"' + quoted + '"', *arguments])
 
-    def launch(self, key):
+    def launch(self, key, *, stderr=None):
         state = self.state()
         if key not in state["apps"]:
             raise ValueError(f"{APPLICATIONS[key].name} is not installed.")
@@ -411,7 +411,7 @@ class Manager:
         argv = self.desktop_command(key)
         if not Path(argv[1]).is_file():
             raise ValueError(f"Repair {APPLICATIONS[key].name} before opening it.")
-        subprocess.Popen(argv, stdin=subprocess.DEVNULL, start_new_session=True)
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stderr=stderr, start_new_session=True)
 
     def integrate(self, state):
         self.bin.mkdir(parents=True, exist_ok=True)
