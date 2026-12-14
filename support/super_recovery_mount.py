@@ -24,15 +24,17 @@ class Attachment:
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         self.image, self.fd = image, fd
         self.loop = None
+        self.cleanup_warning = None
 
-    def call(self, path, interface, method, signature=None, arguments=()):
+    def call(self, path, interface, method, signature=None, arguments=(), *, timeout_ms=120_000):
         values = self.GLib.Variant(signature, arguments) if signature else None
         return self.bus.call_sync(SERVICE, path, interface, method, values, None,
                                   self.Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION,
-                                  120_000, None).unpack()
+                                  timeout_ms, None).unpack()
 
-    def objects(self):
-        return self.call(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
+    def objects(self, *, timeout_ms=120_000):
+        return self.call(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects",
+                         timeout_ms=timeout_ms)[0]
 
     def __enter__(self):
         descriptors = self.Gio.UnixFDList.new()
@@ -125,31 +127,55 @@ class Attachment:
                 or destination.stat().st_dev != entry[BLOCK].get("DeviceNumber")):
             raise ValueError("Cannot confirm a read-only mount for the selected filesystem.")
 
-    def __exit__(self, _type, error, _traceback):
+    def wait_for_release(self, released):
+        until = time.monotonic() + 5
+        while True:
+            if released(self.objects(timeout_ms=2_000)):
+                return True
+            if time.monotonic() >= until:
+                return False
+            time.sleep(.15)
+
+    def release(self, path, interface, method, released):
+        try:
+            self.call(path, interface, method, "(a{sv})", ({},))
+        except self.GLib.Error as error:
+            if not (error.matches(self.Gio.io_error_quark(), self.Gio.IOErrorEnum.TIMED_OUT)
+                    or self.Gio.DBusError.get_remote_error(error) in (
+                        "org.freedesktop.DBus.Error.NoReply", "org.freedesktop.DBus.Error.Timeout")):
+                raise
+            # A reply can time out even when UDisks finishes the operation.
+            if not self.wait_for_release(released):
+                raise
+        else:
+            if not self.wait_for_release(released):
+                raise ValueError("UDisks still lists the resource as in use.")
+
+    def mounted(self, objects, path):
+        entry = objects.get(path, {})
+        return (self.attached(objects) and self.related(path, entry)
+                and bool(entry.get(FILESYSTEM, {}).get("MountPoints")))
+
+    def __exit__(self, _type, _error, _traceback):
+        action = "detach the temporary disk image"
         try:
             objects = self.objects()
-            if not self.attached(objects):
-                return
-            self.owned(objects, readonly=False)
-            for path, entry in sorted(objects.items()):
-                if not self.related(path, entry) or not entry.get(FILESYSTEM, {}).get("MountPoints"):
+            for path in sorted(objects):
+                if not self.mounted(objects, path):
                     continue
                 # A desktop client can mount another partition while the user
                 # chooses. Only unmount filesystems backed by our own loop.
                 current = self.objects()
-                self.owned(current, readonly=False)
-                mounted = current.get(path, {})
-                if self.related(path, mounted) and mounted.get(FILESYSTEM, {}).get("MountPoints"):
-                    self.call(path, FILESYSTEM, "Unmount", "(a{sv})", ({},))
+                if self.mounted(current, path):
+                    action = "unmount a partition on the temporary disk image"
+                    self.owned(current, readonly=False)
+                    self.release(path, FILESYSTEM, "Unmount",
+                                 lambda updated: not self.mounted(updated, path))
+            action = "detach the temporary disk image"
             objects = self.objects()
             if self.attached(objects):
                 self.owned(objects, readonly=False)
-                self.call(self.loop, LOOP, "Delete", "(a{sv})", ({},))
-                until = time.monotonic() + 5
-                while self.attached(self.objects()):
-                    if time.monotonic() >= until:
-                        raise ValueError("UDisks still lists the image as attached.")
-                    time.sleep(.15)
-        except Exception as cleanup:
-            raise RuntimeError(f"{error or 'Recovery data is retained.'} "
-                               f"Could not release the temporary image attachment. {cleanup}") from cleanup
+                self.release(self.loop, LOOP, "Delete", lambda updated: not self.attached(updated))
+        except Exception as error:
+            self.cleanup_warning = (f"Super Recovery could not {action}. "
+                                    f"If the image is still attached, detach it in Disks. {error}")

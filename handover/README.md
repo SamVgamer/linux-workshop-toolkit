@@ -1,6 +1,6 @@
 # Development handover — Linux Workshop Toolkit
 
-Updated: 2026-12-12 (AWST)
+Updated: 2026-12-14 (AWST)
 
 ## Start here in every new development chat
 - Read this file, WORKFLOW.md, RELEASES.md, README.md and CHANGELOG.md from the current stable branch or active development branch.
@@ -8,7 +8,12 @@ Updated: 2026-12-12 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
-## Active v1.3.8-alpha development — 2026-12-12 (AWST)
+## Active v1.3.9-alpha development — 2026-12-14 (AWST)
+
+- Standard recovery on a large image reported an incomplete job after verified export because temporary image cleanup timed out. Super Recovery now checks fresh UDisks state after timeout, retains the verified export totals and reports a cleanup warning only if release remains unconfirmed. A failed mount, source change, failed export or cancellation keeps its own outcome.
+- Regression coverage checks delayed UDisks unmount and detach, a partition that remains mounted, verified output with a cleanup warning, and source revalidation. The original large-image case still requires a hands-on retest. Run `ToolsUpdate` on Development after active jobs finish.
+
+## v1.3.8-alpha development — 2026-12-12 (AWST)
 
 - Standard and Deep expose a live recovery log with job stages, worker activity, and bounded excerpts from PhotoRec or verified export. The app distinguishes quiet periods, cancellation waiting, and detaching the read-only image. Log-file reads run outside GTK.
 - New job folders are grouped under **Recovery jobs** in the selected destination. Existing recovery outputs are kept in place.

@@ -181,6 +181,10 @@ Super Recovery shows the percentage complete, measured processing speed and esti
 
 Both recovery modes expose a live log, current stage and quiet-period feedback in Super Recovery. New runs and their logs are grouped under **Recovery jobs**. Existing run folders remain available at their original paths. Code checkpoint `1f4d4deae3644f0ce093671b31dcb08cec7e1b39` passed [run 503](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/48949050943).
 
+#### 1.3.9-alpha — verified export and image cleanup outcomes
+
+Standard recovery checks UDisks after a timeout to confirm whether the image was released. When cleanup remains unresolved after a successful verified export, the app reports **Completed with warnings** and keeps the verified counts and log. Recovery and source validation failures retain **Incomplete**. Changes are confined to standalone Super Recovery.
+
 ### Release sequence
 
 Finish current v1.1 transfer-performance iteration, then Super Compress, then Super Recovery. Suggested feature versions v1.2 and v1.3 respectively; numbering is provisional. Super Duplicate remains an unassigned exploration item; packaging remains deferred.

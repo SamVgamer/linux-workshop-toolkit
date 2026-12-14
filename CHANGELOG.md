@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.9-alpha (development)
+
+- Report a temporary disk image cleanup problem as a warning after a verified recovery export, while retaining recovery failures and cancellations.
+- Recheck UDisks after a cleanup reply times out to see whether the partition was unmounted or the image detached.
+
 ## 1.3.8-alpha (development)
 
 - Add a live recovery log and job folder access for Standard and Deep recovery, with stage and quiet-period feedback.

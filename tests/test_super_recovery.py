@@ -12,8 +12,9 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 import desktop_entry
@@ -116,6 +117,63 @@ class JobTests(unittest.TestCase):
         self.assertEqual(job.stage, "Incomplete")
         self.assertIn("image changed", job.message)
         self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_cleanup_warning_preserves_export_and_source_validation(self):
+        tree = self.root / "mounted"
+        tree.mkdir()
+        payload = b"Verified recovery output"
+        (tree / "file.txt").write_bytes(payload)
+        warning = "Super Recovery could not detach the temporary disk image."
+
+        class Mounted:
+            cleanup_warning = None
+
+            def __enter__(self):
+                return self
+
+            def volumes(self, _checkpoint):
+                return ("volume",)
+
+            def open(self, _volume):
+                return tree
+
+            def verify(self, _volume, _source):
+                pass
+
+            def __exit__(self, *_exception):
+                self.cleanup_warning = warning
+
+        plan = recovery.review(self.image, self.dest, None, recovery.Profile())
+        job = recovery.Job(plan, lambda _path, _fd: Mounted())
+        job.run()
+        self.assertEqual(job.stage, "Completed with warnings")
+        self.assertIn(warning, job.message)
+        self.assertEqual(job.result["verified"], len(payload))
+        copied = list((job.folder / "Recovered files").rglob("file.txt"))
+        self.assertEqual([path.read_bytes() for path in copied], [payload])
+        record = json.loads((job.folder / "job.json").read_text())
+        self.assertEqual(record["stage"], job.stage)
+        self.assertIn(warning, (job.folder / "recovery.log").read_text())
+
+        with patch.object(Mounted, "verify", side_effect=ValueError("Read-only mount changed")):
+            invalid = recovery.Job(plan, lambda _path, _fd: Mounted())
+            invalid.run()
+        self.assertEqual(invalid.stage, "Incomplete")
+        self.assertIn("Read-only mount changed", invalid.message)
+        self.assertIn(warning, invalid.message)
+
+        original_exit = Mounted.__exit__
+
+        def change_image(*exception):
+            self.image.write_bytes(b"Changed source")
+            original_exit(*exception)
+
+        with patch.object(Mounted, "__exit__", autospec=True, side_effect=change_image):
+            changed = recovery.Job(plan, lambda _path, _fd: Mounted())
+            changed.run()
+        self.assertEqual(changed.stage, "Incomplete")
+        self.assertIn("source image changed during recovery", changed.message)
+        self.assertIn(warning, changed.message)
 
     def test_standard_job_exports_and_verifies_a_mounted_fixture(self):
         tree = self.root / "mounted"
@@ -469,6 +527,42 @@ class ExportProgressTests(unittest.TestCase):
 
 
 class MountChecksTests(unittest.TestCase):
+    def test_cleanup_checks_udisks_after_timeouts_without_reissuing_requests(self):
+        class BusTimeout(Exception):
+            def matches(self, _domain, code):
+                return code == "timed out"
+
+        mount = Attachment.__new__(Attachment)
+        mount.image = Path("/fixture/image.dd")
+        mount.loop = "/fixture/loop"
+        mount.cleanup_warning = None
+        mount.GLib = SimpleNamespace(Error=BusTimeout)
+        mount.Gio = SimpleNamespace(io_error_quark=lambda: "io",
+                                    IOErrorEnum=SimpleNamespace(TIMED_OUT="timed out"))
+        part = "/fixture/partition"
+        detached = {}
+        unmounted = {mount.loop: {LOOP: {"SetupByUID": os.getuid(), "BackingFile": b"/fixture/image.dd"}}}
+        mounted = {**unmounted, part: {PARTITION: {"Table": mount.loop},
+                                      FILESYSTEM: {"MountPoints": [b"/fixture/mount"]}}}
+        timeout = BusTimeout("Timeout was reached")
+        mount.call = Mock(side_effect=timeout)
+        mount.objects = Mock(side_effect=[mounted, mounted, mounted, unmounted, unmounted, detached])
+        with patch("super_recovery_mount.time.sleep"):
+            mount.__exit__(None, None, None)
+        self.assertIsNone(mount.cleanup_warning)
+        self.assertEqual(mount.call.call_args_list, [
+            call(part, FILESYSTEM, "Unmount", "(a{sv})", ({},)),
+            call(mount.loop, LOOP, "Delete", "(a{sv})", ({},)),
+        ])
+
+        mount.call.reset_mock()
+        mount.objects = Mock(return_value=mounted)
+        with patch("super_recovery_mount.time.monotonic", side_effect=[0, 5]):
+            mount.__exit__(None, None, None)
+        self.assertIn("could not unmount", mount.cleanup_warning)
+        self.assertIn("Timeout was reached", mount.cleanup_warning)
+        mount.call.assert_called_once_with(part, FILESYSTEM, "Unmount", "(a{sv})", ({},))
+
     def test_only_reviewed_readonly_loop_and_its_partitions_are_accepted(self):
         mount = Attachment.__new__(Attachment)
         mount.loop = "/fixture/loop"

@@ -208,6 +208,7 @@ class Job:
         self.folder = None
         self.stage = "Preparing"
         self.message = ""
+        self.cleanup_warning = None
         self.result = None
         self.controller = None
         self.carving = None
@@ -367,30 +368,34 @@ class Job:
 
     def restore(self, fd):
         self.record("Attaching the image read-only")
-        with self.attach(self.plan.image, fd) as mount:
-            self.volumes = mount.volumes(self.checkpoint)
-            if len(self.volumes) == 1:
-                self.choose(0)
-            else:
-                self.record("Choose a filesystem")
-                while not self.selected.wait(.15):
-                    self.checkpoint()
-            self.checkpoint()
-            self.record("Mounting the filesystem read-only")
-            source = mount.open(self.selection)
-            def include_directory(name):
-                rules = self.plan.rules
-                if rules is None:
-                    return True
-                system = rules.exclude_system and any(
-                    fnmatchcase(name.casefold(), pattern.casefold()) for pattern in sort_rules.EXCLUDED)
-                return self.plan.profile.recursive and not system
+        attachment = self.attach(self.plan.image, fd)
+        try:
+            with attachment as mount:
+                self.volumes = mount.volumes(self.checkpoint)
+                if len(self.volumes) == 1:
+                    self.choose(0)
+                else:
+                    self.record("Choose a filesystem")
+                    while not self.selected.wait(.15):
+                        self.checkpoint()
+                self.checkpoint()
+                self.record("Mounting the filesystem read-only")
+                source = mount.open(self.selection)
+                def include_directory(name):
+                    rules = self.plan.rules
+                    if rules is None:
+                        return True
+                    system = rules.exclude_system and any(
+                        fnmatchcase(name.casefold(), pattern.casefold()) for pattern in sort_rules.EXCLUDED)
+                    return self.plan.profile.recursive and not system
 
-            sources, excluded = mounted_sources(source, self.checkpoint, include_directory)
-            self.organize(sources, excluded)
-            mount.verify(self.selection, source)
-            self.record("Releasing the read-only image")
-        self.volumes = ()
+                sources, excluded = mounted_sources(source, self.checkpoint, include_directory)
+                self.organize(sources, excluded)
+                mount.verify(self.selection, source)
+                self.record("Releasing the read-only image")
+        finally:
+            self.volumes = ()
+            self.cleanup_warning = getattr(attachment, "cleanup_warning", None)
 
     def run(self):
         fd = None
@@ -412,8 +417,9 @@ class Job:
                 raise ValueError("The source image changed during recovery.")
             self.checkpoint()
             final = "Completed"
-            if self.message or (self.result and (self.result.get("phase") == "Completed with warnings"
-                                                  or self.result["unmatched"])):
+            if (self.message or self.cleanup_warning
+                    or (self.result and (self.result.get("phase") == "Completed with warnings"
+                                         or self.result["unmatched"]))):
                 final = "Completed with warnings"
         except Cancelled:
             final = "Cancelled"
@@ -423,6 +429,8 @@ class Job:
         finally:
             if fd is not None:
                 os.close(fd)
+            if self.cleanup_warning:
+                self.message = "\n".join(filter(None, (self.message, self.cleanup_warning)))
             try:
                 if self.message:
                     self.log(self.message)
