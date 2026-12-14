@@ -555,6 +555,30 @@ class NautilusProviderTests(ArchiveFixture):
             self.assertIn("Super Sort", menu)
             self.assertIn("Super Compress", menu)
 
+            # The modular provider uses the app's pinned revision and only
+            # exposes installed apps, even when their versions differ.
+            managed = self.root / "Linux-ToolKit"
+            current = managed / "current"
+            view = managed / "views/fixture"
+            (view / "apps/manager").mkdir(parents=True)
+            current.symlink_to(view)
+            sort_runtime = self.root / "sort-revision"
+            copy_runtime = self.root / "copy-revision"
+            for runtime, version in ((sort_runtime, "1.4.0-alpha"), (copy_runtime, "1.3.0")):
+                runtime.mkdir()
+                (runtime / "VERSION").write_text(version)
+            (view / "apps/super-sort").symlink_to(sort_runtime)
+            (view / "apps/super-copy").symlink_to(copy_runtime)
+            desktop.write_json(desktop.config_path(desktop.COPY + "-desktop"), {"nautilus": True})
+            with patch.multiple(extension, CURRENT=current, PROFILE=view / "apps/manager",
+                                LOADED_RELEASE=str(view)):
+                menu = item_map(provider.get_file_items([File(source)]))
+                self.assertEqual(set(menu), {"Super Copy", "Super Sort"})
+                item_map(menu["Super Copy"].props.menu.get_items())["Copy to…"].activate()
+                self.assertEqual(launch.call_args.args[0], copy_runtime)
+                item_map(menu["Super Sort"].props.menu.get_items())["Sort to…"].activate()
+                self.assertEqual(launch.call_args.args[0], sort_runtime)
+
 
 @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires GTK virtual display")
 class ArchiveGtkTests(ArchiveFixture):

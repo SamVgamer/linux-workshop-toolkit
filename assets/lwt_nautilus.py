@@ -137,8 +137,10 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
         result = []
         for app in context.COMMANDS:
             root = CURRENT/"apps"/app if PROFILE else ROOT
-            if PROFILE and not root.is_dir():
-                continue
+            if PROFILE:
+                if not root.is_dir():
+                    continue
+                root = root.resolve()
             pref = settings.preferences(app)
             if not pref["nautilus"]:
                 continue
