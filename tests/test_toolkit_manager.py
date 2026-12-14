@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -75,31 +76,45 @@ class ManagerTests(unittest.TestCase):
         self.assertFalse(desktop.exists())
         self.assertEqual(workspace.read_text(), "retain recovery output")
 
+    def test_workshop_desktop_launcher_starts_graphical_mode_without_a_terminal(self):
+        self.manager.bootstrap(self.source, ["workshop"])
+        desktop = self.manager.data / "applications/io.github.samvgamer.WorkshopToolkit.desktop"
+        command = next(line[5:] for line in desktop.read_text().splitlines() if line.startswith("Exec="))
+        argv = shlex.split(command)
+        self.assertEqual(argv, ["/usr/bin/bash", str(self.manager.current / "tools/Tools"), "--gui"])
+        script = self.manager.current / "apps/workshop/support/launcher.py"
+        script.write_text("from pathlib import Path\nprint((Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip())\n")
+        result = subprocess.check_output(argv, stdin=subprocess.DEVNULL, text=True)
+        self.assertEqual(result.strip(), "1.4.2-alpha")
+        with patch("manager_core.subprocess.Popen") as launch:
+            self.manager.launch("workshop")
+            launch.assert_called_once_with(argv, stdin=subprocess.DEVNULL, start_new_session=True)
+
     def test_updates_rollback_and_offline_repair(self):
         self.manager.bootstrap(self.source, ["super-copy", "super-sort"])
         start = self.manager.state()
-        self.releases({"stable": "1.3.0", "development": "1.4.2-alpha"})
+        self.releases({"stable": "1.3.0", "development": "1.4.3-alpha"})
         self.manager.change({"super-copy": "stable"})
         changed = self.manager.state()
         self.assertEqual(changed["apps"]["super-copy"]["channel"], "stable")
         self.assertEqual(changed["apps"]["super-copy"]["version"], "1.3.0")
         self.assertEqual(changed["apps"]["super-sort"], start["apps"]["super-sort"])
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.2-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.3-alpha")
         self.manager.restore(["super-copy"], rollback=True)
         self.assertEqual(self.manager.state()["apps"]["super-copy"]["channel"], "development")
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.1-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.2-alpha")
         app = self.manager.current / "apps/super-copy"
         (app / "tools/SuperCopy").unlink()
         self.manager.fetch.reset_mock()
         self.manager.restore(["super-copy"])
         self.manager.fetch.assert_not_called()
         self.assertTrue((app / "tools/SuperCopy").exists())
-        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.1-alpha")
+        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.2-alpha")
 
     def test_failed_or_declined_update_keeps_active_generation(self):
         self.manager.bootstrap(self.source, ["super-copy"])
-        self.releases({"development": "1.4.2-alpha"})
+        self.releases({"development": "1.4.3-alpha"})
         active = self.manager.current.readlink()
         self.manager.change({"super-copy": None}, confirm=lambda _: False)
         self.assertEqual(self.manager.current.readlink(), active)
@@ -107,10 +122,10 @@ class ManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "interrupted"):
             self.manager.change(None)
         self.assertEqual(self.manager.current.readlink(), active)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.1-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.2-alpha")
         self.prepare.side_effect = None
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.2-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.3-alpha")
 
     def test_reconcile_restores_registration_after_activation(self):
         with patch.object(self.manager, "integrate", side_effect=OSError("interrupted after activation")):
@@ -137,14 +152,18 @@ class ManagerTests(unittest.TestCase):
         legacy = self.manager.legacy
         legacy.mkdir(parents=True)
         (legacy / ".lwt-install").write_text(OLD_MARKER)
-        (legacy / "VERSION").write_text("1.3.0\n")
         actual = os.environ.get("LWT_LEGACY_CHECKOUT")
         if actual:
             shutil.copytree(actual, legacy / "source")
         else:
             self.fixture(self.source, legacy / "source")
             (legacy / "source/VERSION").write_text("1.3.0\n")
+        legacy_version = (legacy / "source/VERSION").read_text()
+        (legacy / "VERSION").write_text(legacy_version)
         shutil.copytree(legacy / "source/tools", legacy / "tools")
+        if actual:
+            subprocess.run([sys.executable, str(legacy / "source/support/desktop_entry.py"),
+                            "install", str(legacy)], capture_output=True, check=True)
         self.manager.bin.mkdir(parents=True)
         (self.manager.bin / "SuperCopy").symlink_to(legacy / "tools/SuperCopy")
         (self.manager.bin / "SuperCompress").write_text("unrelated")
@@ -164,8 +183,11 @@ class ManagerTests(unittest.TestCase):
         self.assertIn("Linux-ToolKit", provider.read_text().splitlines()[0])
         self.assertEqual((self.manager.bin / "SuperCompress").read_text(), "unrelated")
         self.assertEqual(profile.read_text(), '{"retained":true}')
-        self.assertEqual((legacy / "VERSION").read_text(), "1.3.0\n")
+        self.assertEqual((legacy / "VERSION").read_text(), legacy_version)
         self.assertTrue(any("Close the old Workshop" in warning for warning in self.manager.warnings))
+        with patch.object(self.manager, "legacy_running", return_value=True):
+            with self.assertRaisesRegex(ValueError, "Close the older"):
+                self.manager.launch("workshop")
         (legacy / "personal-file").write_text("preserved")
         (legacy / "tools/SuperSort").write_text("local customization")
         with patch.object(self.manager, "legacy_running", return_value=False):
@@ -176,8 +198,8 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual((self.manager.retired / "tools/SuperSort").read_text(), "local customization")
         self.manager.restore(["workshop"], rollback=True)
         result = subprocess.check_output([str(self.manager.bin / "Tools"), "--version"], text=True)
-        self.assertEqual(result.strip(), "1.3.0")
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.1-alpha")
+        self.assertEqual(result.strip(), legacy_version.strip())
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.2-alpha")
 
     def test_unsafe_payload_and_unmanaged_root_are_refused(self):
         self.manager.root.mkdir(parents=True)
@@ -225,7 +247,7 @@ class ManagerGtkTests(unittest.TestCase):
 
         manager = Mock()
         manager.warnings = []
-        manager.state.return_value = {"apps": {"manager": {"version": "1.4.1-alpha", "channel": "development"}}, "history": {}, "default": "development"}
+        manager.state.return_value = {"apps": {"manager": {"version": "1.4.2-alpha", "channel": "development"}}, "history": {}, "default": "development"}
         application = Gtk.Application()
         application.register(None)
         window = window_for(application, Gtk, Gdk, GLib, manager)

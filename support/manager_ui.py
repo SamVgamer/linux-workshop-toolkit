@@ -93,6 +93,13 @@ def window_for(application, Gtk, Gdk, GLib, manager):
         parent.append(item)
         return item
 
+    def open_app(key):
+        try:
+            manager.launch(key)
+            status.set_text("")
+        except (OSError, ValueError) as error:
+            status.set_text(str(error))
+
     def render():
         while rows.get_first_child():
             rows.remove(rows.get_first_child())
@@ -151,6 +158,7 @@ def window_for(application, Gtk, Gdk, GLib, manager):
                         lambda: manager.restore([key], rollback=True), "Rolling back application…"))
                     undo.set_sensitive(bool(state["history"].get(key)))
                     if key != "manager":
+                        button(controls, "Open", lambda key=key: open_app(key))
                         button(controls, "Remove", lambda key=key, app=app: confirm(
                             f"Remove {app.name}?", "Settings, logs and recovery files are kept.",
                             lambda: manager.remove(key), "Removing application…"))

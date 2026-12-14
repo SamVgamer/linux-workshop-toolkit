@@ -27,6 +27,10 @@ jobs:
           mkdir "$RUNNER_TEMP/lwt-stable"
           git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-stable"
           LWT_LEGACY_CHECKOUT="$RUNNER_TEMP/lwt-stable" python3 tests/test_toolkit_manager.py
+          git fetch --depth 1 origin 4ef9f09337f320c742066f5bd6e58bc8805d2efc
+          mkdir "$RUNNER_TEMP/lwt-legacy-alpha"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-legacy-alpha"
+          LWT_LEGACY_CHECKOUT="$RUNNER_TEMP/lwt-legacy-alpha" python3 tests/test_toolkit_manager.py ManagerTests.test_migration_repoints_owned_links_and_preserves_previous_version
       - name: Test hardware information and category navigation
         run: |
           python3 tests/test_hardware_info.py

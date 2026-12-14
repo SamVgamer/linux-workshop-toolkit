@@ -8,6 +8,11 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## v1.4.2-alpha — correct migrated app launches
+
+- The modular Workshop desktop entry omitted `--gui`, so desktop launches without a terminal could exit from the CLI. Desktop and Manager launch commands now use the same graphical arguments. The Manager opens the current installed app and reports when a matching legacy window needs to close.
+- Launch regression coverage uses a terminal-free process. Migration tests exercise Stable 1.3.0 and the published 1.3.8-alpha payload, including their actual desktop registrations.
+
 ## v1.4.1-alpha — finish legacy migration
 
 - The user found Workshop Toolkit still open at 1.3.8-alpha after installing the modular suite. After verifying active launchers, Nautilus and local rollback copies, the Manager now retires the legacy directory and removes duplicate payload files. Files without a verified duplicate remain under `Linux-ToolKit/legacy-files`. Cleanup waits for legacy processes to close and resumes when the Manager opens.

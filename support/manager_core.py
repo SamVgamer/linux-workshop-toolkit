@@ -390,6 +390,29 @@ class Manager:
         except (OSError, UnicodeError) as error:
             self.warnings.append(f"Could not update {path.name}: {error}")
 
+    def desktop_command(self, key):
+        app = APPLICATIONS[key]
+        path = self.current / "tools" / app.entry
+        return ["/usr/bin/bash", str(path), *(["--gui"] if key == "workshop" else [])]
+
+    def desktop_exec(self, key):
+        interpreter, target, *arguments = self.desktop_command(key)
+        quoted = target.replace("%", "%%")
+        quoted = "".join("\\" + ch if ch in '\\`"$' else ch for ch in quoted)
+        quoted = quoted.replace("\\", "\\\\")
+        return " ".join([interpreter, '"' + quoted + '"', *arguments])
+
+    def launch(self, key):
+        state = self.state()
+        if key not in state["apps"]:
+            raise ValueError(f"{APPLICATIONS[key].name} is not installed.")
+        if self.legacy_version() and self.legacy_running(key):
+            raise ValueError(f"Close the older {APPLICATIONS[key].name} window, then click Open again.")
+        argv = self.desktop_command(key)
+        if not Path(argv[1]).is_file():
+            raise ValueError(f"Repair {APPLICATIONS[key].name} before opening it.")
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, start_new_session=True)
+
     def integrate(self, state):
         self.bin.mkdir(parents=True, exist_ok=True)
         for key, app in APPLICATIONS.items():
@@ -409,15 +432,12 @@ class Manager:
             old = f"X-LWT-InstallRoot={self.legacy}"
             target = self.current / "tools" / app.entry
             raw_target = str(target)
-            quoted = raw_target.replace("%", "%%")
-            quoted = "".join("\\" + ch if ch in '\\`"$' else ch for ch in quoted)
-            quoted = quoted.replace("\\", "\\\\")
             if any(ch in raw_target for ch in "\n\r\0"):
                 self.warnings.append("Install path cannot be represented in a desktop entry.")
                 continue
             desktop = self.data / "applications" / f"{ENTRY_IDS[key]}.desktop"
             icon = ICONS[key] if key == "manager" else str(self.current / "apps" / key / "assets" / f"{ICONS[key]}.svg")
-            data = (f"[Desktop Entry]\nType=Application\nName={app.name}\nExec=/usr/bin/bash \"{quoted}\"\n"
+            data = (f"[Desktop Entry]\nType=Application\nName={app.name}\nExec={self.desktop_exec(key)}\n"
                     f"TryExec={target}\nIcon={icon}\nTerminal=false\nCategories=System;Utility;\n"
                     f"StartupWMClass={ENTRY_IDS[key]}\nX-LWT-Managed=true\n{marker}\n")
             self.registration(desktop, data if key in state["apps"] else None, marker, old)
@@ -430,14 +450,23 @@ class Manager:
             data = marker + "\n" + source.read_text()
         self.registration(provider, data, marker, old)
 
-    def legacy_running(self):
+    def legacy_running(self, key=None):
         root = os.fsencode(self.legacy)
+        if key is not None:
+            app = APPLICATIONS[key]
+            paths = [self.legacy / "tools" / app.entry,
+                     self.legacy / "support" / (app.modules[0] + ".py")]
+            expected = {os.fsencode(path) for path in paths}
         for process in Path("/proc").iterdir():
             if not process.name.isdecimal():
                 continue
             try:
                 with (process / "cmdline").open("rb") as stream:
                     args = stream.read(1024 * 1024).split(b"\0")
+                if key is not None:
+                    if expected.intersection(args):
+                        return True
+                    continue
                 if any(arg == root or arg.startswith(root + b"/") for arg in args):
                     return True
                 for name in ("cwd", "exe"):
@@ -471,7 +500,8 @@ class Manager:
             if not regular(desktop) or not target.is_file():
                 return False
             entry = desktop.read_text().splitlines()
-            if f"TryExec={target}" not in entry or f"X-LWT-InstallRoot={self.root}" not in entry:
+            if not {f"TryExec={target}", f"Exec={self.desktop_exec(key)}",
+                    f"X-LWT-InstallRoot={self.root}"}.issubset(entry):
                 return False
             if not all((self.current / "tools" / command).is_file() for command in app.commands):
                 return False

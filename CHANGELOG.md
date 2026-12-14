@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2-alpha (development)
+
+- Launch Workshop Toolkit in graphical mode from its migrated application-menu shortcut.
+- Add Open buttons in Toolkit Manager to launch the active app revision and identify legacy windows that need to close.
+
 ## 1.4.1-alpha (development)
 
 - Retire the old installation after verifying the modular launchers and rollback packages. Remove verified duplicates, preserve unmatched files, and wait for legacy applications to close before finishing.
