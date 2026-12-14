@@ -8,6 +8,11 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## v1.4.4-alpha — refresh desktop shortcuts
+
+- On the reported machine, Manager Open and the desktop ID launched Workshop successfully while the system app grid icon failed. The updater now stages desktop entries outside the watched menu directory when both use the same filesystem, then publishes a final desktop entry update after registration is complete. Manager offers **Refresh app menu** and the CLI offers `ToolkitManager refresh-shortcuts`. These operations preserve unrelated shortcuts and leave active app versions in place.
+- A live GIO monitor regression checks that the change notification resolves to the completed Workshop shortcut. The user's existing GNOME session remains the hands-on check.
+
 ## v1.4.3-alpha — version display and Workshop startup
 
 - Super Recovery and the full Super Compress workspace display their own installed release from the package's VERSION file.

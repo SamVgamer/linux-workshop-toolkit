@@ -86,36 +86,51 @@ class ManagerTests(unittest.TestCase):
         script = self.manager.current / "apps/workshop/support/launcher.py"
         script.write_text("from pathlib import Path\nprint((Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip())\n")
         result = subprocess.check_output(argv, stdin=subprocess.DEVNULL, text=True)
-        self.assertEqual(result.strip(), "1.4.3-alpha")
+        self.assertEqual(result.strip(), "1.4.4-alpha")
         with patch("manager_core.subprocess.Popen") as launch:
             self.manager.launch("workshop")
             launch.assert_called_once_with(argv, stdin=subprocess.DEVNULL, stderr=None, start_new_session=True)
 
+    def test_refresh_only_republishes_owned_desktop_entries(self):
+        self.manager.bootstrap(self.source, ["workshop"])
+        base = self.manager.data / "applications"
+        desktop = base / "io.github.samvgamer.WorkshopToolkit.desktop"
+        unowned = base / "io.github.samvgamer.SuperCopy.desktop"
+        unowned.write_text("[Desktop Entry]\nName=Unrelated\n")
+        before = desktop.stat()
+        current = self.manager.current.readlink()
+        self.manager.reconcile()
+        self.assertEqual(desktop.stat().st_ino, before.st_ino)
+        self.manager.reconcile(refresh_desktop=True)
+        self.assertNotEqual(desktop.stat().st_ino, before.st_ino)
+        self.assertEqual(unowned.read_text(), "[Desktop Entry]\nName=Unrelated\n")
+        self.assertEqual(self.manager.current.readlink(), current)
+
     def test_updates_rollback_and_offline_repair(self):
         self.manager.bootstrap(self.source, ["super-copy", "super-sort"])
         start = self.manager.state()
-        self.releases({"stable": "1.3.0", "development": "1.4.4-alpha"})
+        self.releases({"stable": "1.3.0", "development": "1.4.5-alpha"})
         self.manager.change({"super-copy": "stable"})
         changed = self.manager.state()
         self.assertEqual(changed["apps"]["super-copy"]["channel"], "stable")
         self.assertEqual(changed["apps"]["super-copy"]["version"], "1.3.0")
         self.assertEqual(changed["apps"]["super-sort"], start["apps"]["super-sort"])
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.4-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.5-alpha")
         self.manager.restore(["super-copy"], rollback=True)
         self.assertEqual(self.manager.state()["apps"]["super-copy"]["channel"], "development")
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.3-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.4-alpha")
         app = self.manager.current / "apps/super-copy"
         (app / "tools/SuperCopy").unlink()
         self.manager.fetch.reset_mock()
         self.manager.restore(["super-copy"])
         self.manager.fetch.assert_not_called()
         self.assertTrue((app / "tools/SuperCopy").exists())
-        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.3-alpha")
+        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.4-alpha")
 
     def test_failed_or_declined_update_keeps_active_generation(self):
         self.manager.bootstrap(self.source, ["super-copy"])
-        self.releases({"development": "1.4.4-alpha"})
+        self.releases({"development": "1.4.5-alpha"})
         active = self.manager.current.readlink()
         self.manager.change({"super-copy": None}, confirm=lambda _: False)
         self.assertEqual(self.manager.current.readlink(), active)
@@ -123,10 +138,10 @@ class ManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "interrupted"):
             self.manager.change(None)
         self.assertEqual(self.manager.current.readlink(), active)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.3-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.4-alpha")
         self.prepare.side_effect = None
         self.manager.change(None)
-        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.4-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.5-alpha")
 
     def test_reconcile_restores_registration_after_activation(self):
         with patch.object(self.manager, "integrate", side_effect=OSError("interrupted after activation")):
@@ -200,7 +215,7 @@ class ManagerTests(unittest.TestCase):
         self.manager.restore(["workshop"], rollback=True)
         result = subprocess.check_output([str(self.manager.bin / "Tools"), "--version"], text=True)
         self.assertEqual(result.strip(), legacy_version.strip())
-        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.3-alpha")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.4-alpha")
 
     def test_unsafe_payload_and_unmanaged_root_are_refused(self):
         self.manager.root.mkdir(parents=True)
@@ -235,6 +250,54 @@ class ManagerTests(unittest.TestCase):
                 self.assertIn(f"tools/{app.entry}", files)
                 for _, (base, path) in files.items():
                     self.assertTrue((base / path).is_file(), path)
+
+
+class DesktopMenuRefreshTests(unittest.TestCase):
+    def test_gio_notices_the_completed_shortcut(self):
+        import select
+        if subprocess.run(["/usr/bin/python3", "-c", "from gi.repository import Gio"],
+                          capture_output=True).returncode:
+            self.skipTest("requires the system GIO Python bindings")
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "HOME": directory, "XDG_DATA_HOME": directory + "/data",
+            "XDG_CONFIG_HOME": directory + "/config", "XDG_STATE_HOME": directory + "/state",
+        }):
+            manager = Manager(provision=Mock(), prepare=Mock())
+            manager.bootstrap(ROOT, ["workshop"])
+            desktop = manager.data / "applications/io.github.samvgamer.WorkshopToolkit.desktop"
+            desktop.write_text(desktop.read_text().replace(" --gui\n", "\n"))
+            monitor = """
+from gi.repository import Gio, GLib
+
+def command():
+    entry = Gio.DesktopAppInfo.new("io.github.samvgamer.WorkshopToolkit.desktop")
+    return entry.get_commandline()
+
+loop = GLib.MainLoop()
+watch = Gio.AppInfoMonitor.get()
+
+def changed(_watch):
+    print(command(), flush=True)
+    loop.quit()
+
+assert not command().endswith(" --gui")
+watch.connect("changed", changed)
+GLib.timeout_add_seconds(8, lambda: (loop.quit(), False)[1])
+print("ready", flush=True)
+loop.run()
+"""
+            with subprocess.Popen(["/usr/bin/python3", "-c", monitor],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+                try:
+                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertEqual(process.stdout.readline().strip(), "ready")
+                    manager.reconcile(refresh_desktop=True)
+                    command, errors = process.communicate(timeout=10)
+                    self.assertEqual(process.returncode, 0, errors)
+                    self.assertEqual(command.strip(), manager.desktop_exec("workshop"))
+                finally:
+                    if process.poll() is None:
+                        process.kill()
 
 
 @unittest.skipUnless(os.environ.get("LWT_INSTALLED_GUI") == "1", "requires X11 and xdotool")
@@ -280,7 +343,7 @@ class ManagerGtkTests(unittest.TestCase):
 
         manager = Mock()
         manager.warnings = []
-        manager.state.return_value = {"apps": {"manager": {"version": "1.4.3-alpha", "channel": "development"}}, "history": {}, "default": "development"}
+        manager.state.return_value = {"apps": {"manager": {"version": "1.4.4-alpha", "channel": "development"}}, "history": {}, "default": "development"}
         application = Gtk.Application()
         application.register(None)
         window = window_for(application, Gtk, Gdk, GLib, manager)
@@ -293,6 +356,7 @@ class ManagerGtkTests(unittest.TestCase):
                 child = child.get_next_sibling()
         labels = [widget.get_label() for widget in inspect(window) if isinstance(widget, (Gtk.Label, Gtk.Button))]
         self.assertIn("Update All", labels)
+        self.assertIn("Refresh app menu", labels)
         self.assertIn("Super Storage", labels)
         self.assertIn("Unavailable · Storage Development / Storage Beta", labels)
         buttons = [widget.get_label() for widget in inspect(window) if isinstance(widget, Gtk.Button)]

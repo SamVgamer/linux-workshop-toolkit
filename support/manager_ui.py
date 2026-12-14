@@ -18,6 +18,8 @@ def window_for(application, Gtk, Gdk, GLib, manager):
     window.set_icon_name("applications-system-symbolic")
     header = Gtk.HeaderBar()
     window.set_titlebar(header)
+    refresh = Gtk.Button(label="Refresh app menu")
+    header.pack_start(refresh)
     check = Gtk.Button(label="Check for updates")
     update_all = Gtk.Button(label="Update All")
     update_all.add_css_class("suggested-action")
@@ -53,7 +55,7 @@ def window_for(application, Gtk, Gdk, GLib, manager):
         render()
         return False
 
-    def submit(operation, label, preview=False):
+    def submit(operation, label, preview=False, success="Done."):
         nonlocal busy
         if busy:
             return
@@ -69,7 +71,7 @@ def window_for(application, Gtk, Gdk, GLib, manager):
                     message = "Updates are available." if result else "Installed apps are up to date."
                     GLib.idle_add(finished, message, result)
                 else:
-                    message = "\n".join(manager.warnings) if manager.warnings else "Done."
+                    message = "\n".join(manager.warnings) if manager.warnings else success
                     GLib.idle_add(finished, message, {})
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 GLib.idle_add(finished, str(error))
@@ -125,6 +127,7 @@ def window_for(application, Gtk, Gdk, GLib, manager):
             rows.remove(rows.get_first_child())
         update_all.set_sensitive(not busy)
         check.set_sensitive(not busy)
+        refresh.set_sensitive(not busy)
         rows.set_sensitive(not busy)
         try:
             state = manager.state()
@@ -184,6 +187,9 @@ def window_for(application, Gtk, Gdk, GLib, manager):
                             lambda: manager.remove(key), "Removing application…"))
             rows.append(row)
 
+    refresh.connect("clicked", lambda _button: submit(
+        lambda: manager.reconcile(refresh_desktop=True), "Refreshing app menu…",
+        success="Toolkit shortcuts refreshed."))
     check.connect("clicked", lambda _button: submit(lambda: manager.change(None, apply=False), "Checking installed applications…", True))
     update_all.connect("clicked", lambda _button: confirm("Update installed applications?",
                        "Each application uses its saved release channel. Finish active jobs before updating.",

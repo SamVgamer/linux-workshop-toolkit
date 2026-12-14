@@ -59,8 +59,9 @@ def registration_identity(info):
     return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def write_atomic(path, data, mode=0o600, *, previous=None, create_only=False):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+def write_atomic(path, data, mode=0o600, *, previous=None, create_only=False, staging=None):
+    directory = staging if staging and staging.stat().st_dev == path.parent.stat().st_dev else path.parent
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
         temporary = Path(stream.name)
         try:
             os.fchmod(stream.fileno(), mode)
@@ -356,7 +357,7 @@ class Manager:
             sync_dir(view / name)
         sync_dir(self.root / "views")
         atomic_link(self.current, view.relative_to(self.root))
-        self.integrate(state)
+        self.integrate(state, refresh_desktop=True)
         self.finish_migration(state)
 
     def owned_link(self, path, command):
@@ -365,7 +366,7 @@ class Manager:
         old = self.legacy_version() is not None and os.readlink(path) == str(self.legacy / "tools" / command)
         return old or os.readlink(path) == str(self.current / "tools" / command)
 
-    def registration(self, path, data, marker, legacy_marker):
+    def registration(self, path, data, marker, legacy_marker, *, desktop=False, refresh=False):
         try:
             previous = path.lstat()
         except FileNotFoundError:
@@ -374,7 +375,8 @@ class Manager:
             if previous is not None:
                 owned = False
                 if stat.S_ISREG(previous.st_mode) and previous.st_size <= 1024 * 1024:
-                    lines = path.read_text().splitlines()
+                    existing = path.read_text()
+                    lines = existing.splitlines()
                     marked = marker.startswith("#") or "X-LWT-Managed=true" in lines
                     owned = marked and (marker in lines or
                                         (legacy_marker in lines and self.legacy_version() is not None))
@@ -382,11 +384,16 @@ class Manager:
                     if data is not None:
                         self.warnings.append(f"Kept unrelated registration {path.name}.")
                     return
+                if data == existing and not refresh:
+                    return
             if data is None and previous is not None and registration_identity(path.lstat()) == registration_identity(previous):
                 path.unlink()
             elif data is not None:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                write_atomic(path, data.encode(), 0o644, previous=previous, create_only=previous is None)
+                # Publish only the finished file into the watched applications
+                # directory. A temporary file there can wake app monitors early.
+                write_atomic(path, data.encode(), 0o644, previous=previous, create_only=previous is None,
+                             staging=self.root if desktop else None)
         except (OSError, UnicodeError) as error:
             self.warnings.append(f"Could not update {path.name}: {error}")
 
@@ -413,8 +420,10 @@ class Manager:
             raise ValueError(f"Repair {APPLICATIONS[key].name} before opening it.")
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stderr=stderr, start_new_session=True)
 
-    def integrate(self, state):
+    def integrate(self, state, *, refresh_desktop=False):
         self.bin.mkdir(parents=True, exist_ok=True)
+        refresh_entry = None
+        refresh_key = "workshop" if "workshop" in state["apps"] else "manager"
         for key, app in APPLICATIONS.items():
             for command in app.commands:
                 path = self.bin / command
@@ -439,8 +448,13 @@ class Manager:
             icon = ICONS[key] if key == "manager" else str(self.current / "apps" / key / "assets" / f"{ICONS[key]}.svg")
             data = (f"[Desktop Entry]\nType=Application\nName={app.name}\nExec={self.desktop_exec(key)}\n"
                     f"TryExec={target}\nIcon={icon}\nTerminal=false\nCategories=System;Utility;\n"
-                    f"StartupWMClass={ENTRY_IDS[key]}\nX-LWT-Managed=true\n{marker}\n")
-            self.registration(desktop, data if key in state["apps"] else None, marker, old)
+                    f"StartupNotify=true\nStartupWMClass={ENTRY_IDS[key]}\nX-LWT-Managed=true\n{marker}\n")
+            if key in state["apps"]:
+                self.registration(desktop, data, marker, old, desktop=True)
+                if key == refresh_key:
+                    refresh_entry = (desktop, data, marker, old)
+            else:
+                self.registration(desktop, None, marker, old, desktop=True)
         provider = self.data / "nautilus-python/extensions/lwt_nautilus.py"
         marker = "# X-LWT-Managed: " + ascii(str(self.root))
         old = "# X-LWT-Managed: " + ascii(str(self.legacy))
@@ -449,6 +463,9 @@ class Manager:
             source = self.current / "apps/manager/assets/lwt_nautilus.py"
             data = marker + "\n" + source.read_text()
         self.registration(provider, data, marker, old)
+        if refresh_desktop and refresh_entry:
+            # Wake menu watchers after the complete set of shortcuts is ready.
+            self.registration(*refresh_entry, desktop=True, refresh=True)
 
     def legacy_running(self, key=None):
         root = os.fsencode(self.legacy)
@@ -659,7 +676,7 @@ class Manager:
                 if plan or switch:
                     self.apply(state, plan)
                 else:
-                    self.integrate(state)
+                    self.integrate(state, refresh_desktop=True)
             return previews
 
     def restore(self, keys=None, *, rollback=False):
@@ -689,11 +706,11 @@ class Manager:
                     state["apps"][key] = repaired
             self.activate(state)
 
-    def reconcile(self):
+    def reconcile(self, *, refresh_desktop=False):
         if self.current.is_symlink():
             with self.locked():
                 state = self.state()
-                self.integrate(state)
+                self.integrate(state, refresh_desktop=refresh_desktop)
                 self.finish_migration(state)
 
     def remove(self, key=None):

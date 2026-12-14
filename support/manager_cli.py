@@ -65,6 +65,7 @@ def run(argv=None):
     bootstrap.add_argument("--manager-only", action="store_true")
     actions.add_parser("list")
     actions.add_parser("version")
+    actions.add_parser("refresh-shortcuts")
     for action in ("install", "update", "remove", "repair", "rollback", "check"):
         command = actions.add_parser(action)
         command.add_argument("app", choices=APPLICATIONS)
@@ -98,6 +99,10 @@ def run(argv=None):
             print(f"Linux Toolkit Manager is installed at {manager.root}.")
         elif action in ("version", "list"):
             show(manager)
+        elif action == "refresh-shortcuts":
+            manager.reconcile(refresh_desktop=True)
+            if not manager.warnings:
+                print("Toolkit shortcuts refreshed.")
         elif action in ("check", "check-all"):
             report(manager.change({args.app: args.channel} if action == "check" else None, apply=False))
         elif action == "legacy-update" and args.auto_check:

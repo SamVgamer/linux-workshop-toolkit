@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.4-alpha (development)
+
+- Publish finished application shortcuts to desktop menu watchers after an update.
+- Add **Refresh app menu** in Toolkit Manager to refresh existing shortcuts without reinstalling.
+
 ## 1.4.3-alpha (development)
 
 - Show the running release at the bottom of Super Recovery and the full Super Compress workspace.
