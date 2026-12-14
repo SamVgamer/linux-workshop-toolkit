@@ -15,6 +15,13 @@ Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+).
 - ToolsUpdate checks the installed channel by default; --channel stable|beta|development requests an explicit switch. The launcher selector passes the same argument. Validate the target version suffix against the branch; keep channel-specific timers and require UPDATE confirmation. Never promote prerelease code to main. Close other toolkit applications before installing. ToolsUpdate runs install.sh as normal user. Automatic checks use the weekly successful-check interval and daily failed-attempt retry interval. ToolsVersion verifies installed version. Restart running GUI after updating.
 - Keep handover/README.md current on the active release branch; use this folder for durable decisions and next steps rather than relying on chat memory. Do not store runtime configuration or distribute handover files as application components.
 
+## Modular architecture and independent streams (v1.4 approved)
+
+- Linux Toolkit Manager becomes central application management; Workshop Toolkit remains diagnostics/recovery/maintenance. Managed root name exactly Linux-ToolKit. Keep app-specific files isolated and shared dependencies version-compatible; migrate safely from actual legacy root, not arbitrary similarly named checkout directories.
+- Retain general main/alpha/beta channel contract for legacy installs and migration. Introduce independent storage-alpha/storage-beta streams with explicit selection, independent installed versions, compatibility validation and no implicit switching. Unpublished streams are unavailable. General updates must not overwrite independently installed Storage code or settings.
+- Selective installation, update, repair, uninstall and rollback must preserve user data and unrelated registrations. Protect privileged service/helper trust boundaries; never execute root code from a user-writable installation directory. Test interrupted migration, downgrade and channel independence.
+- Super Storage development is separate and requires extended safety validation; no pool creation/destruction during discovery or uninstall. Standard backend metadata and fresh-boot import are foundational. See RELEASES.md.
+
 ## Architecture and compatibility
 
 - Standalone data-management applications follow the agreed naming convention **Super <function>**. Preserve independent launch, consistent GTK4 interface, shared installer and release channels, configurable resources where appropriate, and data integrity before performance. Workshop Toolkit remains the diagnostic, recovery and maintenance utility collection.
