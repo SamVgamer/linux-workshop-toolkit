@@ -4,12 +4,14 @@ Updated: 2026-12-12
 
 Public technical planning only. This register records agreed scope separately from implementation and validation. It is not a promise of release dates.
 
-## v1.4 — Modular Architecture (agreed)
+## v1.4.0-alpha — Modular Architecture
 
 - Rename the managed installation directory exactly to Linux-ToolKit. Introduce dedicated Linux Toolkit Manager, separate from Workshop Toolkit; centralise application install, update, repair, uninstall, version/channel management, selective updates, Update All and compatible rollback.
 - Modular app directories and versioned shared components; install only selected apps and their required dependencies. Preserve current installed apps by default during migration. Retain settings, profiles, logs, recovery data, shortcuts, commands, Nautilus integration and channel choices. Preserve unrelated files; safe transactional migration, interrupted update recovery and compatibility checks.
 - General channels remain main (stable), beta, alpha (development). Add independently installable Super Storage streams storage-alpha and storage-beta, separate from general updates. Manager must show unavailable when no validated release exists; no fake release or implicit switching. Super Storage may remain optional even after maturity. Keep privileged services in proper system locations; never let an unprivileged writable path become a root execution dependency.
 - Validate existing installs, clean selective installs, dependencies, install/remove/repair, migration, rollback, downgrade, update interruption, channel separation and desktop integration. Keep existing safety safeguards and CLI compatibility. Ubuntu 24.04+ and current supported Ubuntu versions. Publish validated alpha only; stable requires separate approval.
+
+The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
 ## Super Storage — separate long-term stream (agreed direction)
 

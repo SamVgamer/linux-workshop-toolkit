@@ -20,10 +20,11 @@ import gui_bridge as bridge
 class LauncherTests(unittest.TestCase):
     def test_real_catalogue_and_search(self):
         tools=launcher.catalogue(ROOT)
-        self.assertEqual(len(tools),29)
-        self.assertEqual(len(launcher.categories(tools)),6)
+        self.assertEqual(len(tools),26)
+        self.assertEqual(len(launcher.categories(tools)),5)
         self.assertEqual(launcher.filtered(tools,"Overview",""),[])
-        self.assertEqual(views.INTEGRATED | launcher.GUIDED,{t.name for t in tools})
+        self.assertEqual((views.INTEGRATED | launcher.GUIDED) - {"ToolsVersion"}, {t.name for t in tools})
+        self.assertFalse({"ToolsUpdate", "ToolsRepair", "ToolsVersion"} & {t.name for t in tools})
         self.assertEqual([t.name for t in launcher.filtered(tools,"Benchmarks","storage benchmark")],["StorageBenchmark"])
         self.assertEqual(len(launcher.filtered(tools,"Benchmarks","")),4)
         self.assertEqual(launcher.filtered(tools,"Overview","nonexistent xyz"),[])
@@ -94,13 +95,6 @@ class LauncherTests(unittest.TestCase):
         p=subprocess.run(["bash",str(ROOT/"tools"/"Tools"),"--gui","--cli"],
                          capture_output=True,text=True,env=env,timeout=10)
         self.assertEqual(p.returncode,2)
-
-    def test_update_check_never_confirms(self):
-        with patch.object(launcher.subprocess,"run",return_value=subprocess.CompletedProcess(
-                [],0,"Installed: 1.0.0\nAvailable: 1.0.1\n","")) as run:
-            self.assertEqual(launcher.check_update(ROOT),"Update available: 1.0.1")
-            self.assertEqual(run.call_args.kwargs["stdin"],subprocess.DEVNULL)
-            self.assertIn("--auto-check",run.call_args.args[0])
 
     def test_desktop_registration_and_collision(self):
         with tempfile.TemporaryDirectory() as tmp:

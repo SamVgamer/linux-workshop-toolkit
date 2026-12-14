@@ -5,7 +5,7 @@ root=$(dirname "$(dirname "$(realpath -e -- "${BASH_SOURCE[0]}")")")
 for script in "$root/install.sh" "$root/uninstall.sh" "$root/tools/"*; do bash -n "$script"; done
 echo "Bash syntax passed."
 listing=$(bash "$root/tools/Tools" --list)
-for command in Rescue Recover Sort Mount DriveHealth BatteryHealth SystemInfo MemoryInfo DisplayInfo USBInfo SensorInfo Clone DataTransfer Verify Unmount DriveTest CPUStressTest GPUStressTest CPUBenchmark GPUBenchmark StorageBenchmark MemoryBenchmark MemoryTest KeyboardTest ScreenTest AudioTest ToolsUpdate ToolsRepair ToolsVersion; do
+for command in Rescue Recover Sort Mount DriveHealth BatteryHealth SystemInfo MemoryInfo DisplayInfo USBInfo SensorInfo Clone DataTransfer Verify Unmount DriveTest CPUStressTest GPUStressTest CPUBenchmark GPUBenchmark StorageBenchmark MemoryBenchmark MemoryTest KeyboardTest ScreenTest AudioTest; do
     grep -q "^$command " <<< "$listing"
 done
 /usr/bin/python3 "$root/tests/test_drive_health.py"
@@ -28,10 +28,14 @@ done
 [[ $(bash "$root/tools/SuperCopy" --version) == "$(cat "$root/VERSION")" ]]
 ! grep -q "^StressTest " <<< "$listing"
 [[ -f $root/tools/StressTest ]]
+for command in ToolkitManager ToolsUpdate ToolsRepair ToolsVersion; do
+    [[ -x $root/manager-bin/$command ]]
+    ! grep -q "^$command " <<< "$listing"
+done
 [[ $(bash "$root/tools/Tools" --version) == "$(cat "$root/VERSION")" ]]
 printf "0\n" | bash "$root/tools/Tools" --cli >/dev/null
 echo "Menu discovery and exit passed."
-installed="${XDG_DATA_HOME:-$HOME/.local/share}/linux-workshop-toolkit/.venv/bin/organize"
+installed="${XDG_DATA_HOME:-$HOME/.local/share}/Linux-ToolKit/current/apps/workshop/.venv/bin/organize"
 if [[ -x $installed ]]; then organize="$installed"; elif command -v organize >/dev/null; then organize=$(command -v organize); else
     echo "Organize not available; run install.sh and repeat the smoke test." >&2; exit 1
 fi

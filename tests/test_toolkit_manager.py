@@ -1,0 +1,226 @@
+"""Exercise modular installations and release handling with disposable profiles."""
+
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "support"))
+from manager_core import Manager, OLD_MARKER, package_files
+from manager_catalog import APPLICATIONS, DEFAULT_APPS
+
+
+class ManagerTests(unittest.TestCase):
+    def setUp(self):
+        storage = tempfile.TemporaryDirectory()
+        self.addCleanup(storage.cleanup)
+        self.home = Path(storage.name) / "home with spaces"
+        self.home.mkdir()
+        env = patch.dict(os.environ, {"HOME": str(self.home), "XDG_DATA_HOME": str(self.home / "data"),
+                                      "XDG_CONFIG_HOME": str(self.home / "config"),
+                                      "XDG_STATE_HOME": str(self.home / "state")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.provision = Mock()
+        self.prepare = Mock()
+        self.manager = Manager(provision=self.provision, prepare=self.prepare)
+        self.source = Path(storage.name) / "source"
+        self.fixture(ROOT, self.source)
+
+    @staticmethod
+    def fixture(source, destination):
+        destination.mkdir()
+        for name in ("support", "tools", "manager-bin", "assets", "config"):
+            shutil.copytree(source / name, destination / name, ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("VERSION", "toolkit-release.json"):
+            shutil.copyfile(source / name, destination / name)
+
+    def releases(self, versions):
+        """Provide separate checkout fixtures for each channel."""
+        sources = {}
+        for index, (channel, version) in enumerate(versions.items(), 1):
+            path = self.source.parent / channel
+            self.fixture(self.source, path)
+            (path / "VERSION").write_text(version + "\n")
+            sources[channel] = path, f"{index:040x}"
+
+        @contextmanager
+        def fetch(channel):
+            if channel not in sources:
+                raise ValueError("No published release.")
+            yield sources[channel]
+        self.manager.fetch = Mock(side_effect=fetch)
+
+    def test_selective_install_and_remove_keep_user_data(self):
+        self.manager.bootstrap(self.source, ["super-copy"])
+        state = self.manager.state()
+        self.assertEqual(set(state["apps"]), {"manager", "super-copy"})
+        self.assertNotIn("gddrescue", self.provision.call_args.args[0])
+        self.assertNotIn("libarchive13t64", self.provision.call_args.args[0])
+        self.assertTrue((self.manager.bin / "SuperCopy").is_file())
+        self.assertFalse((self.manager.bin / "SuperSort").exists())
+        desktop = self.manager.data / "applications/io.github.samvgamer.SuperCopy.desktop"
+        self.assertIn(f'TryExec={self.manager.current}/tools/SuperCopy', desktop.read_text())
+        workspace = self.home / "Recovery/Recovery jobs/output"
+        workspace.parent.mkdir(parents=True)
+        workspace.write_text("retain recovery output")
+        self.manager.remove("super-copy")
+        self.assertFalse((self.manager.bin / "SuperCopy").is_symlink())
+        self.assertFalse(desktop.exists())
+        self.assertEqual(workspace.read_text(), "retain recovery output")
+
+    def test_updates_rollback_and_offline_repair(self):
+        self.manager.bootstrap(self.source, ["super-copy", "super-sort"])
+        start = self.manager.state()
+        self.releases({"stable": "1.3.0", "development": "1.4.1-alpha"})
+        self.manager.change({"super-copy": "stable"})
+        changed = self.manager.state()
+        self.assertEqual(changed["apps"]["super-copy"]["channel"], "stable")
+        self.assertEqual(changed["apps"]["super-copy"]["version"], "1.3.0")
+        self.assertEqual(changed["apps"]["super-sort"], start["apps"]["super-sort"])
+        self.manager.change(None)
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.1-alpha")
+        self.manager.restore(["super-copy"], rollback=True)
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["channel"], "development")
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.0-alpha")
+        app = self.manager.current / "apps/super-copy"
+        (app / "tools/SuperCopy").unlink()
+        self.manager.fetch.reset_mock()
+        self.manager.restore(["super-copy"])
+        self.manager.fetch.assert_not_called()
+        self.assertTrue((app / "tools/SuperCopy").exists())
+        self.assertEqual((app / "VERSION").read_text().strip(), "1.4.0-alpha")
+
+    def test_failed_or_declined_update_keeps_active_generation(self):
+        self.manager.bootstrap(self.source, ["super-copy"])
+        self.releases({"development": "1.4.1-alpha"})
+        active = self.manager.current.readlink()
+        self.manager.change({"super-copy": None}, confirm=lambda _: False)
+        self.assertEqual(self.manager.current.readlink(), active)
+        self.prepare.side_effect = OSError("simulated interrupted staging")
+        with self.assertRaisesRegex(OSError, "interrupted"):
+            self.manager.change(None)
+        self.assertEqual(self.manager.current.readlink(), active)
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.0-alpha")
+        self.prepare.side_effect = None
+        self.manager.change(None)
+        self.assertEqual(self.manager.state()["apps"]["super-copy"]["version"], "1.4.1-alpha")
+
+    def test_unpublished_channels_cannot_change_other_apps(self):
+        self.manager.bootstrap(self.source, ["super-sort"])
+        self.releases({})
+        before = self.manager.state()
+        for key, channel in (("super-sort", "beta"), ("super-sort", "storage-beta"),
+                             ("super-storage", "storage-development"), ("super-storage", "storage-beta")):
+            with self.assertRaises(ValueError):
+                self.manager.change({key: channel})
+        self.assertEqual(self.manager.state(), before)
+        self.assertEqual([call.args for call in self.manager.fetch.call_args_list], [("beta",)])
+
+    def test_migration_repoints_owned_links_and_preserves_previous_version(self):
+        legacy = self.manager.legacy
+        legacy.mkdir(parents=True)
+        (legacy / ".lwt-install").write_text(OLD_MARKER)
+        (legacy / "VERSION").write_text("1.3.0\n")
+        actual = os.environ.get("LWT_LEGACY_CHECKOUT")
+        if actual:
+            shutil.copytree(actual, legacy / "source")
+        else:
+            self.fixture(self.source, legacy / "source")
+            (legacy / "source/VERSION").write_text("1.3.0\n")
+        shutil.copytree(legacy / "source/tools", legacy / "tools")
+        self.manager.bin.mkdir(parents=True)
+        (self.manager.bin / "SuperCopy").symlink_to(legacy / "tools/SuperCopy")
+        (self.manager.bin / "SuperCompress").write_text("unrelated")
+        provider = self.manager.data / "nautilus-python/extensions/lwt_nautilus.py"
+        provider.parent.mkdir(parents=True)
+        provider.write_text("# X-LWT-Managed: " + ascii(str(legacy)) + "\n# legacy\n")
+        settings = self.home / "config/linux-workshop-toolkit"
+        settings.mkdir(parents=True)
+        profile = settings / "super-copy.json"
+        profile.write_text('{"retained":true}')
+        self.manager.bootstrap(self.source)
+        state = self.manager.state()
+        self.assertEqual(set(state["apps"]), {"manager", *DEFAULT_APPS})
+        self.assertEqual((self.manager.bin / "SuperCopy").readlink(),
+                         self.manager.current / "tools/SuperCopy")
+        self.assertIn("Linux-ToolKit", provider.read_text().splitlines()[0])
+        self.assertEqual((self.manager.bin / "SuperCompress").read_text(), "unrelated")
+        self.assertEqual(profile.read_text(), '{"retained":true}')
+        self.assertEqual((legacy / "VERSION").read_text(), "1.3.0\n")
+        self.manager.restore(["workshop"], rollback=True)
+        result = subprocess.check_output([str(self.manager.bin / "Tools"), "--version"], text=True)
+        self.assertEqual(result.strip(), "1.3.0")
+        self.assertEqual(self.manager.state()["apps"]["super-sort"]["version"], "1.4.0-alpha")
+
+    def test_unsafe_payload_and_unmanaged_root_are_refused(self):
+        self.manager.root.mkdir(parents=True)
+        extra = self.manager.root / "unrelated"
+        extra.write_text("preserve")
+        with self.assertRaisesRegex(ValueError, "not managed"):
+            self.manager.bootstrap(self.source, [])
+        self.assertEqual(extra.read_text(), "preserve")
+        extra.unlink()
+        (self.source / "tools/SuperCopy").unlink()
+        (self.source / "tools/SuperCopy").symlink_to(ROOT / "tools/SuperCopy")
+        with self.assertRaisesRegex(ValueError, "Unsafe application file"):
+            self.manager.bootstrap(self.source, ["super-copy"])
+        self.assertFalse(self.manager.current.exists())
+
+    def test_modified_cache_cannot_be_used_for_repair(self):
+        self.manager.bootstrap(self.source, ["super-copy"])
+        record = self.manager.state()["apps"]["super-copy"]
+        cache = self.manager.revision("super-copy", record) / "package"
+        (cache / "tools/SuperCopy").write_text("changed")
+        before = self.manager.current.readlink()
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            self.manager.restore(["super-copy"])
+        self.assertEqual(self.manager.current.readlink(), before)
+
+    def test_every_application_includes_its_runtime_imports_and_launchers(self):
+        for key, app in APPLICATIONS.items():
+            if not app.available:
+                continue
+            with self.subTest(key=key):
+                files = package_files(key, self.source, ROOT)
+                self.assertIn(f"tools/{app.entry}", files)
+                for _, (base, path) in files.items():
+                    self.assertTrue((base / path).is_file(), path)
+
+
+@unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires a GTK display")
+class ManagerGtkTests(unittest.TestCase):
+    def test_manager_exposes_review_controls_and_unpublished_storage(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gdk, GLib, Gtk
+        from manager_ui import window_for
+
+        manager = Mock()
+        manager.state.return_value = {"apps": {"manager": {"version": "1.4.0-alpha", "channel": "development"}}, "history": {}, "default": "development"}
+        application = Gtk.Application()
+        application.register(None)
+        window = window_for(application, Gtk, Gdk, GLib, manager)
+        window.present()
+        def inspect(widget):
+            yield widget
+            child = widget.get_first_child()
+            while child is not None:
+                yield from inspect(child)
+                child = child.get_next_sibling()
+        labels = [widget.get_label() for widget in inspect(window) if isinstance(widget, (Gtk.Label, Gtk.Button))]
+        self.assertIn("Update All", labels)
+        self.assertIn("Super Storage", labels)
+        self.assertIn("Unavailable · Storage Development / Storage Beta", labels)
+        self.assertEqual(labels.count("Install"), 5)
+        window.destroy()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

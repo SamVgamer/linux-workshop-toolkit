@@ -17,6 +17,8 @@ Independent Linux Workshop Toolkit project, MIT licensed, Ubuntu-first (24.04+).
 
 ## Modular architecture and independent streams (v1.4 approved)
 
+- Application revisions are self-contained, including matching shared modules. A private activation pointer selects a complete application set. Keep cached revisions for repair, rollback and running processes. Preserve XDG configuration and state locations for compatibility.
+- Release payloads are fetched as an ordinary user from fixed GitHub branches and must match the stream and format. The installed Manager supplies package recipes. Only the system package manager is elevated; remote installers are not executed by the modular updater.
 - Linux Toolkit Manager becomes central application management; Workshop Toolkit remains diagnostics/recovery/maintenance. Managed root name exactly Linux-ToolKit. Keep app-specific files isolated and shared dependencies version-compatible; migrate safely from actual legacy root, not arbitrary similarly named checkout directories.
 - Retain general main/alpha/beta channel contract for legacy installs and migration. Introduce independent storage-alpha/storage-beta streams with explicit selection, independent installed versions, compatibility validation and no implicit switching. Unpublished streams are unavailable. General updates must not overwrite independently installed Storage code or settings.
 - Selective installation, update, repair, uninstall and rollback must preserve user data and unrelated registrations. Protect privileged service/helper trust boundaries; never execute root code from a user-writable installation directory. Test interrupted migration, downgrade and channel independence.

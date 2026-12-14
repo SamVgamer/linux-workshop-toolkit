@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.3.0.**
+**Current stable version is 1.3.0.** This Development branch contains **1.4.0-alpha**.
 
 ## Performance example — Super Copy and Super Sort
 
@@ -24,27 +24,27 @@ This is an illustrative single-system benchmark, not a controlled or independent
 
 ## Installation
 
-Download and extract the [stable branch ZIP](https://github.com/SamVgamer/linux-workshop-toolkit/archive/refs/heads/main.zip), or clone the repository and check out `main`. Users on 1.0.1 or newer can select Stable in Workshop Toolkit and check for updates; older alpha versions may require this installer once. Existing user configuration is retained.
-
-Open a terminal in the extracted directory and run:
+Install the alpha from the [Development ZIP](https://github.com/SamVgamer/linux-workshop-toolkit/archive/refs/heads/alpha.zip). Open a terminal in the extracted checkout and run one of these commands.
 
 ```bash
 bash install.sh
+bash install.sh --apps super-copy super-recovery
+bash install.sh --manager-only
 ```
 
-Run as your normal user, not with sudo. The installer requests sudo only to install Ubuntu packages. It installs GNU ddrescue, Zenity, UDisks, util-linux, Python, Nano, smartmontools, Git, GTK 4 Python bindings, pciutils, dmidecode, usbutils, rsync, stress-ng, memtester, PulseAudio client tools, GTK Cairo bindings, vkmark, vulkan-tools, glmark2-x11, mesa-utils, sysbench, fio, TestDisk (PhotoRec), GCC, libc development headers and GTK4 VTE bindings, and installs Organize 3.4.0 into a private Python virtual environment. Ubuntu 24.04 or newer is recommended.
+The first command installs the full suite, the second installs the named apps and the Manager, and the third installs the Manager by itself. The installer runs as your normal user on Ubuntu 24.04 or newer and asks for authentication when it needs system packages.
 
-The installer copies the default configuration automatically. Existing toolkit configuration is preserved. Existing commands in `~/.local/bin` are backed up only after you explicitly approve their replacement. Backups can be restored manually.
+From an existing v1.3.0 installation, close Toolkit windows and finish active jobs, then use `ToolsUpdate --channel development` and confirm with `UPDATE`. The Manager activates the modular installation at `${XDG_DATA_HOME:-$HOME/.local/share}/Linux-ToolKit`. Default migration keeps all v1.3 applications. The old installation is kept for recovery. Settings, profiles and logs stay in their existing XDG locations. Recovery job and image folders stay wherever you saved them. After migration, close Files with `nautilus -q` and reopen it.
 
-If the commands aren't found in your existing terminal, run:
+## Linux Toolkit Manager
 
-```bash
-export PATH="$HOME/.local/bin:$PATH"
-```
+Open **Linux Toolkit Manager** from your application menu or run `ToolkitManager`. Each app can be installed, switched to a compatible channel, updated, repaired, removed or rolled back. **Update All** uses each installed app’s selected channel. **Check for updates** lists available versions. Repair checks the local package before restoring files. Rollback activates a previous compatible package and its channel. Installed system dependencies remain available for other applications, and removed apps’ settings and data are retained. The Manager keeps cached revisions for repair, rollback and programs that were open during an update.
+
+Use `ToolkitManager list` to see app identifiers or `ToolkitManager --help` for available operations. Existing commands remain available. `ToolsUpdate` checks for updates and prompts before installing, `ToolsRepair` restores installed apps, and `ToolsVersion` shows installed package versions. If terminal commands are missing from your shell path, add `$HOME/.local/bin`.
 
 ## Standalone suite applications
 
-**Super Copy** is installed alongside Workshop Toolkit. Open it in the desktop application menu or run `SuperCopy`. The original `DataTransfer`, `Verify`, `Sort` and all 29 workshop menu utilities are unchanged. Super Copy shares the installation, update channel, settings root and log directory.
+**Super Copy** is installed alongside Workshop Toolkit. Open it in the desktop application menu or run `SuperCopy`. The original `DataTransfer`, `Verify`, `Sort` and the workshop diagnostic and recovery commands keep their established behavior. Super Copy shares the installation, update channel, settings root and log directory.
 
 Select multiple files and/or folders, then an existing destination. Selected folders retain their top-level names and internal structure; existing directories merge. Keep All (default) automatically chooses the next available `filename (1).ext`, `filename (2).ext`, etc. Ask provides Keep both, Keep All, Skip and Skip All for the rest of the current job. An optional SHA-256 duplicate comparison skips byte-identical name conflicts. Keep All otherwise retains identical files too. No overwrite/replace policy is offered. Directory/file structure collisions stop the job safely rather than replacing a directory. The last chosen policy, verification option, duplicate option and destination are saved when a transfer starts.
 
@@ -259,11 +259,7 @@ Whole-image carving deliberately ignores partition boundaries; partition-specifi
 
 ### Updates and repair
 
-Run `ToolsUpdate` to check your installed channel. Stable tracks `main` and accepts only stable version numbers. The updater downloads the repository into a temporary folder, displays the version and commit, and asks for confirmation before installing. Use `ToolsUpdate --channel stable` to switch from Development. Git handles any required credentials.
-
-Opening the interactive `Tools` menu checks for updates when 7 days have passed since the last successful check. The first launch checks immediately if no prior check has been recorded. If a newer version is found, the updater displays the installed and available versions and asks for explicit confirmation. Declining does not install anything. Automatic checks use existing Git credentials without prompting and time out after 15 seconds (plus up to two seconds for termination); unsuccessful attempts retry on a later menu launch after at least 24 hours. Manual `ToolsUpdate` bypasses the timer. The timestamps are stored per user in the toolkit state directory (`$XDG_STATE_HOME/linux-workshop-toolkit`, or `~/.local/state/linux-workshop-toolkit`). Use `Tools --no-update-check` or set `LWT_NO_UPDATE_CHECK=1` to skip automatic checks. Individual utilities, command listing and noninteractive menu calls do not trigger network requests.
-
-`ToolsUpdate --reinstall` allows reinstalling the advertised version. `ToolsRepair` uses a locally cached installation package to reinstall toolkit files, recreate missing links and check dependencies. Repair may still need internet access for apt or pip. Both preserve your existing toolkit Organize configuration and prompt before replacing unrelated commands.
+Use **Linux Toolkit Manager** for update checks, channel changes, selective repair and rollback. Workshop Toolkit opens the Manager from its footer. `ToolsUpdate --channel stable` switches compatible general applications to Stable and keeps the Manager available to administer them. On Stable 1.3, compatible application packages can be selected individually inside the Manager. Finish active jobs before changing versions and reopen applications afterward.
 
 ## Testing
 
@@ -281,10 +277,8 @@ Place a Bash script with an uppercase command name in `tools/`. Include a `# Des
 
 ## Uninstall
 
-From the repository run `bash uninstall.sh`. The uninstaller removes toolkit-owned links and installed program files only, preserving toolkit configuration, command backups, recovery files and shared system packages. Restore any previous commands from the printed backup location if necessary.
-
-See [CHANGELOG.md](CHANGELOG.md) for development changes.
+Use the **Remove** button in Linux Toolkit Manager or run `ToolkitManager remove APP`. Use `ToolkitManager uninstall-all` to deactivate the whole suite and remove its registered commands and desktop entries. The Manager asks for confirmation. User data, cached packages and installed system dependencies are retained.
 
 ## Release channels
 
-Stable (`main`) is the default. Beta (`beta`) and Development (`alpha`) are opt-in channels when published. Select the channel in the Workshop Toolkit footer and click Check for updates, or run `ToolsUpdate --channel stable`, `ToolsUpdate --channel beta`, or `ToolsUpdate --channel development`. Type UPDATE to confirm; declining leaves the installed channel unchanged. Explicit switches can downgrade. Close all toolkit applications and active transfers before installation. Restart after updating. Channel availability depends on publication.
+Stable (`main`), Beta (`beta`) and Development (`alpha`) are supported for general applications. A channel is usable when it has an available compatible release. Super Storage will use Storage Development (`storage-alpha`) and Storage Beta (`storage-beta`). Both are currently unavailable. The Manager keeps release selections per app, so a Storage channel change will leave the other apps on their selected versions.

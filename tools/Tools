@@ -9,7 +9,8 @@ list_tools() {
     for path in "$dir"/*; do
         [[ -f $path ]] || continue
         name=${path##*/}
-        [[ $name != Tools && $name =~ ^[A-Z][A-Za-z0-9]*$ ]] || continue
+        [[ $name != Tools && $name != ToolsUpdate && $name != ToolsRepair && $name =~ ^[A-Z][A-Za-z0-9]*$ ]] || continue
+        if [[ $name == ToolsVersion && -f $root/toolkit-release.json ]]; then continue; fi
         desc=$(sed -n "s/^# Description: //p" "$path" | head -n1)
         [[ -n $desc ]] || continue
         label=$(sed -n "s/^# Menu: //p" "$path" | head -n1)
@@ -92,10 +93,6 @@ if [[ $mode == gui || ( $mode == auto && -t 0 && -t 1 && -n ${DISPLAY:-${WAYLAND
         printf "GUI not installed. Run ToolsRepair or ToolsUpdate --reinstall.\n" >&2
         exit 1
     fi
-fi
-# Only once per interactive CLI invocation; never check in pipelines or listings.
-if [[ -t 0 && -t 1 && $skip_check == 0 && ${LWT_NO_UPDATE_CHECK:-0} != 1 && -f $dir/ToolsUpdate ]]; then
-    bash "$dir/ToolsUpdate" --auto-check || true
 fi
 while true; do
     list_tools

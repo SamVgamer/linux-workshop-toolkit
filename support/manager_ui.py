@@ -1,0 +1,197 @@
+"""GTK4 application management for the Linux Workshop Toolkit suite."""
+
+import os
+import subprocess
+import sys
+import threading
+
+from manager_catalog import APPLICATIONS, CHANNELS
+from manager_core import ENTRY_IDS, Manager
+from suite_layout import size_window
+
+
+def window_for(application, Gtk, Gdk, GLib, manager):
+    window = Gtk.ApplicationWindow(application=application, title="Linux Toolkit Manager")
+    size_window(window, Gdk, (920, 720))
+    window.set_icon_name("applications-system-symbolic")
+    header = Gtk.HeaderBar()
+    window.set_titlebar(header)
+    check = Gtk.Button(label="Check for updates")
+    update_all = Gtk.Button(label="Update All")
+    update_all.add_css_class("suggested-action")
+    header.pack_end(update_all)
+    header.pack_end(check)
+    outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    for edge in ("top", "bottom", "start", "end"):
+        getattr(outer, f"set_margin_{edge}")(16)
+    scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+    rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+    rows.add_css_class("boxed-list")
+    scroll.set_child(rows)
+    outer.append(scroll)
+    status = Gtk.Label(xalign=0, wrap=True, selectable=True)
+    status.add_css_class("dim-label")
+    progress = Gtk.Spinner()
+    footer = Gtk.Box(spacing=8)
+    footer.append(progress)
+    footer.append(status)
+    outer.append(footer)
+    window.set_child(outer)
+    busy = False
+    available = {}
+
+    def finished(message, updates=None):
+        nonlocal busy, available
+        busy = False
+        progress.stop()
+        if updates is not None:
+            available = updates
+        status.set_text(message)
+        render()
+        return False
+
+    def submit(operation, label, preview=False):
+        nonlocal busy
+        if busy:
+            return
+        busy = True
+        progress.start()
+        status.set_text(label)
+        render()
+
+        def work():
+            try:
+                result = operation()
+                if preview:
+                    message = "Updates are available." if result else "Installed apps are up to date."
+                    GLib.idle_add(finished, message, result)
+                else:
+                    message = "\n".join(manager.warnings) if manager.warnings else "Done."
+                    GLib.idle_add(finished, message, {})
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                GLib.idle_add(finished, str(error))
+        threading.Thread(target=work, name="lwt-manager-operation", daemon=True).start()
+
+    def confirm(title, description, operation, label):
+        dialog = Gtk.MessageDialog(transient_for=window, modal=True, text=title,
+                                   message_type=Gtk.MessageType.QUESTION, secondary_text=description)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Continue", Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        def reply(_dialog, response):
+            dialog.destroy()
+            if response == Gtk.ResponseType.ACCEPT:
+                submit(operation, label)
+        dialog.connect("response", reply)
+        dialog.present()
+
+    def button(parent, label, action):
+        item = Gtk.Button(label=label)
+        item.connect("clicked", lambda _button: action())
+        parent.append(item)
+        return item
+
+    def render():
+        while rows.get_first_child():
+            rows.remove(rows.get_first_child())
+        update_all.set_sensitive(not busy)
+        check.set_sensitive(not busy)
+        rows.set_sensitive(not busy)
+        try:
+            state = manager.state()
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            status.set_text(str(error))
+            return
+        for key, app in APPLICATIONS.items():
+            installed = state["apps"].get(key)
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+            for edge in ("top", "bottom", "start", "end"):
+                getattr(row, f"set_margin_{edge}")(12)
+            name = Gtk.Label(label=app.name, xalign=0)
+            name.add_css_class("heading")
+            row.append(name)
+            channel_keys = tuple(channel for channel, data in CHANNELS.items() if data[0] == app.stream)
+            summary = f'Installed {installed["version"]} · {CHANNELS[installed["channel"]][2]}' if installed else "Available to install"
+            if not app.available:
+                summary = "Unavailable · " + " / ".join(CHANNELS[channel][2] for channel in channel_keys)
+            if key in available:
+                summary += f" · {available[key]} available"
+            detail = Gtk.Label(label=summary, xalign=0, wrap=True)
+            detail.add_css_class("dim-label")
+            row.append(detail)
+            if app.available:
+                controls = Gtk.Box(spacing=6)
+                row.append(controls)
+                dropdown = Gtk.DropDown.new_from_strings([CHANNELS[channel][2] for channel in channel_keys])
+                selected = installed["channel"] if installed else state["default"]
+                dropdown.set_selected(channel_keys.index(selected) if selected in channel_keys else 0)
+                controls.append(dropdown)
+
+                def change(key=key, app=app, dropdown=dropdown, options=channel_keys, previous=installed):
+                    channel = options[dropdown.get_selected()]
+                    verb = "Update" if previous else "Install"
+                    confirm(f"{verb} {app.name}?", f"Use the {CHANNELS[channel][2]} channel. Package dependencies may require authentication.",
+                            lambda: manager.change({key: channel}), f"{verb} {app.name}…")
+
+                label = Gtk.Button(label="Update" if installed else "Install")
+                def relabel(*_, label=label, previous=installed, dropdown=dropdown, options=channel_keys):
+                    if previous:
+                        label.set_label("Update" if previous["channel"] == options[dropdown.get_selected()] else "Switch channel")
+                label.connect("clicked", lambda _button, launch=change: launch())
+                dropdown.connect("notify::selected", relabel)
+                controls.append(label)
+                if installed:
+                    button(controls, "Repair", lambda key=key, app=app: confirm(
+                        f"Repair {app.name}?", "Restore the installed version from its checked local package.",
+                        lambda: manager.restore([key]), "Repairing application…"))
+                    undo = button(controls, "Rollback", lambda key=key, app=app: confirm(
+                        f"Roll back {app.name}?", "Activate the previous compatible version with its saved channel.",
+                        lambda: manager.restore([key], rollback=True), "Rolling back application…"))
+                    undo.set_sensitive(bool(state["history"].get(key)))
+                    if key != "manager":
+                        button(controls, "Remove", lambda key=key, app=app: confirm(
+                            f"Remove {app.name}?", "Settings, logs and recovery files are kept.",
+                            lambda: manager.remove(key), "Removing application…"))
+            rows.append(row)
+
+    check.connect("clicked", lambda _button: submit(lambda: manager.change(None, apply=False), "Checking installed applications…", True))
+    update_all.connect("clicked", lambda _button: confirm("Update installed applications?",
+                       "Each application uses its saved release channel. Finish active jobs before updating.",
+                       lambda: manager.change(None), "Updating applications…"))
+    window.connect("close-request", lambda _window: busy)
+    render()
+    return window
+
+
+def main():
+    if os.getuid() == 0:
+        print("Run Linux Toolkit Manager as your normal user.", file=sys.stderr)
+        return 1
+    try:
+        import gi
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gdk, GLib, Gtk
+        if not Gtk.init_check():
+            raise RuntimeError("No graphical session is available.")
+    except (ImportError, ValueError, RuntimeError) as error:
+        print(f"Toolkit Manager: {error} Use ToolkitManager list for terminal access.", file=sys.stderr)
+        return 1
+    app = Gtk.Application(application_id=ENTRY_IDS["manager"])
+
+    def activate(application):
+        window = application.get_active_window()
+        if window is None:
+            manager = Manager(graphical=True)
+            try:
+                manager.reconcile()
+            except (OSError, ValueError) as error:
+                print(f"Toolkit Manager: {error}", file=sys.stderr)
+            window = window_for(application, Gtk, Gdk, GLib, manager)
+        window.present()
+    app.connect("activate", activate)
+    return app.run([])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

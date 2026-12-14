@@ -11,7 +11,11 @@ from urllib.parse import unquote, urlsplit
 # providers. Keep that selection on both Nautilus 4.0 and 4.1.
 from gi.repository import Gio, GLib, GObject, Nautilus
 
-ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"linux-workshop-toolkit"
+DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")
+CURRENT = DATA/"Linux-ToolKit"/"current"
+MODULAR = CURRENT/"apps"/"manager"
+PROFILE = MODULAR if MODULAR.is_dir() else None
+ROOT = PROFILE.resolve() if PROFILE else DATA/"linux-workshop-toolkit"
 if ROOT.is_absolute() and (ROOT/"support"/"desktop_context.py").is_file():
     sys.path.insert(0, str(ROOT/"support"))
     try:
@@ -26,6 +30,8 @@ else:
 
 def installed_release():
     try:
+        if PROFILE:
+            return os.readlink(CURRENT)
         return (ROOT/"VERSION").read_text().strip()
     except OSError:
         return ""
@@ -35,6 +41,9 @@ LOADED_RELEASE = installed_release()
 
 
 def available():
+    if PROFILE:
+        return context is not None and PROFILE.is_dir() and any(
+            (CURRENT/"apps"/app).is_dir() for app in context.COMMANDS)
     match = re.fullmatch(r"(\d+)\.(\d+)\.\d+(?:-alpha|-beta)?", installed_release())
     return context is not None and match is not None and tuple(map(int, match.groups())) >= (1, 2)
 
@@ -127,6 +136,9 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
             return []
         result = []
         for app in context.COMMANDS:
+            root = CURRENT/"apps"/app if PROFILE else ROOT
+            if PROFILE and not root.is_dir():
+                continue
             pref = settings.preferences(app)
             if not pref["nautilus"]:
                 continue
@@ -137,44 +149,44 @@ class WorkshopToolkitMenus(GObject.GObject, Nautilus.MenuProvider):
                 if selection:
                     actions["Copy"] = lambda app=app: context.remember(app, "copy", selection)
                     actions["Cut/Move"] = lambda app=app: context.remember(app, "move", selection)
-                    actions["Copy to…"] = lambda app=app: context.launch(ROOT, app, mode="copy", paths=selection, profile_job=True)
+                    actions["Copy to…"] = lambda app=app, root=root: context.launch(root, app, mode="copy", paths=selection, profile_job=True)
                 if destination and saved:
-                    actions["Paste here"] = lambda app=app, saved=saved, quick=pref["quick_start"]: context.launch(
-                        ROOT, app, mode=saved["mode"], selection=saved["sources"], destination=destination, quick=quick, profile_job=True)
+                    actions["Paste here"] = lambda app=app, saved=saved, quick=pref["quick_start"], root=root: context.launch(
+                        root, app, mode=saved["mode"], selection=saved["sources"], destination=destination, quick=quick, profile_job=True)
             elif app == settings.SORT:
                 saved = context.recall(app)
                 if selection:
                     actions["Select for sorting"] = lambda app=app: context.remember(app, "sort", selection)
-                    actions["Sort to…"] = lambda app=app: context.launch(
-                        ROOT, app, mode="sort", paths=selection, profile_job=True)
-                    actions["Move and Sort to…"] = lambda app=app: context.launch(
-                        ROOT, app, mode="move-sort", paths=selection, profile_job=True)
+                    actions["Sort to…"] = lambda app=app, root=root: context.launch(
+                        root, app, mode="sort", paths=selection, profile_job=True)
+                    actions["Move and Sort to…"] = lambda app=app, root=root: context.launch(
+                        root, app, mode="move-sort", paths=selection, profile_job=True)
                     actions["Select for moving and sorting"] = lambda app=app: context.remember(
                         app, "move-sort", selection)
                 if destination and saved:
                     label = "Move and Sort here" if saved["mode"] == "move-sort" else "Sort here"
-                    actions[label] = lambda app=app, saved=saved: context.launch(
-                        ROOT, app, mode=saved["mode"], selection=saved["sources"], destination=destination,
+                    actions[label] = lambda app=app, saved=saved, root=root: context.launch(
+                        root, app, mode=saved["mode"], selection=saved["sources"], destination=destination,
                         profile_job=True)
             elif selection:
                 parents = {str(Path(path).parent) for path in selection}
                 common_parent = next(iter(parents)) if len(parents) == 1 else None
                 if common_parent and common_parent != "/":
-                    actions["Compress Here"] = lambda app=app: context.launch(
-                        ROOT, app, mode="compress", paths=selection, destination=common_parent, profile_job=True)
-                actions["Compress to…"] = lambda app=app: context.launch(
-                    ROOT, app, mode="compress", paths=selection, profile_job=True, pick_destination=True)
+                    actions["Compress Here"] = lambda app=app, root=root: context.launch(
+                        root, app, mode="compress", paths=selection, destination=common_parent, profile_job=True)
+                actions["Compress to…"] = lambda app=app, root=root: context.launch(
+                    root, app, mode="compress", paths=selection, profile_job=True, pick_destination=True)
                 if extractable:
                     if len(selection) == 1 and is_archive_path(selection[0]):
-                        actions["Browse Archive"] = lambda app=app: context.launch(
-                            ROOT, app, mode="browse", paths=selection)
+                        actions["Browse Archive"] = lambda app=app, root=root: context.launch(
+                            root, app, mode="browse", paths=selection)
                     if common_parent and common_parent != "/":
-                        actions["Extract here"] = lambda app=app, parent=common_parent: context.launch(
-                            ROOT, app, mode="extract", paths=selection, destination=parent, profile_job=True)
-                    actions["Extract to…"] = lambda app=app: context.launch(
-                        ROOT, app, mode="extract", paths=selection, profile_job=True)
-            actions["Open in app"] = lambda app=app, mode=mode: context.launch(
-                ROOT, app, mode=mode, paths=selection, destination=destination if not selection else None, full_window=True)
+                        actions["Extract here"] = lambda app=app, parent=common_parent, root=root: context.launch(
+                            root, app, mode="extract", paths=selection, destination=parent, profile_job=True)
+                    actions["Extract to…"] = lambda app=app, root=root: context.launch(
+                        root, app, mode="extract", paths=selection, profile_job=True)
+            actions["Open in app"] = lambda app=app, mode=mode, root=root: context.launch(
+                root, app, mode=mode, paths=selection, destination=destination if not selection else None, full_window=True)
             menu = Nautilus.Menu()
             for label, action in actions.items():
                 menu.append_item(self.item(scope, app, label, action))

@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import threading
 import integrated_views as views
 import workflow_view as workflow_ui
 import suite_layout
@@ -26,7 +25,7 @@ ICONS = {
 GUIDED = frozenset(("DriveHealth","DriveTest","MemoryTest","AudioTest","GPUStressTest",
                     "GPUBenchmark","StorageBenchmark","MemoryBenchmark","Rescue","Recover",
                     "Sort","Mount","Unmount","Clone","DataTransfer","Verify",
-                    "MemoryInfo","ToolsUpdate","ToolsRepair"))
+                    "MemoryInfo"))
 TOOL_ICONS = {
     "BatteryHealth": "battery-symbolic", "DriveHealth": "drive-harddisk-symbolic",
     "SystemInfo": "computer-symbolic", "MemoryInfo": "computer-symbolic",
@@ -37,8 +36,6 @@ TOOL_ICONS = {
     "Sort": "folder-symbolic", "Mount": "drive-harddisk-symbolic",
     "Unmount": "media-eject-symbolic", "Clone": "edit-copy-symbolic",
     "DataTransfer": "folder-symbolic", "Verify": "emblem-ok-symbolic",
-    "ToolsUpdate": "software-update-available-symbolic",
-    "ToolsRepair": "preferences-system-symbolic", "ToolsVersion": "help-about-symbolic",
 }
 
 
@@ -94,22 +91,6 @@ def version(root=ROOT):
     return (root/"VERSION").read_text().strip()
 
 
-def check_update(root=ROOT):
-    """The existing updater owns its interval and lock. EOF prevents installation."""
-    try:
-        result=subprocess.run(["/usr/bin/bash",str(root/"tools"/"ToolsUpdate"),"--auto-check"],
-                              stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT,text=True,timeout=35)
-        match=re.search(r"(?m)^Available: ([0-9]+\.[0-9]+\.[0-9]+(?:-alpha|-beta)?)$",result.stdout)
-        if match:
-            return "Update available: "+match.group(1)
-        if result.returncode or "unavailable" in result.stdout.lower():
-            return "Automatic update check unavailable"
-    except (OSError,subprocess.SubprocessError):
-        return "Automatic update check unavailable"
-    return "Toolkit ready"
-
-
 def load_gui():
     import gi
     gi.require_version("Gtk","4.0")
@@ -135,7 +116,7 @@ def spawn_terminal(terminal,Vte,GLib,argv,callback):
 def create_window(app,gui,tools,root=ROOT,skip_check=False):
     Gtk,Vte,GLib,Gio,Gdk=gui
     installed_version=version(root)
-    state={"category":"Overview","active":False,"tool":None,"checking":False,
+    state={"category":"Overview","active":False,"tool":None,
            "restart":False,"returncode":None,"spawn_error":None,"native_page":None,
            "recent":[],"last_query":None,"close_after":False,"close_dialog":None,
            "spawn_ready":False,"cancel_pending":False,"after_setup":None}
@@ -322,16 +303,9 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     status.add_css_class("dim-label")
     footer.append(status)
     logs=Gtk.Button(label="Open logs")
-    update=Gtk.Button(label="Check for updates")
-    channel_names=("Stable","Beta","Development")
-    channel_keys=("stable","beta","development")
-    installed_channel=2 if installed_version.endswith("-alpha") else 1 if installed_version.endswith("-beta") else 0
-    channel=Gtk.DropDown.new_from_strings(channel_names)
-    channel.set_selected(installed_channel)
-    channel.set_tooltip_text("Select a release channel, then Check for updates. Installation requires confirmation.")
+    manager=Gtk.Button(label="Toolkit Manager")
     footer.append(logs)
-    footer.append(channel)
-    footer.append(update)
+    footer.append(manager)
     outer.append(footer)
     window.set_child(outer)
 
@@ -397,8 +371,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         search.set_sensitive(not busy)
         native_back.set_sensitive(not busy)
         logs.set_sensitive(not busy)
-        update.set_sensitive(not busy and not state["checking"] and not state["restart"])
-        channel.set_sensitive(not busy and not state["checking"] and not state["restart"])
+        manager.set_sensitive(not busy)
         if not busy and state["close_after"]:
             GLib.idle_add(close_if_ready)
 
@@ -431,7 +404,6 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         interrupt.set_sensitive(False)
         back.set_sensitive(True)
         logs.set_sensitive(True)
-        update.set_sensitive(not state["checking"])
         message=error or ("Command exited normally" if code==0 else f"Command exited with status {code}")
         # Exit 0 may also mean the user cancelled; it is not a diagnostic PASS.
         console_status.set_text(message)
@@ -441,8 +413,6 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             state["restart"]=True
         if state["restart"]:
             back.set_label("Restart toolkit")
-            update.set_sensitive(False)
-            channel.set_sensitive(False)
             notify("Toolkit files changed — restart before launching another utility.")
         else:
             notify(message)
@@ -466,9 +436,6 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
             leave_setup(lambda:launch(tool,force_console,extra))
             return
         if state["restart"] or state["close_after"]:
-            return
-        if state["checking"] and tool.name=="ToolsUpdate":
-            notify("An automatic update check is running.")
             return
         if not tool.path.is_file():
             notify("Tool is missing. Use ToolsRepair or reinstall.")
@@ -516,7 +483,6 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         console_status.set_text("Starting "+tool.name+"…")
         back.set_sensitive(False)
         interrupt.set_sensitive(False)
-        update.set_sensitive(False)
         logs.set_sensitive(False)
         stack.set_visible_child_name("console")
         notify(tool.label+(" — preparing" if tool.name in GUIDED else " — running"))
@@ -673,10 +639,12 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         except (OSError,ValueError,GLib.Error) as error:
             notify("Could not open logs: "+str(error))
 
-    def request_update(_button):
-        tool=next((t for t in tools if t.name=="ToolsUpdate"),None)
-        if tool:
-            launch(tool,extra=("--channel",channel_keys[channel.get_selected()]))
+    def open_manager(_button):
+        target = Path.home()/".local/bin/ToolkitManager"
+        try:
+            subprocess.Popen([str(target)], start_new_session=True)
+        except OSError as error:
+            notify("Could not open Toolkit Manager: "+str(error))
 
     def cancel_command(_):
         if not state["active"]:
@@ -722,9 +690,8 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
         if state["close_dialog"] is not None:
             state["close_dialog"].present()
             return True
-        is_management=state["tool"] is not None and state["tool"].name in ("ToolsUpdate","ToolsRepair")
         is_info=stack.get_visible_child_name()=="native" and state["tool"].name not in ("CPUStressTest","CPUBenchmark","ScreenTest")
-        wait_only=is_management or is_info
+        wait_only=is_info
         dialog=Gtk.MessageDialog(transient_for=window,modal=True,
                                  message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.NONE,
                                  text="Close Workshop Toolkit?")
@@ -773,7 +740,7 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     workflow_scroll.connect("notify::visible",lambda *_:resize_console(terminal_expander))
     resize_console(terminal_expander)
     logs.connect("clicked",open_logs)
-    update.connect("clicked",request_update)
+    manager.connect("clicked",open_manager)
     sidebar.connect("row-selected",category_selected)
     search.connect("search-changed",search_changed)
     window.connect("close-request",close_requested)
@@ -781,25 +748,11 @@ def create_window(app,gui,tools,root=ROOT,skip_check=False):
     stack.set_visible_child_name("browse")
     render()
 
-    if not skip_check and os.environ.get("LWT_NO_UPDATE_CHECK")!="1" and any(t.name=="ToolsUpdate" for t in tools):
-        state["checking"]=True
-        update.set_sensitive(False)
-        notify("Checking for updates…")
-        def done(message):
-            state["checking"]=False
-            if not state["active"] and not state["restart"]:
-                update.set_sensitive(True)
-                notify(message)
-            return False
-        def worker():
-            GLib.idle_add(done,check_update(root))
-        threading.Thread(target=worker,daemon=True,name="lwt-update-check").start()
-
     # Expose only the UI controller to the integration tests; no test command
     # is installed or callable from the public launcher.
     return window,{"state":state,"launch":launch,"terminal":terminal,"search":search,
                    "sidebar":sidebar,"rows":rows,"flow":flow,"stack":stack,
-                   "back":back,"native_back":native_back,"update":update,"render":render,
+                   "back":back,"native_back":native_back,"manager":manager,"render":render,
                    "workflow":workflow,"interrupt":interrupt,"workflow_actions":workflow_actions,
                    "workflow_scroll":workflow_scroll,"terminal_expander":terminal_expander,
                    "close_requested":close_requested}

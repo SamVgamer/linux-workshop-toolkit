@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0-alpha (development)
+
+- Add Linux Toolkit Manager for selective installation, updates, repair, removal, Update All and rollback.
+- Install applications in versioned directories inside `Linux-ToolKit`. Activate a prepared set of versions together and preserve existing user preferences, logs and recovery data.
+- Keep existing terminal commands and update Files integration to follow the active per-app versions.
+- Register independent Storage Development and Storage Beta release streams as unavailable. Super Storage will ship separately.
+
 ## 1.3.0 (stable)
 
 - Add standalone Super Recovery with guided drive imaging through Rescue and automatic handoff of the completed image and mapfile.

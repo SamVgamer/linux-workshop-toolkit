@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check Bash and Python syntax
         run: |
-          for f in install.sh uninstall.sh tools/* assets/gui-bin/* tests/smoke.sh; do bash -n "$f" || exit 1; done
+          for f in install.sh uninstall.sh tools/* manager-bin/* assets/gui-bin/* tests/smoke.sh; do bash -n "$f" || exit 1; done
           python3 -m py_compile support/*.py assets/lwt_nautilus.py tests/test_*.py
       - name: Test drive and battery health classifications
         run: |
@@ -21,6 +21,12 @@ jobs:
           python3 tests/test_battery_health.py
       - name: Test periodic update checks without network
         run: python3 tests/test_update_check.py
+      - name: Test modular installation, migrations, channel isolation and rollback
+        run: |
+          git fetch --depth 1 origin 8279555b513113391845f4897a03e4c5c8ee08b0
+          mkdir "$RUNNER_TEMP/lwt-stable"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-stable"
+          LWT_LEGACY_CHECKOUT="$RUNNER_TEMP/lwt-stable" python3 tests/test_toolkit_manager.py
       - name: Test hardware information and category navigation
         run: |
           python3 tests/test_hardware_info.py
@@ -54,6 +60,8 @@ jobs:
           sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-vte-3.91 xvfb xauth dbus-x11
           dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_launcher.py
+      - name: Open Linux Toolkit Manager in GTK4
+        run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_toolkit_manager.py ManagerGtkTests
       - name: Review a Super Recovery job in the standalone GTK app
         run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_recovery.py RecoveryGtkTests
       - name: Test Super Copy engine, desktop registration and standalone GTK workflow
