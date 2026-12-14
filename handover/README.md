@@ -8,6 +8,10 @@ Updated: 2026-12-14 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage — approved scope, 2026-12-15
+
+- Read [SUPER_STORAGE.md](SUPER_STORAGE.md) for the full approved product scope, provisional milestones and safety acceptance gates. Continue the existing prototype below. Stable Manager 1.4.0 is the baseline; do not change general publication streams. No new functional changes in this documentation checkpoint.
+
 ## Super Storage — read-only discovery checkpoint
 
 - Branch `development/super-storage` starts from Stable 1.4.0. The prototype lives in `super-storage/`. It reads the working kernel's block-device view with `lsblk` as the current user and returns device trees, filesystem metadata and mount locations.
