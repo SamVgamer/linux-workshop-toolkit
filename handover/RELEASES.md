@@ -17,6 +17,10 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
+## Super Storage — complete scope approved 2026-12-15
+
+See [SUPER_STORAGE.md](SUPER_STORAGE.md) for authoritative full scope: unrestricted safe custom layouts and drive-aware recommendations, interactive analyser, volume/shared folder management, SMB/NFS, storage-only users/groups, permissions and portable sharing configuration, maintenance, recovery and acceleration. Existing read-only prototype is the starting point. Milestones provisional; full implementation not complete.
+
 ## Super Storage — separate long-term stream (agreed direction)
 
 - Free/open-source Linux storage manager for personal two-drive mirrors through large multi-pool arrays. Start with read-only discovery, mdadm RAID and OpenZFS; ext4/Btrfs/XFS on traditional arrays. Native Btrfs management later; exclude unsafe native RAID5/6 creation; LVM later.
