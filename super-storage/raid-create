@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import struct
 import subprocess
@@ -141,10 +142,13 @@ def repair(plan):
         verify_descriptor(disk_fd, disk)
         check_blank(path, disk)
         resolve_repair(plan, scan())
-        with os.fdopen(os.open(array.uuid_alias, DEVICE_FLAGS), "rb", buffering=0) as target:
+        target_path = Path(array.uuid_alias).resolve(strict=True)
+        if target_path != Path(array.device) or not re.fullmatch(r"/dev/md[0-9]+", str(target_path)):
+            raise ValueError("The RAID UUID no longer resolves to the selected array.")
+        with os.fdopen(os.open(target_path, DEVICE_FLAGS | os.O_NOFOLLOW), "rb", buffering=0) as target:
             verify_block(target.fileno(), array.device_number, array.disk_sequence, array.device)
         check_blank(path, disk)
-        result = subprocess.run(["/usr/sbin/mdadm", "--manage", array.uuid_alias, "--add-spare", str(path)],
+        result = subprocess.run(["/usr/sbin/mdadm", "--manage", str(target_path), "--add-spare", str(path)],
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                 env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"})
         if result.returncode:

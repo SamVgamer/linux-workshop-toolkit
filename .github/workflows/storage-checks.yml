@@ -120,19 +120,25 @@ jobs:
           sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y --no-install-recommends zfsutils-linux
           sudo modprobe zfs
+          sudo udevadm settle
           fixture="$(mktemp -d)"
           pool="lwt_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           trap 'if [[ ${created:-0} == 1 ]]; then sudo zpool destroy "$pool" || true; fi; rm -rf -- "$fixture"' EXIT
           truncate -s 128M "$fixture/left.img" "$fixture/right.img"
           sudo zpool create -o cachefile=none -O mountpoint=none -O canmount=off "$pool" mirror "$fixture/left.img" "$fixture/right.img"
           created=1
+          sudo udevadm settle
           PYTHONPATH=super-storage python3 - "$pool" "$fixture" <<'PY'
           from pathlib import Path
+          import subprocess
           import sys
           from backends import imported_pools
 
           name, directory = sys.argv[1:]
-          pool = next(pool for pool in imported_pools() if pool.name == name)
+          try:
+              pool = next(pool for pool in imported_pools() if pool.name == name)
+          except subprocess.CalledProcessError as error:
+              raise SystemExit(error.stderr)
           assert pool.health == "ONLINE", pool
           assert pool.size > 0 and pool.allocated + pool.free == pool.size, pool
           assert pool.status is not None, pool

@@ -439,7 +439,7 @@ def query_zpool(*arguments):
         capture_output=True, text=True, timeout=8,
     )
     if result.returncode:
-        raise subprocess.CalledProcessError(result.returncode, result.args)
+        raise subprocess.CalledProcessError(result.returncode, result.args, stderr=result.stderr)
     return result.stdout
 
 
