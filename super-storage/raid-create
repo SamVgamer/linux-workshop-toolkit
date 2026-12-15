@@ -15,10 +15,11 @@ import sys
 
 sys.path.insert(0, "/usr/lib/super-storage")
 from backends import (
-    CREATE_LEVELS, deletion_blocker, deletion_members, disk_sequence, filesystem_creation_blocker,
+    CREATE_LEVELS, ZFS_LEVELS, ZPOOL, deletion_blocker, deletion_members, disk_sequence, filesystem_creation_blocker,
     boot_mount_path, filesystem_action, raid_candidates, raid_layouts, raid_member_identity,
     read_signatures, repair_blocker, repair_candidates, repair_identity, scan, valid_array_name,
-    sysfs_value, valid_filesystem_label, volumes, walk,
+    sysfs_value, valid_filesystem_label, valid_pool_name, volumes, walk,
+    zfs_candidates, zfs_disk_alias, zfs_layouts,
 )
 
 DEVICE_FLAGS = os.O_RDONLY | os.O_CLOEXEC
@@ -61,18 +62,26 @@ def check_blank(path, disk):
 
 
 def resolve_members(plan, snapshot):
-    if (not isinstance(plan, dict) or plan.get("schema") != 1
-            or not valid_array_name(plan.get("name")) or plan.get("confirmation") != f"CREATE {plan['name']}"
-            or not isinstance(plan.get("layout"), str) or plan["layout"] not in CREATE_LEVELS):
-        raise ValueError("Invalid array name, layout or confirmation.")
+    if not isinstance(plan, dict) or plan.get("schema") not in (1, 5):
+        raise ValueError("Invalid storage creation plan.")
+    zfs = plan["schema"] == 5
+    levels, layouts, candidates = ((ZFS_LEVELS, zfs_layouts, zfs_candidates) if zfs
+                                   else (CREATE_LEVELS, raid_layouts, raid_candidates))
+    name = plan.get("name")
+    valid_name = valid_pool_name(name) if zfs else valid_array_name(name)
+    confirmation = f"CREATE POOL {name}" if zfs else f"CREATE {name}"
+    if (not valid_name or plan.get("confirmation") != confirmation
+            or not isinstance(plan.get("layout"), str) or plan["layout"] not in levels):
+        raise ValueError("Invalid name, layout or confirmation.")
     identities = plan.get("members")
-    if (not isinstance(identities, list) or len(identities) < 2
+    required = 1 if zfs else 2
+    if (not isinstance(identities, list) or len(identities) < required
             or any(not isinstance(item, list) or len(item) != 7 or not isinstance(item[1], str)
                    for item in identities)):
-        raise ValueError("Select at least two drives.")
+        raise ValueError("Select at least one drive." if zfs else "Select at least two drives.")
     if len({item[1] for item in identities}) != len(identities):
         raise ValueError("Duplicate drives cannot be used to create an array.")
-    available = {disk.major_minor: (disk, reason) for disk, reason in raid_candidates(snapshot)}
+    available = {disk.major_minor: (disk, reason) for disk, reason in candidates(snapshot)}
     members = []
     for identity in identities:
         disk, reason = available.get(identity[1], (None, None))
@@ -81,7 +90,7 @@ def resolve_members(plan, snapshot):
         if reason:
             raise ValueError(f"{disk.path}: {reason}.")
         members.append(disk)
-    if plan["layout"] not in {layout.name for layout in raid_layouts(disk.size_bytes for disk in members)}:
+    if plan["layout"] not in {layout.name for layout in layouts(disk.size_bytes for disk in members)}:
         raise ValueError("This drive count does not support the selected layout.")
     return tuple(members)
 
@@ -117,6 +126,56 @@ def create(plan):
         if result.returncode:
             raise OSError((result.stderr.strip() or "mdadm could not create the array.") +
                           " Refresh the array list before retrying. Check for partially created metadata.")
+
+
+def zpool_create_command(name, layout, paths, *, dry_run=False):
+    command = [str(ZPOOL), "create"]
+    if dry_run:
+        command.append("-n")
+    command.extend(("-m", "none", "-O", "canmount=off", name))
+    level = ZFS_LEVELS[layout]
+    if level:
+        command.append(level)
+    command.extend(map(str, paths))
+    return command
+
+
+def create_pool(plan):
+    if not ZPOOL.is_file():
+        raise ValueError("Install the OpenZFS tools from Storage Manager.")
+    with ExitStack() as stack:
+        lock_operation(stack)
+        members = resolve_members(plan, scan(include_pools=False))
+        opened = []
+        for disk in members:
+            alias = Path(zfs_disk_alias(disk))
+            if not alias.is_symlink() or alias.resolve(strict=True) != Path(disk.path):
+                raise ValueError(f"The persistent link for {disk.path} no longer identifies the selected drive.")
+            fd = os.open(alias, DEVICE_FLAGS)
+            stack.callback(os.close, fd)
+            opened.append((fd, alias, disk))
+
+        def check_drives():
+            resolve_members(plan, scan(include_pools=False))
+            for fd, alias, disk in opened:
+                verify_descriptor(fd, disk)
+                if alias.resolve(strict=True) != Path(disk.path) or disk_sequence(disk) != disk.disk_sequence:
+                    raise ValueError(f"{disk.path} changed during the pool checks.")
+                check_blank(alias, disk)
+
+        for dry_run in (True, False):
+            check_drives()
+            result = subprocess.run(
+                zpool_create_command(plan["name"], plan["layout"], [alias for _, alias, _ in opened],
+                                     dry_run=dry_run),
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
+                env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
+            )
+            if result.returncode:
+                message = result.stderr.strip() or "OpenZFS could not create the pool."
+                if not dry_run:
+                    message += " Refresh and inspect the pool and drive signatures before retrying."
+                raise OSError(message)
 
 
 def resolve_repair(plan, snapshot):
@@ -336,6 +395,8 @@ def main():
         format_filesystem(plan, int(os.environ["PKEXEC_UID"]))
     elif plan.get("schema") == 4:
         delete(plan)
+    elif plan.get("schema") == 5:
+        create_pool(plan)
     else:
         create(plan)
 

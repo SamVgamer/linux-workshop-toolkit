@@ -17,6 +17,9 @@ from inventory import BlockDevice, discover
 
 BOOT_MOUNTS = frozenset(("/", "/boot", "/boot/efi", "/efi", "/usr"))
 CREATE_LEVELS = {"RAID0 · stripe": "raid0", "RAID1 · mirror": "raid1", "RAID10 · two near copies": "raid10"}
+ZFS_LEVELS = {"Single disk": None, "Stripe": None, "Mirror": "mirror",
+              "RAIDZ1": "raidz1", "RAIDZ2": "raidz2", "RAIDZ3": "raidz3"}
+ZPOOL = Path("/usr/sbin/zpool")
 CREATE_HELPER = Path("/usr/lib/super-storage/create-array")
 MD_UUID_ALIAS = re.compile(r"/dev/disk/by-id/md-uuid-[a-fA-F0-9:]{32,40}")
 
@@ -76,6 +79,27 @@ def create_array(selected, layout, name, confirmation):
     submit_array_plan({"schema": 1, "layout": layout, "name": name, "confirmation": confirmation,
                        "members": [raid_member_identity(device) for device in selected]})
     return f"Created /dev/md/{name}. Refresh the array list to review its state."
+
+
+def valid_pool_name(name):
+    return (isinstance(name, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,254}", name) is not None
+            and not re.match(r"^(?:mirror|raidz|draid|spare|log|cache|special|dedup|replacing|c[0-9])",
+                             name, re.IGNORECASE))
+
+
+def zfs_creation_available():
+    return ZPOOL.is_file() and helper_at_least("0.5.0~alpha")
+
+
+def create_zfs_pool(selected, layout, name, confirmation):
+    if (not valid_pool_name(name) or confirmation != f"CREATE POOL {name}"
+            or layout not in ZFS_LEVELS):
+        raise ValueError("Pool name, layout or confirmation is invalid.")
+    if not zfs_creation_available():
+        raise ValueError("Install OpenZFS tools and update the storage helper in Storage Manager.")
+    submit_array_plan({"schema": 5, "layout": layout, "name": name, "confirmation": confirmation,
+                       "members": [raid_member_identity(device) for device in selected]})
+    return f"Created ZFS pool {name}."
 
 
 @dataclass(frozen=True)
@@ -192,6 +216,21 @@ def raid_candidates(snapshot):
             reason = "Stable drive identity missing or ambiguous"
         else:
             reason = None
+        yield device, reason
+
+
+def zfs_disk_alias(device):
+    aliases = [entry for entry in device.stable_paths
+               if Path(entry).parent == Path("/dev/disk/by-id")]
+    if not aliases:
+        return None
+    return min(aliases, key=lambda path: (not Path(path).name.startswith("wwn-"), path))
+
+
+def zfs_candidates(snapshot):
+    for device, reason in raid_candidates(snapshot):
+        if not reason and not zfs_disk_alias(device):
+            reason = "No stable /dev/disk/by-id link for OpenZFS."
         yield device, reason
 
 
@@ -327,6 +366,24 @@ def raid_layouts(sizes):
     layouts.append(("RAID0 · stripe", member_bytes, 0))
     return tuple(RaidLayout(name, usable, failures, member_bytes - usable, unused_bytes)
                  for name, usable, failures in layouts)
+
+
+def zfs_layouts(sizes):
+    sizes = tuple(sizes)
+    if not sizes or any(type(size) is not int or size <= 0 for size in sizes):
+        return ()
+    raw = sum(sizes)
+    count = len(sizes)
+    if count == 1:
+        return (RaidLayout("Single disk", raw, 0, 0, 0),)
+    smallest = min(sizes)
+    equal_size = count * smallest
+    unused = raw - equal_size
+    layouts = [RaidLayout("Mirror", smallest, count - 1, equal_size - smallest, unused)]
+    layouts.extend(RaidLayout(f"RAIDZ{parity}", (count - parity) * smallest, parity, parity * smallest, unused)
+                   for parity in range(1, min(count, 4)))
+    layouts.append(RaidLayout("Stripe", raw, 0, 0, 0))
+    return tuple(layouts)
 
 
 def walk(devices):
@@ -553,7 +610,7 @@ def parse_pool_status(output):
 
 def query_zpool(*arguments):
     result = subprocess.run(
-        ["/usr/sbin/zpool", *arguments],
+        [str(ZPOOL), *arguments],
         env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
         capture_output=True, text=True, timeout=8,
     )
@@ -845,7 +902,20 @@ def raid_preflight(selected, layout, *, load=scan, probe=probe_signatures):
         raise ValueError("Select at least two distinct drives.")
     if layout not in {item.name for item in raid_layouts(disk.size_bytes for disk in selected)}:
         raise ValueError("The selected RAID layout needs a different set of drives.")
-    fresh = {disk.major_minor: (disk, reason) for disk, reason in raid_candidates(load())}
+    return drive_preflight(selected, load=load, probe=probe, candidates=raid_candidates)
+
+
+def zfs_preflight(selected, layout, *, load=scan, probe=probe_signatures):
+    selected = tuple(selected)
+    if len({disk.major_minor for disk in selected}) != len(selected):
+        raise ValueError("Select distinct drives.")
+    if layout not in {item.name for item in zfs_layouts(disk.size_bytes for disk in selected)}:
+        raise ValueError("The selected ZFS layout needs a different set of drives.")
+    return drive_preflight(selected, load=load, probe=probe, candidates=zfs_candidates)
+
+
+def drive_preflight(selected, *, load, probe, candidates):
+    fresh = {disk.major_minor: (disk, reason) for disk, reason in candidates(load())}
     findings = []
     for planned in selected:
         current, reason = fresh.get(planned.major_minor, (None, None))

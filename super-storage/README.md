@@ -1,6 +1,6 @@
-# Super Storage 0.4.4-alpha
+# Super Storage 0.5.0-alpha
 
-GTK storage management for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. The **Dashboard** opens first and shows existing RAID arrays and imported ZFS pools together. **Array Creation** groups the RAID planner and the future ZFS pool workflow. **Volume Management** provides filesystem controls, **Shared Folders** is reserved for a future release, and **Devices** shows the hardware inventory.
+GTK storage management for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. The **Dashboard** opens first and shows existing RAID arrays and imported ZFS pools together. **Array Creation** groups the RAID and ZFS planners. **Volume Management** provides filesystem controls, **Shared Folders** is reserved for a future release, and **Devices** shows the hardware inventory.
 
 Under **Array Creation → RAID**, select drives to compare mirrors, stripes, parity arrays and RAID10 with two near copies. The comparison shows estimated capacity and drive-failure tolerance for each layout. Expand **Excluded drives** to see why drives with observed boot roles, mounts, storage metadata or uncertain identities are unavailable. Estimates use equal-sized members based on the smallest selected drive and exclude array and filesystem overhead. See the creation steps below for supported layouts.
 
@@ -62,8 +62,12 @@ SuperStorage --inventory
 
 The dashboard runs without elevation. The installer can request authentication for GTK and other distro dependencies. OpenZFS discovery requires the ZFS kernel module and the distribution’s tools. If root backing storage, stable identity, or an optional backend cannot be observed, the dashboard reports the missing information. A major/minor number is specific to the running system and may change after reboot.
 
-## Inspect OpenZFS pools
+## Create and inspect OpenZFS pools
 
-Use **Storage Manager → OpenZFS tools → Install** if the distribution’s tools are missing. Open the **Dashboard** in Super Storage and refresh. Imported pools show health and pool-level allocated and free capacity. Expand **Pool details** for the GUID, scrub or resilver status, vdev groups, member paths and error counts when available. Pool capacity describes allocation by ZFS. Dataset quotas and available space can differ. This first OpenZFS release inspects already imported pools.
+Install **OpenZFS tools** and update the **RAID helper** in Storage Manager. Open **Array Creation → ZFS** to choose drives and compare capacity. Supported layouts include a single disk, stripe, mirror and RAIDZ1 through RAIDZ3. Estimates exclude ZFS overhead. Preflight checks identity and known signatures without writing to the drives.
+
+After a clean preflight, review the member drives and the selected layout, name the pool and type `I AGREE`. Creation can overwrite data on the selected drives. The helper repeats the drive checks and runs OpenZFS's dry run before creating the pool. The root dataset starts unmounted. Dataset and import controls are future work.
+
+Use **Storage Manager → OpenZFS tools → Install** if the distribution’s tools are missing. Open the **Dashboard** in Super Storage and refresh. Imported pools show health and pool-level allocated and free capacity. Expand **Pool details** for the GUID, scrub or resilver status, vdev groups, member paths and error counts when available. Pool capacity describes allocation by ZFS. Dataset quotas and available space can differ.
 
 This milestone is read-only. Pool assembly, import, repair, storage creation and mount or permission changes are later milestones. See [the scope and roadmap](../handover/SUPER_STORAGE.md#provisional-roadmap).

@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.5.0-alpha (Storage Development)
+
+- Compare and create single-disk, striped, mirrored and RAIDZ pools in the ZFS planner.
+- Check persistent disk identities, signatures and the OpenZFS dry run before creation.
+
 ## Super Storage 0.4.4-alpha (Storage Development)
 
 - Open to a Dashboard with existing RAID arrays, imported ZFS pools, health and capacity.

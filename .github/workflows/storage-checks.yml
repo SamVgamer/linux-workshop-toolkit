@@ -152,3 +152,10 @@ jobs:
               assert (member.depth, member.state, member.counters) == (1, "ONLINE", (0, 0, 0)), member
           print("Imported pool capacity, mirror topology and member health verified.")
           PY
+      - name: Create OpenZFS pool layouts using the packaged storage helper
+        run: |
+          sudo apt-get install -y --no-install-recommends mdadm e2fsprogs udisks2 python3-gi
+          sudo modprobe loop
+          bash super-storage/build-raid-helper.sh "$RUNNER_TEMP/storage-package"
+          sudo dpkg -i "$RUNNER_TEMP"/storage-package/*_all.deb
+          LWT_DISPOSABLE_STORAGE_VM=1 bash tests/storage-zfs-creation-integration.sh

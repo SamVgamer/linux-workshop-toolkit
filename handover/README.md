@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.5.0-alpha — ZFS pool creation
+
+- ZFS uses the shared planner for drive eligibility, capacity estimates, read-only preflight and explicit confirmation. The root helper uses stable by-id links, repeats boot and signature checks and runs the OpenZFS dry run before creating the pool.
+- Initial layouts are single disk, stripe, mirror, RAIDZ1, RAIDZ2 and RAIDZ3. The root dataset starts unmounted. Import and dataset management are the next OpenZFS checkpoints.
+- Hosted CI uses disposable loop-backed devices for packaged-helper creation and checks online inventory. Physical-disk testing remains a follow-up.
+
 ## Super Storage 0.4.4-alpha — storage navigation
 
 - Set Dashboard as the first page and show existing RAID arrays and imported ZFS pools there. RAID health, rebuild progress and array actions are available on Dashboard.

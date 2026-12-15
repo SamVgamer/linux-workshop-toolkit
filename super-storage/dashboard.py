@@ -12,11 +12,13 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from backends import (
-    CREATE_LEVELS, create_array, create_filesystem, creation_available, dashboard_scan, delete_array,
+    CREATE_LEVELS, ZFS_LEVELS, create_array, create_filesystem, create_zfs_pool, creation_available, dashboard_scan,
+    delete_array,
     deletion_blocker, deletion_members, device_view_roots,
     boot_mount_path, filesystem_action, filesystem_creation_blocker, helper_at_least, mount_blocker, raid_candidates,
     raid_layouts, raid_preflight, repair_blocker, repair_candidates, replace_raid_member,
-    replacement_available, valid_array_name, valid_filesystem_label, volumes, walk,
+    replacement_available, valid_array_name, valid_filesystem_label, valid_pool_name, volumes, walk,
+    zfs_candidates, zfs_creation_available, zfs_layouts, zfs_preflight,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,10 +119,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
     creation_page.append(creation)
     planner_body = page_body()
     creation.add_titled(scroll(planner_body), "raid", "RAID")
-    zfs_page = page_body()
-    zfs_page.append(Gtk.Label(label="ZFS pool creation is coming. Imported pools appear on the Dashboard.",
-                              xalign=0, wrap=True, css_classes=["dim-label"]))
-    creation.add_titled(scroll(zfs_page), "zfs", "ZFS")
+    zfs_planner = page_body()
+    creation.add_titled(scroll(zfs_planner), "zfs", "ZFS")
     stack.add_titled(creation_page, "creation", "Array Creation")
 
     volume_page = page_body()
@@ -375,7 +375,13 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         if not roots:
             row("devices", "No block devices reported" if full_inventory else "No drives reported")
 
-    def refresh_planner(snapshot):
+    def refresh_planner(snapshot, planner_body, *, zfs=False):
+        noun = "pool" if zfs else "array"
+        (levels, layouts_for, candidates, check_drives, create_storage, helper_ready, valid_name) = (
+            (ZFS_LEVELS, zfs_layouts, zfs_candidates, zfs_preflight,
+             create_zfs_pool, zfs_creation_available, valid_pool_name) if zfs
+            else (CREATE_LEVELS, raid_layouts, raid_candidates, review, create, can_create, valid_array_name)
+        )
         while (child := planner_body.get_first_child()) is not None:
             planner_body.remove(child)
         selected = Gtk.Label(xalign=1, css_classes=["dim-label"])
@@ -408,7 +414,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
 
         hint = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
         preflight = Gtk.Button(label="Run preflight", halign=Gtk.Align.START, sensitive=False)
-        create_button = Gtk.Button(label="Create array…", halign=Gtk.Align.START, visible=False, sensitive=False)
+        create_button = Gtk.Button(label=f"Create {noun}…", halign=Gtk.Align.START, visible=False, sensitive=False)
         create_hint = Gtk.Label(xalign=0, wrap=True, visible=False, css_classes=["dim-label"])
         helper_link = Gtk.LinkButton(
             uri="https://github.com/SamVgamer/linux-workshop-toolkit/blob/storage-alpha/super-storage/README.md#install-the-raid-helper",
@@ -421,14 +427,16 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         layouts = ()
 
         def creation_status(layout, *, ready=False, checking=False):
-            supported = layout in CREATE_LEVELS
-            helper_ready = supported and can_create()
+            supported = layout in levels
+            available_tools = supported and helper_ready()
             create_button.set_visible(supported)
-            create_button.set_sensitive(helper_ready and ready)
-            helper_link.set_visible(supported and not helper_ready)
-            create_hint.set_visible(supported and (not helper_ready or not (ready or checking)))
-            create_hint.set_text("The RAID helper package is required for array creation." if not helper_ready
-                                 else "Complete a successful preflight to enable array creation.")
+            create_button.set_sensitive(available_tools and ready)
+            helper_link.set_visible(supported and not available_tools)
+            create_hint.set_visible(supported and (not available_tools or not (ready or checking)))
+            missing = ("Install OpenZFS tools and update the RAID helper in Storage Manager." if zfs
+                       else "The RAID helper package is required for array creation.")
+            create_hint.set_text(missing if not available_tools
+                                 else f"Complete a successful preflight to enable {noun} creation.")
 
         def layout_selected(_list, row):
             layout = layouts[row.get_index()].name if row is not None else None
@@ -443,7 +451,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             previous = layouts[old_row.get_index()].name if old_row is not None else None
             sizes = [disk.size_bytes for check, disk in options if check.get_active()]
             selected.set_text(f"{len(sizes)} selected")
-            layouts = raid_layouts(sizes)
+            layouts = layouts_for(sizes)
             report.set_visible(False)
             estimates.set_visible(bool(layouts))
             legend.set_visible(bool(layouts))
@@ -466,7 +474,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
 
         def check_selection(_button):
             row = estimates.get_selected_row()
-            if row is None:
+            if row is None or not refresh.get_sensitive():
                 return
             layout = layouts[row.get_index()].name
             planned = tuple(disk for check, disk in options if check.get_active())
@@ -490,7 +498,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             def worker():
                 ready = False
                 try:
-                    checks = review(planned, layout)
+                    checks = check_drives(planned, layout)
                     ready = bool(checks) and all(ok for _, ok, _ in checks)
                     summary = "read-only preflight complete" if ready else "preflight blocked"
                     message = "\n".join([f"{layout.split()[0]} {summary}",
@@ -502,14 +510,15 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             threading.Thread(target=worker, name="super-storage-raid-preflight", daemon=True).start()
 
         def confirm_creation(_button):
-            if not create_button.get_sensitive() or creating:
+            if not create_button.get_sensitive() or creating or not refresh.get_sensitive():
                 return
             layout = layouts[estimates.get_selected_row().get_index()].name
             planned = tuple(disk for check, disk in options if check.get_active())
-            dialog = Gtk.Dialog(title=f"Create {layout.split()[0]} array", transient_for=window, modal=True)
+            title = "Create ZFS pool" if zfs else f"Create {layout.split()[0]} array"
+            dialog = Gtk.Dialog(title=title, transient_for=window, modal=True)
             dialog.set_default_size(500, -1)
             dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-            accept = dialog.add_button("Create array", Gtk.ResponseType.ACCEPT)
+            accept = dialog.add_button(f"Create {noun}", Gtk.ResponseType.ACCEPT)
             dialog.set_default_response(Gtk.ResponseType.CANCEL)
             accept.add_css_class("destructive-action")
             accept.set_sensitive(False)
@@ -521,21 +530,21 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
                                for disk in planned)
             content.append(Gtk.Label(label=f"Creating {layout} can overwrite data on these drives.\n\n{drives}",
                                      wrap=True, xalign=0))
-            name = Gtk.Entry(placeholder_text="Array name", max_length=24)
+            name = Gtk.Entry(placeholder_text="Pool name" if zfs else "Array name", max_length=255 if zfs else 24)
             phrase = Gtk.Entry(placeholder_text="Type I AGREE to confirm")
             content.append(name)
             content.append(phrase)
 
             def check_phrase(_entry):
-                accept.set_sensitive(valid_array_name(name.get_text()) and agreed(phrase))
+                accept.set_sensitive(valid_name(name.get_text()) and agreed(phrase))
 
             name.connect("changed", check_phrase)
             phrase.connect("changed", check_phrase)
 
             def respond(_dialog, response):
                 nonlocal creating
-                array_name = name.get_text()
-                confirmation = f"CREATE {array_name}"
+                storage_name = name.get_text()
+                confirmation = f"CREATE POOL {storage_name}" if zfs else f"CREATE {storage_name}"
                 confirmed = response == Gtk.ResponseType.ACCEPT and accept.get_sensitive()
                 dialog.destroy()
                 if not confirmed:
@@ -546,7 +555,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
                 estimates.set_sensitive(False)
                 preflight.set_sensitive(False)
                 refresh.set_sensitive(False)
-                report.set_text(f"Creating {layout.split()[0]} array…")
+                report.set_text(f"Creating ZFS pool {storage_name}…" if zfs
+                                else f"Creating {layout.split()[0]} array…")
                 report.set_visible(True)
 
                 def finish(message, success):
@@ -554,6 +564,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
                     creating = False
                     if success:
                         creation_notice = message
+                        if zfs:
+                            stack.set_visible_child_name("dashboard")
                         rescan(refresh)
                     else:
                         report.set_text(message)
@@ -566,7 +578,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
 
                 def worker():
                     try:
-                        message = create(planned, layout, array_name, confirmation)
+                        message = create_storage(planned, layout, storage_name, confirmation)
                     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
                         GLib.idle_add(finish, str(error), False)
                     else:
@@ -578,7 +590,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             dialog.present()
 
         excluded_count = 0
-        for device, reason in raid_candidates(snapshot):
+        for device, reason in candidates(snapshot):
             name = f"{device.model} ({device.path})" if device.model else device.path
             if reason:
                 excluded_count += 1
@@ -596,12 +608,12 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             excluded.set_child(unavailable)
             planner_body.append(excluded)
         planner_body.append(Gtk.Label(label="Layout estimates", xalign=0, margin_top=8, css_classes=["heading"]))
-        hint.set_text("Select at least two drives to compare layouts." if options
-                      else "No drives available for planning.")
+        selection_hint = "Select drives to compare ZFS layouts." if zfs else "Select at least two drives to compare layouts."
+        hint.set_text(selection_hint if options else "No drives available for planning.")
         planner_body.append(hint)
         planner_body.append(estimates)
         planner_body.append(legend)
-        if len(options) >= 2:
+        if len(options) >= (1 if zfs else 2):
             planner_body.append(preflight)
             planner_body.append(report)
             planner_body.append(create_button)
@@ -611,8 +623,9 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             create_button.connect("clicked", confirm_creation)
             estimates.connect("row-selected", layout_selected)
         planner_body.append(Gtk.Label(
-            label="Read-only estimates use the smallest selected drive and exclude metadata and filesystem overhead. "
-                  "Select a layout to run preflight. The system may ask you to authenticate for read-only access.",
+            label=("Estimates exclude ZFS overhead. Created pools have no mounted root dataset. " if zfs else
+                   "Read-only estimates use the smallest selected drive and exclude metadata and filesystem overhead. ")
+                  + "Select a layout to run preflight. The system may ask you to authenticate for read-only access.",
             wrap=True, xalign=0, css_classes=["dim-label"]))
         update()
 
@@ -864,7 +877,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             rows.remove(child)
         update_summary(snapshot, len(snapshot.arrays))
         display_arrays(snapshot)
-        refresh_planner(snapshot)
+        refresh_planner(snapshot, planner_body)
+        refresh_planner(snapshot, zfs_planner, zfs=True)
         for pool in snapshot.pools:
             display_pool(pool)
         if not snapshot.pools:

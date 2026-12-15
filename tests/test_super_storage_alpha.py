@@ -23,7 +23,7 @@ from backends import (
     md_arrays, md_filesystem_usage, open_udisks_readonly,
     parse_pool_status, parse_pools,
     probe_signatures, raid_preflight, raid_candidates, raid_layouts, raid_member_identity,
-    read_signatures, repair_identity, scan,
+    read_signatures, repair_identity, scan, zfs_layouts, zfs_preflight,
 )
 from inventory import block_device
 from manager_core import Manager, version_key
@@ -137,6 +137,27 @@ class DiscoveryTests(unittest.TestCase):
             self.assertIn(f"--level={level}", args)
             self.assertEqual("--layout=n2" in args, level == "raid10")
             self.assertFalse({"--force", "--run", "--assume-clean"}.intersection(args))
+
+    def test_zfs_pool_plans_require_stable_blank_non_boot_disks(self):
+        helper = runpy.run_path(str(ROOT / "super-storage/raid-create"))
+        disk = replace(block_device(node("/dev/sda", "disk", "8:0", size=10**9, ro=False)),
+                       disk_sequence=1, stable_paths=("/dev/disk/by-id/wwn-fixture",))
+        snapshot = Snapshot((disk,), frozenset(), True, (), (), ())
+        plan = dict(schema=5, name="workshop", layout="Single disk", confirmation="CREATE POOL workshop",
+                    members=[raid_member_identity(disk)])
+        self.assertEqual(helper["resolve_members"](plan, snapshot), (disk,))
+        with self.assertRaisesRegex(ValueError, "Boot"):
+            helper["resolve_members"](plan, replace(snapshot, boot_devices=frozenset({"8:0"})))
+        with self.assertRaisesRegex(ValueError, "layout"):
+            helper["resolve_members"]({**plan, "layout": "Mirror"}, snapshot)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            helper["resolve_members"](plan, replace(snapshot, devices=(replace(disk, disk_sequence=2),)))
+        inspection = zfs_preflight((disk,), "Single disk", load=lambda: snapshot, probe=lambda _: ("zfs_member",))
+        self.assertEqual(inspection, ((disk.path, False, "Existing signatures: zfs_member."),))
+        self.assertEqual([row.name for row in zfs_layouts((100, 100, 120, 140))],
+                         ["Mirror", "RAIDZ1", "RAIDZ2", "RAIDZ3", "Stripe"])
+        args = helper["zpool_create_command"]("workshop", "Mirror", [disk.stable_paths[0]], dry_run=True)
+        self.assertEqual(args[1:-1], ["create", "-n", "-m", "none", "-O", "canmount=off", "workshop", "mirror"])
 
     def test_raid1_preflight_blocks_reused_device_numbers_and_new_mounts(self):
         first, second = (replace(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index}",
@@ -372,7 +393,8 @@ class StorageDashboardTests(unittest.TestCase):
             node("/dev/nvme0n1p2", "part", "259:2", mountpoints=["/"]),
         ]))
         loop = block_device(node("/dev/loop0", "loop", "7:0", mountpoints=["/snap/core/1"]))
-        candidates = tuple(block_device(node(path, "disk", number, ro=False, size=size, wwn=number))
+        candidates = tuple(replace(block_device(node(path, "disk", number, ro=False, size=size, wwn=number)),
+                                   stable_paths=(f"/dev/disk/by-id/wwn-{number}",))
                            for path, number, size in (("/dev/sda", "8:0", 10**12),
                                                       ("/dev/sdb", "8:16", 2 * 10**12)))
         devices = (loop, disk, *candidates)
@@ -396,6 +418,8 @@ class StorageDashboardTests(unittest.TestCase):
         review = Mock(side_effect=[(("/dev/sda", False, "Drive identity changed."),), verified, verified])
         create = Mock(return_value="Created /dev/md/test_array.")
         can_create = Mock(return_value=False)
+        zfs_check = self.enterContext(patch("dashboard.zfs_preflight", return_value=verified[:1]))
+        self.enterContext(patch("dashboard.zfs_creation_available", return_value=True))
         window = window_for(app, Gtk, Gdk, GLib, load=load, review=review, create=create, can_create=can_create)
         self.addCleanup(window.destroy)
 
@@ -456,9 +480,34 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertEqual([modes.get_item(i).get_title() for i in range(modes.get_n_items())], ["RAID", "ZFS"])
         self.assertEqual(creation.get_visible_child_name(), "raid")
         creation.set_visible_child_name("zfs")
-        self.assertIn("ZFS pool creation is coming. Imported pools appear on the Dashboard.",
-                      [widget.get_text() for widget in widgets(creation.get_visible_child())
-                       if isinstance(widget, Gtk.Label)])
+        zfs_page = creation.get_visible_child()
+        zfs_drive = next(widget for widget in widgets(zfs_page) if isinstance(widget, Gtk.CheckButton))
+        zfs_drive.set_active(True)
+        single_label = next(widget for widget in widgets(zfs_page)
+                            if isinstance(widget, Gtk.Label) and widget.get_text() == "Single disk")
+        row = single_label.get_ancestor(Gtk.ListBoxRow)
+        row.get_parent().select_row(row)
+        zfs_preflight_button = next(widget for widget in widgets(zfs_page)
+                                    if isinstance(widget, Gtk.Button) and widget.get_label() == "Run Single preflight")
+        zfs_preflight_button.emit("clicked")
+        create_pool_button = next(widget for widget in widgets(zfs_page)
+                                  if isinstance(widget, Gtk.Button) and widget.get_label() == "Create pool…")
+        deadline = time.monotonic() + 3
+        while not create_pool_button.get_sensitive() and time.monotonic() < deadline:
+            if not context.iteration(False):
+                time.sleep(.01)
+        zfs_check.assert_called_once_with(candidates[:1], "Single disk")
+        self.assertTrue(create_pool_button.get_sensitive())
+        create_pool_button.emit("clicked")
+        pool_dialog = next(widget for widget in Gtk.Window.list_toplevels()
+                           if widget.get_title() == "Create ZFS pool")
+        name, phrase = (widget for widget in widgets(pool_dialog) if isinstance(widget, Gtk.Entry))
+        accept = pool_dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT)
+        name.set_text("workshop")
+        self.assertFalse(accept.get_sensitive())
+        phrase.set_text("I AGREE")
+        self.assertTrue(accept.get_sensitive())
+        pool_dialog.response(Gtk.ResponseType.CANCEL)
         creation.set_visible_child_name("raid")
         planner = creation.get_visible_child()
         checks = [widget for widget in widgets(planner) if isinstance(widget, Gtk.CheckButton)]
