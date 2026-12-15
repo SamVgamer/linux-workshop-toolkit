@@ -1,4 +1,4 @@
-# Super Storage 0.2.5-alpha
+# Super Storage 0.2.6-alpha
 
 Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
@@ -6,7 +6,13 @@ Under **mdraid → Plan a RAID layout**, select drives to compare mirrors, strip
 
 Each bar represents the total raw capacity of the selected drives. **Usable** is estimated capacity for data, **Protection** is capacity used by mirroring or parity, and **Unused** is the extra capacity on larger drives under the equal-member estimate. Hover over a bar for the three amounts.
 
-Click a layout row, then choose **Run preflight** for that layout. Super Storage checks that the drives still match the original selection and reports existing signatures. If direct access is denied, it asks the system’s UDisks service for exclusive read-only access and may show the system authentication prompt. The preflight cannot confirm that a drive is empty or safe to overwrite. Array creation is a separate future step.
+Click a layout row, then choose **Run preflight** for that layout. Super Storage checks that the drives still match the original selection and reports existing signatures. If direct access is denied, it asks the system’s UDisks service for exclusive read-only access and may show the system authentication prompt. The preflight cannot confirm that a drive is empty or safe to overwrite.
+
+## Create a RAID0, RAID1 or RAID10 array
+
+Install the optional `super-storage-raid-helper` Debian package as root using your system package manager. The helper is built in [Storage CI](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/storage-checks.yml?query=branch%3Adevelopment%2Fsuper-storage) alongside the disposable disk tests. To build it yourself from a verified checkout, run `bash super-storage/build-raid-helper.sh` as your normal user, then install the resulting `.deb` with APT.
+
+After a successful preflight, choose **Create array…**, check the member drives, enter a name of up to 24 letters, digits, underscores or hyphens beginning with a letter or digit, and type `CREATE <name>`. Creation can overwrite data on the selected drives. After authorization, the helper independently checks device identity, boot ancestry, current use and signatures. RAID10 uses two near copies. The helper does not format the resulting array, mount it, or remove arrays. Array creation remains a separate installation from the general Toolkit update stream.
 
 ## Install on Storage Development
 

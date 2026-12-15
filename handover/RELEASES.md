@@ -17,6 +17,10 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
+## Super Storage 0.2.6-alpha — Storage Development
+
+RAID0, RAID1 and RAID10 creation with a separately installed privileged helper, typed confirmation and fresh member checks. Other planner layouts remain available for comparison.
+
 ## Super Storage 0.2.5-alpha — Storage Development
 
 Selectable RAID layouts and per-layout preflight. UDisks can grant exclusive read-only access to drives that require authorization for signature checking.

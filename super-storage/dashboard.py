@@ -11,7 +11,10 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
-from backends import device_view_roots, raid_candidates, raid_layouts, raid_preflight, scan
+from backends import (
+    CREATE_LEVELS, create_array, creation_available, device_view_roots, raid_candidates,
+    raid_layouts, raid_preflight, scan, valid_array_name,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "support"))
@@ -45,7 +48,8 @@ class CapacityBar(Gtk.Picture):
         self.set_paintable(texture)
 
 
-def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight):
+def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
+               create=create_array, can_create=creation_available):
     window = Gtk.ApplicationWindow(application=application, title="Super Storage")
     size_window(window, Gdk, (1080, 780))
     icons = Gtk.IconTheme.get_for_display(window.get_display())
@@ -77,6 +81,9 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight)
     planner_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=8)
     planner.set_child(planner_body)
     latest = None
+    creating = False
+    creation_notice = ""
+    window.connect("close-request", lambda _window: creating)
     for key, title in (("devices", "Devices"), ("arrays", "mdraid"), ("pools", "OpenZFS")):
         rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, margin_top=6, margin_bottom=12,
                            margin_start=16, margin_end=16, css_classes=["boxed-list"])
@@ -181,6 +188,9 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight)
 
         hint = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
         preflight = Gtk.Button(label="Run preflight", halign=Gtk.Align.START, sensitive=False)
+        create_button = Gtk.Button(label="Create array…", halign=Gtk.Align.START, visible=False)
+        create_hint = Gtk.Label(label="Install the Super Storage RAID helper to enable array creation.",
+                                xalign=0, wrap=True, visible=False, css_classes=["dim-label"])
         report = Gtk.Label(xalign=0, wrap=True, selectable=True, visible=False)
         legend = Gtk.Label(xalign=0, wrap=True, use_markup=True, label="    ".join(
             f'<span foreground="{color}">■</span> {label}' for label, color in CAPACITY_SEGMENTS))
@@ -192,6 +202,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight)
             preflight.set_label(f"Run {layouts[row.get_index()].name.split()[0]} preflight"
                                 if row is not None else "Run preflight")
             report.set_visible(False)
+            create_button.set_visible(False)
+            create_hint.set_visible(False)
 
         def update(_button=None):
             nonlocal layouts
@@ -227,31 +239,113 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight)
             layout = layouts[row.get_index()].name
             planned = tuple(disk for check, disk in options if check.get_active())
             preflight.set_sensitive(False)
+            create_button.set_visible(False)
+            create_hint.set_visible(False)
             available.set_sensitive(False)
             estimates.set_sensitive(False)
             refresh.set_sensitive(False)
             report.set_text("Checking drive identities and signatures…")
             report.set_visible(True)
 
-            def finish(message):
+            def finish(message, ready):
                 report.set_text(message)
                 preflight.set_sensitive(True)
                 available.set_sensitive(True)
                 estimates.set_sensitive(True)
                 refresh.set_sensitive(True)
+                supported = ready and layout in CREATE_LEVELS
+                helper_ready = supported and can_create()
+                create_button.set_visible(helper_ready)
+                create_hint.set_visible(supported and not helper_ready)
                 return False
 
             def worker():
+                ready = False
                 try:
                     checks = review(planned, layout)
-                    summary = "read-only preflight complete" if all(ok for _, ok, _ in checks) else "preflight blocked"
+                    ready = bool(checks) and all(ok for _, ok, _ in checks)
+                    summary = "read-only preflight complete" if ready else "preflight blocked"
                     message = "\n".join([f"{layout.split()[0]} {summary}",
                                          *(f"{path} · {detail}" for path, _, detail in checks)])
                 except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
                     message = f"Preflight could not complete. {error}"
-                GLib.idle_add(finish, message)
+                GLib.idle_add(finish, message, ready)
 
             threading.Thread(target=worker, name="super-storage-raid-preflight", daemon=True).start()
+
+        def confirm_creation(_button):
+            if not create_button.get_visible() or creating:
+                return
+            layout = layouts[estimates.get_selected_row().get_index()].name
+            planned = tuple(disk for check, disk in options if check.get_active())
+            dialog = Gtk.Dialog(title=f"Create {layout.split()[0]} array", transient_for=window, modal=True)
+            dialog.set_default_size(500, -1)
+            dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            accept = dialog.add_button("Create array", Gtk.ResponseType.ACCEPT)
+            accept.add_css_class("destructive-action")
+            accept.set_sensitive(False)
+            content = dialog.get_content_area()
+            content.set_spacing(8)
+            for edge in ("top", "bottom", "start", "end"):
+                getattr(content, f"set_margin_{edge}")(12)
+            drives = "\n".join(f"{disk.path} · {disk.model or 'Drive'} · {capacity(disk.size_bytes)}"
+                               for disk in planned)
+            content.append(Gtk.Label(label=f"Creating {layout} can overwrite data on these drives.\n\n{drives}",
+                                     wrap=True, xalign=0))
+            name = Gtk.Entry(placeholder_text="Array name", max_length=24)
+            phrase = Gtk.Entry(placeholder_text="Type CREATE followed by the array name")
+            content.append(name)
+            content.append(phrase)
+
+            def check_phrase(_entry):
+                accept.set_sensitive(valid_array_name(name.get_text())
+                                     and phrase.get_text() == f"CREATE {name.get_text()}")
+
+            name.connect("changed", check_phrase)
+            phrase.connect("changed", check_phrase)
+
+            def respond(_dialog, response):
+                nonlocal creating
+                array_name, confirmation = name.get_text(), phrase.get_text()
+                confirmed = response == Gtk.ResponseType.ACCEPT and accept.get_sensitive()
+                dialog.destroy()
+                if not confirmed:
+                    return
+                creating = True
+                create_button.set_visible(False)
+                available.set_sensitive(False)
+                estimates.set_sensitive(False)
+                preflight.set_sensitive(False)
+                refresh.set_sensitive(False)
+                report.set_text(f"Creating {layout.split()[0]} array…")
+                report.set_visible(True)
+
+                def finish(message, success):
+                    nonlocal creating, creation_notice
+                    creating = False
+                    if success:
+                        creation_notice = message
+                        rescan(refresh)
+                    else:
+                        report.set_text(message)
+                        available.set_sensitive(True)
+                        estimates.set_sensitive(True)
+                        preflight.set_sensitive(True)
+                        refresh.set_sensitive(True)
+                    return False
+
+                def worker():
+                    try:
+                        message = create(planned, layout, array_name, confirmation)
+                    except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+                        GLib.idle_add(finish, str(error), False)
+                    else:
+                        GLib.idle_add(finish, message, True)
+
+                threading.Thread(target=worker, name="super-storage-create-array", daemon=True).start()
+
+            dialog.connect("response", respond)
+            dialog.present()
 
         excluded_count = 0
         for device, reason in raid_candidates(snapshot):
@@ -280,7 +374,10 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight)
         if len(options) >= 2:
             planner_body.append(preflight)
             planner_body.append(report)
+            planner_body.append(create_button)
+            planner_body.append(create_hint)
             preflight.connect("clicked", check_selection)
+            create_button.connect("clicked", confirm_creation)
             estimates.connect("row-selected", layout_selected)
         planner_body.append(Gtk.Label(
             label="Read-only estimates use the smallest selected drive and exclude metadata and filesystem overhead. "
@@ -289,7 +386,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight)
         update()
 
     def display(snapshot, error):
-        nonlocal latest
+        nonlocal latest, creation_notice
         refresh.set_sensitive(True)
         if error:
             status.set_text(f"Inventory refresh failed. Displayed data may be out of date. {error}")
@@ -319,7 +416,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight)
                 f"{capacity(pool.allocated)} allocated · {capacity(pool.free)} free")
         if not snapshot.pools:
             row("pools", "No imported pools reported")
-        status.set_text(" ".join(snapshot.messages))
+        status.set_text(" ".join(filter(None, (creation_notice, *snapshot.messages))))
+        creation_notice = ""
         return False
 
     def rescan(_button):

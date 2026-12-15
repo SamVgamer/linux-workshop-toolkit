@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.2.6-alpha (Storage Development)
+
+- Add confirmed RAID0, RAID1 and near-two-copy RAID10 creation through the optional system-installed RAID helper.
+- Recheck drive identities and eligibility after authorization, and stop on existing storage signatures.
+
 ## Super Storage 0.2.5-alpha (Storage Development)
 
 - Select a layout in the RAID planner and run preflight for that layout.

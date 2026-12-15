@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.2.6-alpha — RAID0, RAID1 and RAID10 creation
+
+- Hands-on preflight was confirmed for two SATA drives. After a clean preflight for RAID0, RAID1 or near-two-copy RAID10, the GUI can show a typed confirmation with the named member drives and request administrator authorization through the separately installed helper package.
+- The Debian helper package installs root-owned code. After authorization it independently checks boot ancestry, device identity, current use and signatures, then calls the system mdadm with boot-scoped disk-sequence paths. There is no force, wipe, format or automatic retry. The helper requires the system's by-diskseq links. mdadm opens member paths itself, so this is not an atomic transfer of the checked descriptors.
+- Hosted integration uses a dedicated VM and disposable loop-backed members for all three layouts, with the production helper and a test-only inventory adapter. It checks md discovery and read-only reassembly with a payload checksum. Physical hardware, OS replacement and the interactive authentication path need hands-on verification.
+
 ## Super Storage 0.2.5-alpha — layout selection and read-only authorization
 
 - Hands-on testing found that normal desktop permissions blocked both signature reads and that layout estimates were not selectable. Layout rows now select the plan being reviewed. Preflight validates that layout against the drive count and rechecks the identities.

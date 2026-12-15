@@ -5,6 +5,7 @@ from dataclasses import replace
 from itertools import groupby, islice
 from pathlib import Path
 import os
+import runpy
 import shutil
 import stat
 import subprocess
@@ -18,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
 from backends import (
     Array, Snapshot, boot_protection, device_view_roots, md_arrays, open_udisks_readonly, parse_pools,
-    probe_signatures, raid_preflight, raid_candidates, raid_layouts, read_signatures, scan,
+    probe_signatures, raid_preflight, raid_candidates, raid_layouts, raid_member_identity, read_signatures, scan,
 )
 from inventory import block_device
 from manager_core import Manager, version_key
@@ -29,6 +30,28 @@ def node(path, kind, major_minor, **data):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_create_helper_rejects_boot_or_replaced_drives_and_whitelists_layouts(self):
+        helper = runpy.run_path(str(ROOT / "super-storage/raid-create"))
+        members = tuple(replace(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index}",
+                                                  size=1000, ro=False, wwn=letter)), disk_sequence=index + 1)
+                        for index, letter in enumerate("ab"))
+        plan = dict(schema=1, name="example", layout="RAID10 · two near copies",
+                    confirmation="CREATE example", members=[raid_member_identity(disk) for disk in members])
+        snapshot = Snapshot(members, frozenset(), True, (), (), ())
+        resolve = helper["resolve_members"]
+        self.assertEqual(resolve(plan, snapshot), members)
+        with self.assertRaisesRegex(ValueError, "Boot"):
+            resolve(plan, replace(snapshot, boot_devices=frozenset({members[0].major_minor})))
+        with self.assertRaisesRegex(ValueError, "changed"):
+            resolve(plan, replace(snapshot, devices=(replace(members[0], disk_sequence=100), members[1])))
+        with self.assertRaisesRegex(ValueError, "configuration|confirmation"):
+            resolve({**plan, "confirmation": "CREATE other"}, snapshot)
+        for level in ("raid0", "raid1", "raid10"):
+            args = helper["mdadm_command"]("example", level, ["/dev/disk/by-diskseq/1", "/dev/disk/by-diskseq/2"])
+            self.assertIn(f"--level={level}", args)
+            self.assertEqual("--layout=n2" in args, level == "raid10")
+            self.assertFalse({"--force", "--run", "--assume-clean"}.intersection(args))
+
     def test_raid1_preflight_blocks_reused_device_numbers_and_new_mounts(self):
         first, second = (replace(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index}",
                                                     size=1000, ro=False, wwn=letter)), disk_sequence=index + 1)
@@ -208,8 +231,10 @@ class StorageDashboardTests(unittest.TestCase):
         load = Mock(return_value=snapshot)
         app = Gtk.Application()
         app.register()
-        review = Mock(return_value=(("/dev/sda", False, "Drive identity changed."),))
-        window = window_for(app, Gtk, Gdk, GLib, load=load, review=review)
+        review = Mock(side_effect=[(("/dev/sda", False, "Drive identity changed."),),
+                                   tuple((disk.path, True, "Drive identity verified.") for disk in candidates)])
+        create = Mock(return_value="Created /dev/md/test_array.")
+        window = window_for(app, Gtk, Gdk, GLib, load=load, review=review, create=create, can_create=lambda: True)
         self.addCleanup(window.destroy)
 
         def widgets(parent):
@@ -308,6 +333,26 @@ class StorageDashboardTests(unittest.TestCase):
         review.assert_called_once_with(candidates, "RAID0 · stripe")
         self.assertTrue(any("RAID0 preflight blocked\n/dev/sda · Drive identity changed." == widget.get_text()
                             for widget in widgets(planner) if isinstance(widget, Gtk.Label)))
+        create_button = next(widget for widget in widgets(planner)
+                             if isinstance(widget, Gtk.Button) and widget.get_label() == "Create array…")
+        self.assertFalse(create_button.get_visible())
+        preflight.emit("clicked")
+        deadline = time.monotonic() + 3
+        while not create_button.get_visible() and time.monotonic() < deadline:
+            if not context.iteration(False):
+                time.sleep(0.01)
+        self.assertTrue(create_button.get_visible())
+        create_button.emit("clicked")
+        dialog = next(widget for widget in Gtk.Window.list_toplevels()
+                      if isinstance(widget, Gtk.Dialog) and widget.get_title() == "Create RAID0 array")
+        entries = [widget for widget in widgets(dialog) if isinstance(widget, Gtk.Entry)]
+        accept = dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT)
+        entries[0].set_text("test_array")
+        self.assertFalse(accept.get_sensitive())
+        entries[1].set_text("CREATE test_array")
+        self.assertTrue(accept.get_sensitive())
+        dialog.response(Gtk.ResponseType.CANCEL)
+        create.assert_not_called()
         checks[0].set_active(False)
         self.assertFalse(preflight.get_sensitive())
         self.assertFalse(any(isinstance(widget, CapacityBar) for widget in widgets(planner)))

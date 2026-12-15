@@ -5,6 +5,7 @@ import ctypes as C
 from dataclasses import dataclass, replace
 import errno
 import fcntl
+import json
 import os
 from pathlib import Path
 import re
@@ -15,6 +16,41 @@ from inventory import BlockDevice, discover
 
 
 BOOT_MOUNTS = frozenset(("/", "/boot", "/boot/efi", "/efi", "/usr"))
+CREATE_LEVELS = {"RAID0 · stripe": "raid0", "RAID1 · mirror": "raid1", "RAID10 · two near copies": "raid10"}
+CREATE_HELPER = Path("/usr/lib/super-storage/create-array")
+
+
+def raid_member_identity(device):
+    return [device.path, device.major_minor, device.size_bytes, device.wwn,
+            device.serial, list(device.stable_paths), device.disk_sequence]
+
+
+def valid_array_name(name):
+    return isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,23}", name) is not None
+
+
+def creation_available():
+    try:
+        return CREATE_HELPER.is_file() and all(path.lstat().st_uid == 0 and not path.lstat().st_mode & 0o022
+                   and not path.is_symlink() for path in (CREATE_HELPER, *CREATE_HELPER.parents))
+    except OSError:
+        return False
+
+
+def create_array(selected, layout, name, confirmation):
+    if not creation_available():
+        raise ValueError("Install the Super Storage RAID helper before creating an array.")
+    if not valid_array_name(name) or confirmation != f"CREATE {name}" or layout not in CREATE_LEVELS:
+        raise ValueError("Array name, layout or confirmation is invalid.")
+    plan = {"schema": 1, "layout": layout, "name": name, "confirmation": confirmation,
+            "members": [raid_member_identity(device) for device in selected]}
+    result = subprocess.run(["/usr/bin/pkexec", "--disable-internal-agent", str(CREATE_HELPER)],
+                            input=json.dumps(plan), text=True, capture_output=True)
+    if result.returncode in (126, 127):
+        raise PermissionError("Administrator authorization was cancelled or unavailable.")
+    if result.returncode:
+        raise OSError(result.stderr.strip() or "Array creation failed. Refresh the array list before retrying.")
+    return f"Created /dev/md/{name}. Refresh the array list to review its state."
 
 
 @dataclass(frozen=True)
@@ -352,11 +388,7 @@ def raid_preflight(selected, layout, *, load=scan, probe=probe_signatures):
         if current is None:
             reason = "Drive is missing or its device number changed."
         elif reason is None:
-            original = (planned.path, planned.size_bytes, planned.wwn, planned.serial,
-                        planned.stable_paths, planned.disk_sequence)
-            now = (current.path, current.size_bytes, current.wwn, current.serial,
-                   current.stable_paths, current.disk_sequence)
-            if planned.disk_sequence is None or original != now:
+            if planned.disk_sequence is None or raid_member_identity(planned) != raid_member_identity(current):
                 reason = "Drive identity changed or could not be verified. Refresh and reselect."
         findings.append((planned, current, reason))
 

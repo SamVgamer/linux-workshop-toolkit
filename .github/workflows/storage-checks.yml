@@ -58,10 +58,19 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Discover an mdraid mirror backed by disposable loop images
+      - name: Build the RAID helper package
+        run: bash super-storage/build-raid-helper.sh "$RUNNER_TEMP/storage-package"
+      - name: Create and reassemble all three layouts on disposable loop images
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y mdadm
           sudo modprobe loop
+          sudo modprobe raid0
           sudo modprobe raid1
+          sudo modprobe raid10
+          sudo dpkg -i "$RUNNER_TEMP"/storage-package/*.deb
           LWT_DISPOSABLE_STORAGE_VM=1 bash tests/storage-disposable-integration.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: super-storage-raid-helper
+          path: ${{ runner.temp }}/storage-package/*.deb

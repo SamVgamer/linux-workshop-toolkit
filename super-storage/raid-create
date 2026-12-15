@@ -1,0 +1,122 @@
+#!/usr/bin/python3 -I
+"""Privileged Super Storage array creation, installed by the system package."""
+
+from contextlib import ExitStack
+import fcntl
+import json
+import os
+from pathlib import Path
+import stat
+import struct
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/super-storage")
+from backends import (
+    CREATE_LEVELS, disk_sequence, raid_candidates, raid_layouts, raid_member_identity,
+    read_signatures, scan, valid_array_name,
+)
+
+DEVICE_FLAGS = os.O_RDONLY | os.O_CLOEXEC
+BLKGETDISKSEQ = 0x80081280
+LOCK = "/run/super-storage-raid.lock"
+
+
+def mdadm_command(name, level, paths):
+    command = ["/usr/sbin/mdadm", "--create", f"/dev/md/{name}", "--config=none",
+               "--metadata=1.2", f"--name={name}", f"--level={level}", f"--raid-devices={len(paths)}"]
+    if level == "raid10":
+        command.append("--layout=n2")
+    return command + list(map(str, paths))
+
+
+def verify_descriptor(fd, device):
+    info = os.fstat(fd)
+    if (not stat.S_ISBLK(info.st_mode)
+            or f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}" != device.major_minor
+            or struct.unpack("=Q", fcntl.ioctl(fd, BLKGETDISKSEQ, bytes(8)))[0] != device.disk_sequence):
+        raise ValueError(f"{device.path} changed. Refresh and select the drives again.")
+
+
+def resolve_members(plan, snapshot):
+    if (not isinstance(plan, dict) or plan.get("schema") != 1
+            or not valid_array_name(plan.get("name")) or plan.get("confirmation") != f"CREATE {plan['name']}"
+            or not isinstance(plan.get("layout"), str) or plan["layout"] not in CREATE_LEVELS):
+        raise ValueError("Invalid array name, layout or confirmation.")
+    identities = plan.get("members")
+    if (not isinstance(identities, list) or len(identities) < 2
+            or any(not isinstance(item, list) or len(item) != 7 or not isinstance(item[1], str)
+                   for item in identities)):
+        raise ValueError("Select at least two drives.")
+    if len({item[1] for item in identities}) != len(identities):
+        raise ValueError("Duplicate drives cannot be used to create an array.")
+    available = {disk.major_minor: (disk, reason) for disk, reason in raid_candidates(snapshot)}
+    members = []
+    for identity in identities:
+        disk, reason = available.get(identity[1], (None, None))
+        if disk is None or raid_member_identity(disk) != identity or disk.disk_sequence is None:
+            raise ValueError("A selected drive changed or disappeared. Refresh and select the drives again.")
+        if reason:
+            raise ValueError(f"{disk.path}: {reason}.")
+        members.append(disk)
+    if plan["layout"] not in {layout.name for layout in raid_layouts(disk.size_bytes for disk in members)}:
+        raise ValueError("This drive count does not support the selected layout.")
+    return tuple(members)
+
+
+def create(plan):
+    with ExitStack() as stack:
+        lock = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        stack.callback(os.close, lock)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        members = resolve_members(plan, scan())
+        name = plan["name"]
+        if os.path.lexists(f"/dev/md/{name}"):
+            raise ValueError("An array with this name already exists.")
+
+        opened = []
+        for device in members:
+            path = Path("/dev/disk/by-diskseq") / str(device.disk_sequence)
+            fd = os.open(path, DEVICE_FLAGS)
+            stack.callback(os.close, fd)
+            verify_descriptor(fd, device)
+            with os.fdopen(os.open(path, DEVICE_FLAGS | os.O_EXCL), "rb", buffering=0) as probe:
+                verify_descriptor(probe.fileno(), device)
+                if read_signatures(probe.fileno()):
+                    raise ValueError(f"{device.path} has existing storage signatures. Creation was stopped.")
+            opened.append((fd, path, device))
+
+        # Check current boot ancestry and eligibility again after opening all members.
+        resolve_members(plan, scan())
+        for fd, path, device in opened:
+            verify_descriptor(fd, device)
+            with os.fdopen(os.open(path, DEVICE_FLAGS | os.O_EXCL), "rb", buffering=0) as check:
+                verify_descriptor(check.fileno(), device)
+                if read_signatures(check.fileno()):
+                    raise ValueError(f"{device.path} has existing storage signatures. Creation was stopped.")
+            if disk_sequence(device) != device.disk_sequence:
+                raise ValueError(f"{device.path} changed. Creation was stopped.")
+
+        result = subprocess.run(mdadm_command(name, CREATE_LEVELS[plan["layout"]], [item[1] for item in opened]),
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"})
+        if result.returncode:
+            raise OSError((result.stderr.strip() or "mdadm could not create the array.") +
+                          " Refresh the array list before retrying. Check for partially created metadata.")
+
+
+def main():
+    if os.geteuid() != 0 or not os.environ.get("PKEXEC_UID", "").isdigit():
+        raise ValueError("Run array creation through Super Storage authorization.")
+    data = sys.stdin.buffer.read(65537)
+    if len(data) > 65536:
+        raise ValueError("The array plan is too large.")
+    create(json.loads(data))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)
