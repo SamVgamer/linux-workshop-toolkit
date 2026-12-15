@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.3.0-alpha (Storage Development)
+
+- Add an OpenZFS dashboard for imported pool capacity, health, scrub or resilver status and member topology.
+- Add an optional OpenZFS tools installer in Storage Manager.
+
 ## Super Storage 0.2.8-alpha (Storage Development)
 
 - Add a RAID helper section in Storage Manager with installed version and separate Install and Update actions.

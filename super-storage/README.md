@@ -1,4 +1,4 @@
-# Super Storage 0.2.8-alpha
+# Super Storage 0.3.0-alpha
 
 Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
@@ -38,6 +38,10 @@ ToolkitStorageManager update-all
 SuperStorage --inventory
 ```
 
-The dashboard needs no privileged helper. The installer can request authentication for GTK and other distro dependencies. For OpenZFS discovery, the system must already have usable OpenZFS tools and an imported pool. The app does not install or load OpenZFS kernel services. The first alpha uses the kernel's existing block and mdraid state. If root backing storage, stable identity, or an optional backend cannot be observed, its status is shown as unknown. A major/minor number is specific to the running system and may change after reboot.
+The dashboard runs without elevation. The installer can request authentication for GTK and other distro dependencies. OpenZFS discovery requires the ZFS kernel module and the distribution’s tools. If root backing storage, stable identity, or an optional backend cannot be observed, the dashboard reports the missing information. A major/minor number is specific to the running system and may change after reboot.
+
+## Inspect OpenZFS pools
+
+Use **Storage Manager → OpenZFS tools → Install** if the distribution’s tools are missing. Open the **OpenZFS** tab in Super Storage and refresh. Imported pools show health and pool-level allocated and free capacity. Expand **Pool details** for the GUID, scrub or resilver status, vdev groups, member paths and error counts when available. Pool capacity describes allocation by ZFS. Dataset quotas and available space can differ. This first OpenZFS release inspects already imported pools.
 
 This milestone is read-only. Pool assembly, import, repair, storage creation and mount or permission changes are later milestones. See [the scope and roadmap](../handover/SUPER_STORAGE.md#provisional-roadmap).

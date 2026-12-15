@@ -429,6 +429,8 @@ class ManagerGtkTests(unittest.TestCase):
                           if isinstance(widget, (Gtk.Button, Gtk.Label))]
                 self.assertIn(detail, labels)
                 self.assertIn(action, labels)
+                self.assertTrue(any(isinstance(widget, Gtk.Label) and widget.get_text() == "OpenZFS tools"
+                                    for widget in inspect(window)))
                 window.destroy()
 
     def test_manager_exposes_review_controls_and_unpublished_storage(self):
@@ -472,6 +474,7 @@ class ManagerGtkTests(unittest.TestCase):
         buttons = [widget.get_label() for widget in inspect(window) if isinstance(widget, Gtk.Button)]
         self.assertEqual(buttons.count("Install"), 5)
         self.assertNotIn("RAID helper", labels)
+        self.assertNotIn("OpenZFS tools", labels)
         window.destroy()
 
 

@@ -17,6 +17,10 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
+## Super Storage 0.3.0-alpha — Storage Development
+
+First OpenZFS checkpoint. Inspect imported pool health, pool-level space usage and topology. Install optional distribution tools from Storage Manager. Pool creation and import remain pending.
+
 ## Super Storage 0.2.8-alpha — Storage Development
 
 Install and update the root-owned RAID helper from its own Storage Manager section. System package ownership and explicit authorization are preserved independently of app updates.

@@ -64,6 +64,21 @@ class Array:
 
 
 @dataclass(frozen=True)
+class PoolMember:
+    name: str
+    depth: int
+    state: str = ""
+    counters: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class PoolStatus:
+    scan: str
+    errors: str
+    members: tuple[PoolMember, ...]
+
+
+@dataclass(frozen=True)
 class Pool:
     name: str
     guid: str
@@ -71,6 +86,7 @@ class Pool:
     allocated: int
     free: int
     health: str
+    status: PoolStatus | None = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +97,7 @@ class Snapshot:
     arrays: tuple[Array, ...]
     pools: tuple[Pool, ...]
     messages: tuple[str, ...]
+    pool_message: str | None = None
 
 
 @dataclass(frozen=True)
@@ -247,16 +264,88 @@ def parse_pools(output):
     return tuple(pools)
 
 
-def imported_pools():
-    # This command only enumerates already imported pools.
+POOL_MEMBER = re.compile(
+    r"(.+?)\s+(ONLINE|DEGRADED|FAULTED|OFFLINE|UNAVAIL|REMOVED|AVAIL|INUSE|SUSPENDED)"
+    r"(?:\s+(\d+)\s+(\d+)\s+(\d+))?(?:\s+.*)?$"
+)
+POOL_SECTIONS = {"logs", "cache", "spares", "special", "dedup"}
+
+
+def parse_pool_status(output):
+    reports = {}
+    for section in re.split(r"(?m)^\s*pool:\s*", output)[1:]:
+        name, _, body = section.partition("\n")
+        scan_lines = []
+        errors = ""
+        members = []
+        headings = False
+        reading_scan = False
+        levels = []
+        role_depth = 0
+        for line in body.splitlines():
+            item = line.strip()
+            if item.startswith("scan:"):
+                scan_lines.append(item.partition(":")[2].strip())
+                reading_scan = True
+                continue
+            if item == "config:":
+                headings = True
+                reading_scan = False
+                continue
+            if item.startswith("errors:"):
+                errors = item.partition(":")[2].strip()
+                break
+            if reading_scan and item:
+                scan_lines.append(item)
+            if not headings or not item or item.split()[:2] == ["NAME", "STATE"]:
+                continue
+            raw = line.removeprefix("\t").expandtabs()
+            indent = len(raw) - len(raw.lstrip())
+            if item in POOL_SECTIONS:
+                members.append(PoolMember(item.capitalize(), 0))
+                levels = [indent]
+                role_depth = 1
+                continue
+            match = POOL_MEMBER.fullmatch(item)
+            if match is None:
+                continue
+            label, state, *counts = match.groups()
+            if not levels:
+                levels = [indent]
+            if label == name.strip() and not members:
+                continue
+            while levels and indent < levels[-1]:
+                levels.pop()
+            if not levels or indent > levels[-1]:
+                levels.append(indent)
+            members.append(PoolMember(label, max(0, len(levels) - 2) + role_depth, state,
+                                      tuple(map(int, counts)) if counts[0] is not None else ()))
+        if members:
+            reports[name.strip()] = PoolStatus(" ".join(scan_lines), errors, tuple(members))
+    return reports
+
+
+def query_zpool(*arguments):
     result = subprocess.run(
-        ["/usr/sbin/zpool", "list", "-Hp", "-o", "name,guid,size,allocated,free,health"],
+        ["/usr/sbin/zpool", *arguments],
         env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
         capture_output=True, text=True, timeout=8,
     )
     if result.returncode:
         raise subprocess.CalledProcessError(result.returncode, result.args)
-    return parse_pools(result.stdout)
+    return result.stdout
+
+
+def imported_pools():
+    # Enumerate only imported pools. Capacity remains useful if status is unavailable.
+    pools = parse_pools(query_zpool("list", "-Hp", "-o", "name,guid,size,allocated,free,health"))
+    if not pools:
+        return pools
+    try:
+        status = parse_pool_status(query_zpool("status", "-Pp"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        status = {}
+    return tuple(replace(pool, status=status.get(pool.name)) for pool in pools)
 
 
 def scan():
@@ -267,15 +356,16 @@ def scan():
     messages = []
     if not root_observed:
         messages.append("Root backing devices could not be identified from this inventory.")
+    pool_message = None
     try:
         pools = imported_pools()
     except FileNotFoundError:
         pools = ()
-        messages.append("OpenZFS utilities are unavailable.")
+        pool_message = "OpenZFS tools are unavailable. Install them from Storage Manager to inspect imported pools."
     except (ValueError, OSError, subprocess.SubprocessError):
         pools = ()
-        messages.append("OpenZFS pool inventory is unavailable for this user or system.")
-    return Snapshot(devices, protected, root_observed, md_arrays(devices), pools, tuple(messages))
+        pool_message = "OpenZFS pool inventory unavailable. Check that the ZFS kernel module is active."
+    return Snapshot(devices, protected, root_observed, md_arrays(devices), pools, tuple(messages), pool_message)
 
 
 def disk_sequence(device):

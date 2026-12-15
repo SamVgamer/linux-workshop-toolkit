@@ -10,7 +10,7 @@ import time
 from dataclasses import replace
 
 from manager_catalog import APPLICATIONS, CHANNELS
-from manager_core import ENTRY_IDS, Manager, SYMBOLIC_ICONS
+from manager_core import ENTRY_IDS, Manager, SYMBOLIC_ICONS, package_installed
 from manager_raid_helper import helper_status
 from suite_layout import size_window
 
@@ -223,6 +223,20 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
                 "Use the Storage release channel. System package installation requires administrator authentication.",
                 manager.manage_raid_helper, f"{verb} RAID helper…"))
             rows.append(row)
+            zfs_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, margin_top=12,
+                              margin_bottom=12, margin_start=12, margin_end=12)
+            zfs_row.append(Gtk.Label(label="OpenZFS tools", xalign=0, css_classes=["heading"]))
+            zfs_installed = package_installed("zfsutils-linux")
+            zfs_row.append(Gtk.Label(label="Installed · System package" if zfs_installed else "Not installed",
+                                     xalign=0, css_classes=["dim-label"]))
+            if not zfs_installed:
+                controls = Gtk.Box(spacing=6)
+                zfs_row.append(controls)
+                button(controls, "Install", lambda: confirm(
+                    "Install OpenZFS tools?",
+                    "Install the distribution’s zfsutils-linux package. System authentication may be required.",
+                    manager.install_openzfs_tools, "Installing OpenZFS tools…"))
+            rows.append(zfs_row)
 
     def check_startup_updates():
         sequence = action_sequence

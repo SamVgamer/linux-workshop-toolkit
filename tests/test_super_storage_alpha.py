@@ -18,7 +18,8 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
 from backends import (
-    Array, Snapshot, boot_protection, device_view_roots, md_arrays, open_udisks_readonly, parse_pools,
+    Array, Snapshot, boot_protection, device_view_roots, imported_pools, md_arrays, open_udisks_readonly,
+    parse_pool_status, parse_pools,
     probe_signatures, raid_preflight, raid_candidates, raid_layouts, raid_member_identity, read_signatures, scan,
 )
 from inventory import block_device
@@ -188,7 +189,51 @@ class DiscoveryTests(unittest.TestCase):
         with patch("backends.discover", return_value=()), patch("backends.imported_pools", side_effect=FileNotFoundError):
             snapshot = scan()
         self.assertFalse(snapshot.boot_observed)
-        self.assertTrue(any("unavailable" in message for message in snapshot.messages))
+        self.assertIn("OpenZFS tools are unavailable", snapshot.pool_message)
+
+    def test_zfs_status_keeps_member_paths_and_health_separate_for_each_pool(self):
+        status = """  pool: archive
+ state: DEGRADED
+  scan: resilver in progress
+        18.00% done
+config:
+
+\tNAME                         STATE     READ WRITE CKSUM
+\tarchive                      DEGRADED     0     0     0
+\t  mirror-0                   DEGRADED     0     0     0
+\t    /dev/disk/by-id/test a   ONLINE       0     0     2
+\t    127555                   UNAVAIL      0     0     0  was /dev/sdb
+\tspares
+\t  /dev/disk/by-id/test-spare AVAIL
+
+errors: No known data errors
+
+  pool: work
+ state: ONLINE
+  scan: none requested
+config:
+\tNAME                         STATE     READ WRITE CKSUM
+\twork                         ONLINE       0     0     0
+\t  /dev/disk/by-id/test-other ONLINE       0     0     0
+errors: No known data errors
+"""
+        reports = parse_pool_status(status)
+        report = reports["archive"]
+        self.assertEqual(report.scan, "resilver in progress 18.00% done")
+        self.assertEqual(report.errors, "No known data errors")
+        self.assertEqual([(row.name, row.depth, row.state, row.counters) for row in report.members], [
+            ("mirror-0", 0, "DEGRADED", (0, 0, 0)),
+            ("/dev/disk/by-id/test a", 1, "ONLINE", (0, 0, 2)),
+            ("127555", 1, "UNAVAIL", (0, 0, 0)),
+            ("Spares", 0, "", ()),
+            ("/dev/disk/by-id/test-spare", 1, "AVAIL", ()),
+        ])
+        self.assertEqual(reports["work"].members[0].name, "/dev/disk/by-id/test-other")
+        with patch("backends.query_zpool", side_effect=["archive\t123\t1000\t321\t679\tDEGRADED\n",
+                                                         OSError("status unavailable")]):
+            (pool,) = imported_pools()
+        self.assertEqual(pool.allocated, 321)
+        self.assertIsNone(pool.status)
 
 
 @unittest.skipUnless(os.environ.get("LWT_STORAGE_GTK_TEST"), "requires a GTK display")
@@ -233,7 +278,11 @@ class StorageDashboardTests(unittest.TestCase):
                                                       ("/dev/sdb", "8:16", 2 * 10**12)))
         devices = (loop, disk, *candidates)
         protected, observed = boot_protection(devices)
-        snapshot = Snapshot(devices, protected, observed, (), (), ())
+        pool = replace(parse_pools("archive\t123\t1000\t321\t679\tONLINE\n")[0],
+                       status=parse_pool_status("  pool: archive\n  scan: none requested\nconfig:\n"
+                                                "\tarchive ONLINE 0 0 0\n\t  /dev/test ONLINE 0 0 0\n"
+                                                "errors: No known data errors\n")["archive"])
+        snapshot = Snapshot(devices, protected, observed, (), (pool,), ())
         load = Mock(return_value=snapshot)
         app = Gtk.Application()
         app.register()
@@ -379,6 +428,15 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertNotIn("RAID0 · stripe", [widget.get_text() for widget in widgets(planner)
                                           if isinstance(widget, Gtk.Label)])
         load.assert_called_once_with()
+        stack.set_visible_child_name("pools")
+        pool_details = next(widget for widget in widgets(stack.get_visible_child())
+                            if isinstance(widget, Gtk.Expander))
+        pool_details.set_expanded(True)
+        pool_page = list(widgets(stack.get_visible_child()))
+        self.assertIn("archive", [widget.get_text() for widget in pool_page if isinstance(widget, Gtk.Label)])
+        self.assertTrue(any(widget.get_text().startswith("/dev/test · ONLINE")
+                            for widget in pool_page if isinstance(widget, Gtk.Label)))
+        self.assertTrue(any(widget.parts == (321, 679) for widget in pool_page if isinstance(widget, CapacityBar)))
 
 
 class StorageLifecycleTests(unittest.TestCase):

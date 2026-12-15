@@ -185,13 +185,14 @@ def package_files(key, source, adapter):
     return files
 
 
+def package_installed(package):
+    result = subprocess.run(["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", package],
+                            text=True, capture_output=True)
+    return result.stdout == "installed"
+
+
 def dependencies(packages, graphical=False):
-    missing = []
-    for package in sorted(set(packages)):
-        result = subprocess.run(["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", package],
-                                text=True, capture_output=True)
-        if result.stdout != "installed":
-            missing.append(package)
+    missing = [package for package in sorted(set(packages)) if not package_installed(package)]
     if missing:
         # Package names come only from the installed Manager's catalog.
         privilege = ["/usr/bin/pkexec", "--disable-internal-agent"] if graphical else ["/usr/bin/sudo", "--"]
@@ -725,6 +726,14 @@ class Manager:
                 if helper_status() != ("installed", version):
                     raise OSError("The RAID helper package did not finish installing. Check the system package status.")
                 return f"RAID helper {version} installed."
+
+    def install_openzfs_tools(self):
+        if self.stream != "storage":
+            raise ValueError("Install OpenZFS tools from Storage Manager.")
+        with self.locked():
+            if "storage-manager" not in self.state()["apps"]:
+                raise ValueError("Install Storage Manager first.")
+            self.provision(("zfsutils-linux",), self.graphical)
 
     def change(self, requests, *, default=None, apply=True, confirm=None, fetch_timeout=180):
         # Read-only checks can keep using the captured view while an update

@@ -110,3 +110,36 @@ jobs:
         with:
           name: super-storage-raid-helper
           path: ${{ runner.temp }}/storage-package/*.deb
+  disposable-openzfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect a disposable imported ZFS mirror as an ordinary user
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends zfsutils-linux
+          sudo modprobe zfs
+          fixture="$(mktemp -d)"
+          pool="lwt_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          trap 'if [[ ${created:-0} == 1 ]]; then sudo zpool destroy "$pool" || true; fi; rm -rf -- "$fixture"' EXIT
+          truncate -s 128M "$fixture/left.img" "$fixture/right.img"
+          sudo zpool create -o cachefile=none -O mountpoint=none -O canmount=off "$pool" mirror "$fixture/left.img" "$fixture/right.img"
+          created=1
+          PYTHONPATH=super-storage python3 - "$pool" "$fixture" <<'PY'
+          from pathlib import Path
+          import sys
+          from backends import imported_pools
+
+          name, directory = sys.argv[1:]
+          pool = next(pool for pool in imported_pools() if pool.name == name)
+          assert pool.health == "ONLINE", pool
+          assert pool.size > 0 and pool.allocated + pool.free == pool.size, pool
+          assert pool.status is not None, pool
+          devices = {entry.name: entry for entry in pool.status.members}
+          assert devices["mirror-0"].state == "ONLINE", pool
+          for side in ("left.img", "right.img"):
+              member = devices[str(Path(directory) / side)]
+              assert (member.depth, member.state, member.counters) == (1, "ONLINE", (0, 0, 0)), member
+          print("Imported pool capacity, mirror topology and member health verified.")
+          PY

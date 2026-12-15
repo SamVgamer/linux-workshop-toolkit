@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.3.0-alpha — OpenZFS inventory
+
+- Hands-on testing confirmed RAID1 creation via the Manager-installed helper. GNOME Disks showed the resulting raw array. Filesystem creation is separate.
+- The OpenZFS tab now shows allocated and free pool space, a health label and expandable status for already imported pools including vdev members, scrub or resilver output and reported errors. A failed backend or absent tools is visible instead of being counted as an empty inventory. Capacity stays available if the detailed status command fails.
+- Storage Manager can explicitly install the distro’s `zfsutils-linux` package. OpenZFS inspection is unprivileged and only uses `zpool list` and `zpool status`. Pool creation, import, export and recovery remain future checkpoints.
+
 ## Super Storage 0.2.8-alpha — RAID helper management
 
 - Storage Manager lists the RAID helper’s installed system package version and handles installation or update after explicit authorization. It follows the installed Super Storage channel, falling back to the Storage Manager channel. The terminal command is `ToolkitStorageManager raid-helper`.

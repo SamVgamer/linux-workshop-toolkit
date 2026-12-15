@@ -23,14 +23,15 @@ from suite_layout import STORAGE_ICON_NAME, size_window, version_footer
 
 APP_ID = STORAGE_ICON_NAME
 CAPACITY_SEGMENTS = (("Usable", "#249d83"), ("Protection", "#5086de"), ("Unused", "#858c98"))
+POOL_CAPACITY_SEGMENTS = (("Allocated", "#5086de"), ("Free", "#249d83"))
 
 
 class CapacityBar(Gtk.Picture):
-    def __init__(self, layout):
+    def __init__(self, parts, segments=CAPACITY_SEGMENTS):
         super().__init__(height_request=12, hexpand=True, content_fit=Gtk.ContentFit.FILL)
-        self.parts = (layout.capacity_bytes, layout.protection_bytes, layout.unused_bytes)
+        self.parts = parts
         description = " · ".join(f"{label} {GLib.format_size(size)}"
-                                 for size, (label, _) in zip(self.parts, CAPACITY_SEGMENTS))
+                                 for size, (label, _) in zip(parts, segments))
         self.set_tooltip_text(description)
         self.set_alternative_text(description)
 
@@ -38,7 +39,7 @@ class CapacityBar(Gtk.Picture):
         total = sum(self.parts)
         pixels = bytearray()
         end = 0
-        for size, (_, color) in zip(self.parts, CAPACITY_SEGMENTS):
+        for size, (_, color) in zip(parts, segments):
             end += size
             boundary = round(end * width / total)
             rgba = bytes.fromhex(color[1:]) + b"\xff"
@@ -119,6 +120,49 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
 
     def capacity(size):
         return GLib.format_size(size) if size is not None else "Unknown size"
+
+    def display_pool(pool):
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=12, margin_bottom=12,
+                          margin_start=12, margin_end=12)
+        header = Gtk.Box(spacing=12)
+        header.append(Gtk.Label(label=pool.name, xalign=0, wrap=True, selectable=True, hexpand=True,
+                                css_classes=["heading"]))
+        header.append(Gtk.Label(label=pool.health, xalign=1, selectable=True,
+                                css_classes=["heading", "error" if pool.health != "ONLINE" else "success"]))
+        content.append(header)
+        parts = (pool.allocated, pool.free)
+        if sum(parts):
+            content.append(CapacityBar(parts, POOL_CAPACITY_SEGMENTS))
+        content.append(Gtk.Label(
+            label=f"{capacity(pool.size)} pool capacity · {capacity(pool.allocated)} allocated · {capacity(pool.free)} free",
+            xalign=0, wrap=True, selectable=True, css_classes=["dim-label"]))
+        details = Gtk.Expander(label="Pool details")
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6)
+        details.set_child(body)
+        content.append(details)
+
+        def detail(text, *, indent=0, heading=False):
+            body.append(Gtk.Label(label=text, xalign=0, wrap=True, selectable=True,
+                                  margin_start=min(indent, 12) * 18,
+                                  css_classes=["heading" if heading else "dim-label"]))
+
+        detail(f"GUID {pool.guid}")
+        if pool.status:
+            if pool.status.scan:
+                detail(pool.status.scan)
+            if pool.status.errors:
+                detail(pool.status.errors)
+            detail("Members", heading=True)
+            for member in pool.status.members:
+                if not member.state:
+                    detail(member.name, heading=True)
+                    continue
+                metrics = (f" · {member.counters[0]} read · {member.counters[1]} write · "
+                           f"{member.counters[2]} checksum errors" if member.counters else "")
+                detail(f"{member.name} · {member.state}{metrics}", indent=member.depth)
+        else:
+            detail("Member status is unavailable.")
+        lists["pools"].append(content)
 
     def display_device(device, protected, *, show_children, depth=0):
         info = [capacity(device.size_bytes)]
@@ -238,7 +282,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
                 elif failures > 1:
                     protection = f"Survives any {failures} drive failures"
                 comparison_row(estimates, layout.name, protection, capacity(layout.capacity_bytes),
-                               bar=CapacityBar(layout))
+                               bar=CapacityBar((layout.capacity_bytes, layout.protection_bytes, layout.unused_bytes)))
             for index, layout in enumerate(layouts):
                 if layout.name == previous:
                     estimates.select_row(estimates.get_row_at_index(index))
@@ -411,7 +455,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
         measured = sum(device.size_bytes for device in disks if device.size_bytes is not None)
         raw = capacity(measured) + (" measured" if any(device.size_bytes is None for device in disks) else "")
         disk_label = "disk" if len(disks) == 1 else "disks"
-        summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {len(snapshot.arrays)} mdraid arrays · {len(snapshot.pools)} imported ZFS pools")
+        pool_count = "OpenZFS inventory unavailable" if snapshot.pool_message else f"{len(snapshot.pools)} imported ZFS pools"
+        summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {len(snapshot.arrays)} mdraid arrays · {pool_count}")
         for array in snapshot.arrays:
             missing = f"{array.degraded} degraded" if array.degraded is not None else "Degradation unknown"
             members = f"{array.expected} expected devices" if array.expected is not None else "Expected device count unknown"
@@ -421,11 +466,9 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
             row("arrays", "No kernel mdraid arrays detected")
         refresh_planner(snapshot)
         for pool in snapshot.pools:
-            row("pools", pool.name,
-                f"{pool.health} · GUID {pool.guid}\n{capacity(pool.size)} pool capacity · "
-                f"{capacity(pool.allocated)} allocated · {capacity(pool.free)} free")
+            display_pool(pool)
         if not snapshot.pools:
-            row("pools", "No imported pools reported")
+            row("pools", snapshot.pool_message or "No imported pools reported")
         status.set_text(" ".join(filter(None, (creation_notice, *snapshot.messages))))
         creation_notice = ""
         return False
