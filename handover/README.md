@@ -8,6 +8,11 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.2.1-alpha — RAID planner presentation
+
+- Hands-on testing of 0.2.0-alpha confirmed layout planning with two drives and the boot-drive exclusion. The updated GTK planner separates selectable drives, exclusion reasons, and layout estimates. Capacities are right-aligned beside the drive or layout they describe.
+- The planner remains read-only, using the same eligibility and capacity calculations as 0.2.0-alpha. The GTK regression covers selection count, excluded boot-drive details and layout visibility. Identity revalidation and isolated write-path work remain the next functional checkpoint.
+
 ## Super Storage 0.2.0-alpha — first mdraid planning checkpoint
 
 - Device rows show model and essential status. **Device details** contains paths and identifiers.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Super Storage 0.2.1-alpha (Storage Development)
+
+- Separate drive selection from layout estimates, align capacity figures and group exclusion reasons under **Excluded drives**.
+
 ## Super Storage 0.2.0-alpha (Storage Development)
 
 - Keep essential drive information visible and move hardware identifiers and paths into **Device details**.

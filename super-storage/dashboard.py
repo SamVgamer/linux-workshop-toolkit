@@ -122,38 +122,76 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
     def refresh_planner(snapshot):
         while (child := planner_body.get_first_child()) is not None:
             planner_body.remove(child)
-        planner_body.append(Gtk.Label(
-            label="Estimates use the smallest selected drive and exclude metadata and filesystem overhead. "
-                  "Planning does not write to drives or verify that they are empty.",
-            wrap=True, xalign=0, css_classes=["dim-label"]))
+        selected = Gtk.Label(xalign=1, css_classes=["dim-label"])
+        drive_header = Gtk.Box(spacing=8)
+        drive_header.append(Gtk.Label(label="Drives", xalign=0, hexpand=True, css_classes=["heading"]))
+        drive_header.append(selected)
+        planner_body.append(drive_header)
+        available = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+        unavailable = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+        estimates = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+        planner_body.append(available)
         options = []
-        result = Gtk.Label(xalign=0, wrap=True, selectable=True)
+
+        def comparison_row(target, title, detail, value, *, check=None):
+            outer = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, hexpand=True)
+            text.append(check if check is not None else Gtk.Label(
+                label=title, xalign=0, wrap=True, css_classes=["heading"]))
+            if detail:
+                text.append(Gtk.Label(label=detail, xalign=0, wrap=True, css_classes=["dim-label"]))
+            outer.append(text)
+            outer.append(Gtk.Label(label=value, xalign=1, valign=Gtk.Align.CENTER,
+                                   css_classes=["numeric", "heading"]))
+            target.append(outer)
+
+        hint = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
 
         def update(_button=None):
-            layouts = raid_layouts(size for check, size in options if check.get_active())
-            result.set_text("\n".join(
-                f"{layout.name} · {capacity(layout.capacity_bytes)} · " + (
-                    f"Survives any {layout.failures_tolerated} drive "
-                    + ("failure" if layout.failures_tolerated == 1 else "failures")
-                    if layout.failures_tolerated else "No redundancy")
-                for layout in layouts
-            ) if layouts else "Select at least two drives to compare layouts.")
+            sizes = [size for check, size in options if check.get_active()]
+            selected.set_text(f"{len(sizes)} selected")
+            layouts = raid_layouts(sizes)
+            estimates.set_visible(bool(layouts))
+            hint.set_visible(not layouts)
+            while (child := estimates.get_first_child()) is not None:
+                estimates.remove(child)
+            for layout in layouts:
+                failures = layout.failures_tolerated
+                protection = "No redundancy"
+                if failures == 1:
+                    protection = "Survives any single drive failure"
+                elif failures > 1:
+                    protection = f"Survives any {failures} drive failures"
+                comparison_row(estimates, layout.name, protection, capacity(layout.capacity_bytes))
 
+        excluded_count = 0
         for device, reason in raid_candidates(snapshot):
             name = f"{device.model} ({device.path})" if device.model else device.path
-            label = f"{name} · {capacity(device.size_bytes)}"
             if reason:
-                planner_body.append(Gtk.Label(label=f"{label} · {reason}", wrap=True, xalign=0))
+                excluded_count += 1
+                comparison_row(unavailable, name, reason, capacity(device.size_bytes))
             else:
-                check = Gtk.CheckButton(label=label)
+                check = Gtk.CheckButton(label=device.model or device.path)
+                check.set_tooltip_text(name)
                 check.connect("toggled", update)
                 options.append((check, device.size_bytes))
-                planner_body.append(check)
-        planner_body.append(result)
-        if options:
-            update()
-        else:
-            result.set_text("No drives available in this inventory for layout planning.")
+                comparison_row(available, "", device.path if device.model else "", capacity(device.size_bytes),
+                               check=check)
+        available.set_visible(bool(options))
+        if excluded_count:
+            excluded = Gtk.Expander(label=f"Excluded drives ({excluded_count})")
+            excluded.set_child(unavailable)
+            planner_body.append(excluded)
+        planner_body.append(Gtk.Label(label="Layout estimates", xalign=0, margin_top=8, css_classes=["heading"]))
+        hint.set_text("Select at least two drives to compare layouts." if options
+                      else "No drives available for planning.")
+        planner_body.append(hint)
+        planner_body.append(estimates)
+        planner_body.append(Gtk.Label(
+            label="Read-only estimates use the smallest selected drive and exclude metadata and filesystem overhead. "
+                  "Drive contents are unverified.",
+            wrap=True, xalign=0, css_classes=["dim-label"]))
+        update()
 
     def display(snapshot, error):
         nonlocal latest

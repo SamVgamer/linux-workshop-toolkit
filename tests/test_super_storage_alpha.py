@@ -160,10 +160,22 @@ class StorageDashboardTests(unittest.TestCase):
         planner.set_expanded(True)
         checks = [widget for widget in widgets(planner) if isinstance(widget, Gtk.CheckButton)]
         self.assertEqual(len(checks), 2)
+        excluded = next(widget for widget in widgets(planner) if isinstance(widget, Gtk.Expander))
+        self.assertEqual(excluded.get_label(), "Excluded drives (1)")
+        self.assertFalse(excluded.get_expanded())
+        excluded.set_expanded(True)
+        self.assertTrue(any(widget.get_text() == "Boot or root filesystem backing"
+                            for widget in widgets(excluded) if isinstance(widget, Gtk.Label)))
         for check in checks:
             check.set_active(True)
         result = [widget.get_text() for widget in widgets(planner) if isinstance(widget, Gtk.Label)]
-        self.assertTrue(any("RAID1 · mirror" in label and "RAID0 · stripe" in label for label in result))
+        self.assertIn("2 selected", result)
+        self.assertIn("RAID1 · mirror", result)
+        self.assertIn("RAID0 · stripe", result)
+        self.assertIn("No redundancy", result)
+        checks[0].set_active(False)
+        self.assertNotIn("RAID0 · stripe", [widget.get_text() for widget in widgets(planner)
+                                          if isinstance(widget, Gtk.Label)])
         load.assert_called_once_with()
 
 
