@@ -1,5 +1,9 @@
 # Changelog
 
+## Super Storage 0.2.3-alpha (Storage Development)
+
+- Fix blank RAID capacity bars and verify their coloured segments in the displayed GTK window.
+
 ## Super Storage 0.2.2-alpha (Storage Development)
 
 - Add stacked capacity bars to RAID estimates for usable space, protection and unused capacity.

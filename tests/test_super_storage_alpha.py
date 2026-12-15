@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from dataclasses import replace
+from itertools import groupby, islice
 from pathlib import Path
 import os
 import shutil
@@ -107,7 +108,8 @@ class StorageDashboardTests(unittest.TestCase):
         gi.require_version("Gtk", "4.0")
         gi.require_version("Gdk", "4.0")
         from gi.repository import Gdk, GLib, Gtk
-        from dashboard import CapacityBar, window_for
+        from dashboard import CAPACITY_SEGMENTS, CapacityBar, window_for
+        from PIL import ImageGrab
 
         disk = block_device(node("/dev/nvme0n1", "disk", "259:0", model="Boot NVMe", serial="TEST-SERIAL", children=[
             node("/dev/nvme0n1p1", "part", "259:1", mountpoints=["/boot/efi"]),
@@ -169,6 +171,7 @@ class StorageDashboardTests(unittest.TestCase):
         excluded.set_expanded(True)
         self.assertTrue(any(widget.get_text() == "Boot or root filesystem backing"
                             for widget in widgets(excluded) if isinstance(widget, Gtk.Label)))
+        excluded.set_expanded(False)
         for check in checks:
             check.set_active(True)
         result = [widget.get_text() for widget in widgets(planner) if isinstance(widget, Gtk.Label)]
@@ -179,10 +182,33 @@ class StorageDashboardTests(unittest.TestCase):
         bars = [widget for widget in widgets(planner) if isinstance(widget, CapacityBar)]
         self.assertEqual([bar.parts for bar in bars],
                          [(10**12, 10**12, 10**12), (10**12, 10**12, 10**12), (2 * 10**12, 0, 10**12)])
-        for bar in bars:
-            bar.allocate(300, 12, -1, None)
-            bar.do_snapshot(Gtk.Snapshot())
-            self.assertIn("Unused", bar.get_tooltip_text())
+        self.assertTrue(all("Unused" in bar.get_tooltip_text() for bar in bars))
+        window.present()
+        usable, protection, unused = (tuple(bytes.fromhex(color[1:])) for _, color in CAPACITY_SEGMENTS)
+
+        def rendered_bars():
+            screen = ImageGrab.grab().convert("RGB")
+            pixels = iter(screen.getdata())
+            patterns = set()
+            for _ in range(screen.height):
+                segments = tuple(color for color, group in groupby(islice(pixels, screen.width))
+                                 if color in (usable, protection, unused)
+                                 and sum(1 for _ in group) >= 100)
+                patterns.add(segments)
+            return patterns
+
+        expected_patterns = {(usable, protection, unused), (usable, unused)}
+        deadline = time.monotonic() + 5
+        patterns = set()
+        while time.monotonic() < deadline:
+            while context.iteration(False):
+                pass
+            patterns = rendered_bars()
+            if expected_patterns <= patterns:
+                break
+            time.sleep(0.05)
+        self.assertTrue(expected_patterns <= patterns,
+                        f"Expected mirror and stripe pixels in the mapped window, found {patterns}")
         checks[0].set_active(False)
         self.assertFalse(any(isinstance(widget, CapacityBar) for widget in widgets(planner)))
         self.assertNotIn("RAID0 · stripe", [widget.get_text() for widget in widgets(planner)

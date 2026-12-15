@@ -8,6 +8,11 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.2.3-alpha — RAID capacity bar rendering
+
+- Hands-on feedback showed a legend and empty rows where the bars should appear in 0.2.2-alpha. Use a GTK picture backed by a memory texture. Keep the existing capacity estimates, legend, hover amounts and accessible text.
+- The desktop test captures the mapped planner under Xvfb and checks the visible segment colours for both a mirror and a stripe with unequal drives. The old test invoked the snapshot method directly and did not check on-screen pixels.
+
 ## Super Storage 0.2.2-alpha — RAID capacity bars
 
 - RAID layout estimates now use an equal-width bar per layout, scaled to the total raw capacity of the selected drives. Segments distinguish usable data capacity, protection and unused capacity from unequal drive sizes. Exact rounded amounts are available on hover and via the accessible label. Metadata and filesystem overhead remain outside the estimates.

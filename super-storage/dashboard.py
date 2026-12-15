@@ -9,9 +9,7 @@ import threading
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-gi.require_version("Graphene", "1.0")
-gi.require_version("Gsk", "4.0")
-from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 from backends import device_view_roots, raid_candidates, raid_layouts, scan
 
@@ -24,31 +22,27 @@ APP_ID = STORAGE_ICON_NAME
 CAPACITY_SEGMENTS = (("Usable", "#249d83"), ("Protection", "#5086de"), ("Unused", "#858c98"))
 
 
-class CapacityBar(Gtk.Widget):
+class CapacityBar(Gtk.Picture):
     def __init__(self, layout):
-        super().__init__(height_request=12, hexpand=True)
+        super().__init__(height_request=12, hexpand=True, content_fit=Gtk.ContentFit.FILL)
         self.parts = (layout.capacity_bytes, layout.protection_bytes, layout.unused_bytes)
         description = " · ".join(f"{label} {GLib.format_size(size)}"
                                  for size, (label, _) in zip(self.parts, CAPACITY_SEGMENTS))
         self.set_tooltip_text(description)
-        self.update_property([Gtk.AccessibleProperty.LABEL], [description])
+        self.set_alternative_text(description)
 
-    def do_snapshot(self, snapshot):
-        width, height = self.get_width(), self.get_height()
-        frame = Graphene.Rect().init(0, 0, width, height)
-        snapshot.push_rounded_clip(Gsk.RoundedRect().init_from_rect(frame, height / 2))
+        width = 1024
         total = sum(self.parts)
-        start = 0
+        pixels = bytearray()
+        end = 0
         for size, (_, color) in zip(self.parts, CAPACITY_SEGMENTS):
-            if size:
-                end = start + size
-                left = width * start / total
-                right = width * end / total
-                rgba = Gdk.RGBA()
-                rgba.parse(color)
-                snapshot.append_color(rgba, Graphene.Rect().init(left, 0, right - left, height))
-                start = end
-        snapshot.pop()
+            end += size
+            boundary = round(end * width / total)
+            rgba = bytes.fromhex(color[1:]) + b"\xff"
+            pixels.extend(rgba * (boundary - len(pixels) // 4))
+        texture = Gdk.MemoryTexture.new(width, 1, Gdk.MemoryFormat.R8G8B8A8,
+                                        GLib.Bytes.new(bytes(pixels)), width * 4)
+        self.set_paintable(texture)
 
 
 def window_for(application, Gtk, Gdk, GLib, *, load=scan):
