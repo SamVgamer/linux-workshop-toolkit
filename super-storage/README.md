@@ -1,4 +1,4 @@
-# Super Storage 0.4.1-alpha
+# Super Storage 0.4.2-alpha
 
 GTK storage management for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
@@ -27,6 +27,12 @@ Open **Storage Manager → RAID helper**, then choose **Install** or **Update** 
 Update the RAID helper, then choose **Replace missing member…** on a degraded two-drive RAID1. Select a blank disk at least as large as the remaining member, check its identity and type `I AGREE`. Super Storage revalidates the array and candidate after authorization. The helper adds the drive as a spare so mdraid can rebuild the mirror. It stops if the replacement has existing signatures. Healthy-member replacement, re-adding an old member and replacement for other RAID levels are outside this release.
 
 For offline installation, the Debian package is available from [Storage CI](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/storage-checks.yml?query=branch%3Adevelopment%2Fsuper-storage). To build it yourself from a verified checkout, run `bash super-storage/build-raid-helper.sh` as your normal user.
+
+## Delete an mdraid array
+
+In **mdraid**, choose **Delete array…**, review the array and member devices, and type `I AGREE`. Update the RAID helper first. The operation stops the array and clears its native RAID 1.x member metadata. This makes the array's data inaccessible. The operation leaves unrelated disk signatures and other contents in place.
+
+Deletion requires an idle array with every expected member present. Unmount its filesystems, deactivate stacked storage, and remove any persistent mount entries first. Boot arrays are protected. If clearing a member fails after the array stops, the helper reports the members it cleared and the error.
 
 ## Volumes
 

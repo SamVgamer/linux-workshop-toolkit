@@ -229,6 +229,54 @@ def replace_raid_member(array, disk, confirmation):
     return f"Added {disk.path} to {array.device}. mdraid will report when a rebuild starts."
 
 
+def deletion_blocker(snapshot, array):
+    if not snapshot.boot_observed or array.device_number in snapshot.boot_devices:
+        return "Boot storage is protected."
+    if (not array.device_number or not array.disk_sequence or not array.uuid_alias
+            or not MD_UUID_ALIAS.fullmatch(array.uuid_alias) or not re.fullmatch(r"/dev/md[0-9]+", array.device)):
+        return "A stable array identity is unavailable."
+    if (array.degraded != 0 or not array.expected or len(array.members) != array.expected
+            or array.state not in {"active", "active-idle", "clean", "read-auto", "readonly"}
+            or (array.sync_action != "idle" and (array.level != "raid0" or array.sync_action is not None))):
+        return "Deletion requires an idle array with all expected members attached."
+    roots = [device for device in walk(snapshot.devices) if device.major_minor == array.device_number]
+    if not roots or any(device.mounts for device in walk(roots)):
+        return "Unmount all filesystems on the array before deleting it."
+    if any(child.kind != "part" for root in roots for child in walk(root.children)):
+        return "Deactivate storage layered on the array before deleting it."
+    return None
+
+
+def deletion_members(snapshot, array):
+    by_number = {device.major_minor: device for device in walk(snapshot.devices)
+                 if Path(device.kernel_name or device.path).name in array.members}
+    identities = []
+    for member in array.members:
+        matches = [device for device in by_number.values()
+                   if Path(device.kernel_name or device.path).name == member]
+        if len(matches) != 1 or not re.fullmatch(r"[a-zA-Z0-9_+-]+", member):
+            raise ValueError("A member drive has an ambiguous kernel identity.")
+        device = matches[0]
+        sequence = disk_sequence(device)
+        if (not sequence or device.read_only is not False or device.major_minor in snapshot.boot_devices
+                or device.mounts or device.path != f"/dev/{member}"):
+            raise ValueError(f"{device.path} is protected, read-only or cannot be identified.")
+        identities.append([device.path, device.major_minor, sequence])
+    return identities
+
+
+def delete_array(snapshot, array):
+    if not helper_at_least("0.4.2~alpha"):
+        raise ValueError("Update the RAID helper in Storage Manager to delete arrays.")
+    reason = deletion_blocker(snapshot, array)
+    if reason:
+        raise ValueError(reason)
+    plan = {"schema": 4, "array": repair_identity(array), "members": deletion_members(snapshot, array),
+            "confirmation": f"DELETE {array.device}"}
+    submit_array_plan(plan)
+    return f"Deleted {array.device} and cleared its RAID member metadata."
+
+
 def filesystem_creation_blocker(snapshot, array):
     if not snapshot.boot_observed or array.device_number in snapshot.boot_devices:
         return "Boot storage is protected."
@@ -544,7 +592,11 @@ def scan(*, include_pools=True):
 
 
 def disk_sequence(device):
-    return number(sysfs_value(Path("/sys/dev/block") / device.major_minor / "diskseq"))
+    node = Path("/sys/dev/block") / device.major_minor
+    sequence = number(sysfs_value(node / "diskseq"))
+    if sequence is None and device.kind == "part":
+        sequence = number(sysfs_value(node.resolve().parent / "diskseq"))
+    return sequence
 
 
 def open_udisks_readonly(device):

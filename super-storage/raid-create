@@ -15,13 +15,15 @@ import sys
 
 sys.path.insert(0, "/usr/lib/super-storage")
 from backends import (
-    CREATE_LEVELS, disk_sequence, filesystem_creation_blocker, raid_candidates, raid_layouts, raid_member_identity,
+    CREATE_LEVELS, deletion_blocker, deletion_members, disk_sequence, filesystem_creation_blocker,
+    raid_candidates, raid_layouts, raid_member_identity,
     read_signatures, repair_blocker, repair_candidates, repair_identity, scan, valid_array_name,
-    valid_filesystem_label,
+    sysfs_value, valid_filesystem_label, walk,
 )
 
 DEVICE_FLAGS = os.O_RDONLY | os.O_CLOEXEC
 BLKGETDISKSEQ = 0x80081280
+STOP_ARRAY = 0x0932  # Linux _IO(MD_MAJOR, 0x32)
 LOCK = "/run/super-storage-raid.lock"
 
 
@@ -208,6 +210,95 @@ def format_filesystem(plan, owner_uid=0):
                           (trigger.stderr.strip() or "Refresh the inventory before attempting another operation."))
 
 
+def resolve_delete(plan):
+    snapshot = scan(include_pools=False)
+    array = next((row for row in snapshot.arrays if repair_identity(row) == plan.get("array")), None)
+    if array is None or plan.get("confirmation") != f"DELETE {array.device}":
+        raise ValueError("The array identity or deletion confirmation changed.")
+    reason = deletion_blocker(snapshot, array)
+    if reason:
+        raise ValueError(reason)
+    members = deletion_members(snapshot, array)
+    if members != plan.get("members"):
+        raise ValueError("The selected RAID members changed. Review the array again.")
+    return snapshot, array, members
+
+
+def mdadm(*arguments, fd=None):
+    return subprocess.run(["/usr/sbin/mdadm", *arguments], stdin=subprocess.DEVNULL,
+                          pass_fds=() if fd is None else (fd,), capture_output=True, text=True,
+                          env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"}, timeout=30)
+
+
+def member_uuid(fd):
+    result = mdadm("--examine", "--export", f"/proc/self/fd/{fd}", fd=fd)
+    if result.returncode:
+        raise ValueError("The RAID metadata on a member could not be verified.")
+    values = re.findall(r"^MD_UUID=([a-fA-F0-9:]+)$", result.stdout, re.MULTILINE)
+    if len(values) != 1:
+        raise ValueError("The RAID UUID on a member could not be verified.")
+    return values[0].replace(":", "").lower()
+
+
+def check_array_mount_configuration(snapshot, array):
+    roots = [device for device in walk(snapshot.devices) if device.major_minor == array.device_number]
+    volume_paths = {str(Path(device.path).resolve()) for device in walk(roots)}
+    result = subprocess.run(["/usr/bin/findmnt", "--fstab", "--evaluate", "--list", "--raw",
+                             "--noheadings", "--output", "SOURCE"], capture_output=True, text=True, timeout=10)
+    if result.returncode not in (0, 1) or result.stderr:
+        raise ValueError("The system mount configuration could not be checked.")
+    sources = {str(Path(line.split("[", 1)[0]).resolve()) for line in result.stdout.splitlines()
+               if line.startswith("/dev/")}
+    if volume_paths & sources:
+        raise ValueError("Remove this array's persistent mount configuration before deleting it.")
+
+
+def delete(plan):
+    with ExitStack() as stack:
+        lock_operation(stack)
+        snapshot, array, members = resolve_delete(plan)
+        check_array_mount_configuration(snapshot, array)
+        metadata = sysfs_value(Path("/sys/dev/block") / array.device_number / "md/metadata_version")
+        if metadata not in {"1.0", "1.1", "1.2"}:
+            raise ValueError("Deletion supports native mdraid 1.x metadata.")
+        expected_uuid = Path(array.uuid_alias).name.removeprefix("md-uuid-").replace(":", "").lower()
+        opened = []
+        for path, number, sequence in members:
+            fd = os.open(path, DEVICE_FLAGS | os.O_NOFOLLOW)
+            stack.callback(os.close, fd)
+            verify_block(fd, number, sequence, path)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if member_uuid(fd) != expected_uuid:
+                raise ValueError(f"{path} belongs to a different RAID array.")
+            opened.append((fd, path, number, sequence))
+
+        snapshot, _, _ = resolve_delete(plan)
+        check_array_mount_configuration(snapshot, array)
+        target = Path(array.uuid_alias).resolve(strict=True)
+        if target != Path(array.device):
+            raise ValueError("The RAID UUID no longer resolves to the selected array.")
+        with os.fdopen(os.open(target, DEVICE_FLAGS | os.O_NOFOLLOW), "rb", buffering=0) as node:
+            verify_block(node.fileno(), array.device_number, array.disk_sequence, array.device)
+            try:
+                fcntl.ioctl(node.fileno(), STOP_ARRAY)
+            except OSError as error:
+                raise OSError(f"The array could not be stopped. {error.strerror}") from error
+
+        cleared = []
+        try:
+            for fd, path, number, sequence in opened:
+                verify_block(fd, number, sequence, path)
+                if member_uuid(fd) != expected_uuid:
+                    raise ValueError(f"{path} no longer has the selected array's RAID metadata.")
+                result = mdadm("--zero-superblock", f"--metadata={metadata}", f"/proc/self/fd/{fd}", fd=fd)
+                if result.returncode:
+                    raise OSError(result.stderr.strip() or f"RAID metadata could not be cleared from {path}.")
+                cleared.append(path)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            affected = ", ".join(cleared) or "none confirmed"
+            raise OSError(f"The array was stopped. Members cleared: {affected}. {error}") from error
+
+
 def main():
     if os.geteuid() != 0 or not os.environ.get("PKEXEC_UID", "").isdigit():
         raise ValueError("Run array creation through Super Storage authorization.")
@@ -221,6 +312,8 @@ def main():
         repair(plan)
     elif plan.get("schema") == 3:
         format_filesystem(plan, int(os.environ["PKEXEC_UID"]))
+    elif plan.get("schema") == 4:
+        delete(plan)
     else:
         create(plan)
 

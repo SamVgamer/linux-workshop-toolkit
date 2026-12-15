@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.4.2-alpha — delete mdraid arrays
+
+- Deletion requires a verified, idle array with all expected members and native 1.x metadata. The helper checks persistent mounts, active consumers, boot protection, kernel identities and member RAID UUIDs.
+- The helper stops the verified kernel array and uses mdadm to clear native superblocks. It reports partial completion if a member fails.
+- Disposable tests verify removal of RAID0, RAID1 and RAID10, refusal while a boot mount is configured, and reassembly failure after deletion.
+
 ## Super Storage 0.4.1-alpha — shorter confirmations
 
 - The UI accepts `I AGREE` for RAID creation, drive replacement and ext4 creation. Changing the selected replacement clears the entry. The helper still verifies the original operation-specific confirmation and device identity.

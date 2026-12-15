@@ -254,6 +254,26 @@ assert usage.mount == mount and min(usage.used, usage.available) > 0, usage
 print("The mounted disposable mirror reported allocated and available filesystem space.")
 PY
         sudo systemctl stop "$unit"
+        sudo /usr/bin/python3 -I - "$array" <<'PYTEST'
+from pathlib import Path
+import runpy
+import sys
+
+helper = runpy.run_path("/usr/lib/super-storage/create-array")
+from backends import deletion_members, repair_identity, scan
+
+path = str(Path(sys.argv[1]).resolve(strict=True))
+snapshot = scan(include_pools=False)
+array = next(row for row in snapshot.arrays if row.device == path)
+plan = dict(schema=4, array=repair_identity(array), members=deletion_members(snapshot, array),
+            confirmation=f"DELETE {path}")
+try:
+    helper["delete"](plan)
+except ValueError as error:
+    assert "persistent mount" in str(error), error
+else:
+    raise AssertionError("Deletion was allowed while a boot mount was configured.")
+PYTEST
         sudo /usr/bin/python3 -I - "$PWD/super-storage" "$array" <<'PYTEST'
 from pathlib import Path
 import sys
@@ -269,5 +289,33 @@ PYTEST
         sudo rmdir "$mountpoint"
         mountpoint=""
     fi
+    sudo /usr/bin/python3 -I - "$array" "${loops[@]}" <<'PYTEST'
+from pathlib import Path
+import runpy
+import sys
+
+helper = runpy.run_path("/usr/lib/super-storage/create-array")
+from backends import deletion_members, repair_identity, scan
+
+path = str(Path(sys.argv[1]).resolve(strict=True))
+snapshot = scan(include_pools=False)
+array = next(row for row in snapshot.arrays if row.device == path)
+members = deletion_members(snapshot, array)
+assert {member[0] for member in members} == set(sys.argv[2:])
+plan = dict(schema=4, array=repair_identity(array), members=members, confirmation=f"DELETE {path}")
+helper["delete"](plan)
+PYTEST
+    sudo udevadm settle
+    for member in "${loops[@]}"; do
+        if sudo mdadm --examine "$member"; then
+            echo "A disposable RAID member still contains array metadata." >&2
+            exit 1
+        fi
+    done
+    if sudo mdadm --assemble "$array" --uuid="$array_uuid" "${loops[@]}"; then
+        echo "The deleted array could still be reassembled." >&2
+        exit 1
+    fi
+    printf 'Deleted disposable %s and confirmed it cannot be reassembled.\n' "$level"
     release_devices
 done

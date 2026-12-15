@@ -226,7 +226,7 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
             if version and not installed and package_status != "config-files":
                 summary = f"Installation incomplete · {version.replace('~', '-')}"
             row.append(Gtk.Label(label=summary, xalign=0, css_classes=["dim-label"]))
-            row.append(Gtk.Label(label="Enables RAID creation, member replacement and ext4 creation.", xalign=0, wrap=True))
+            row.append(Gtk.Label(label="Enables RAID creation, member replacement, deletion and ext4 creation.", xalign=0, wrap=True))
             controls = Gtk.Box(spacing=6)
             row.append(controls)
             verb = "Update" if installed else "Install"

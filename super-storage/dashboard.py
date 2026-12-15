@@ -12,7 +12,8 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from backends import (
-    CREATE_LEVELS, create_array, create_filesystem, creation_available, dashboard_scan, device_view_roots,
+    CREATE_LEVELS, create_array, create_filesystem, creation_available, dashboard_scan, delete_array,
+    deletion_blocker, deletion_members, device_view_roots,
     boot_mount_path, filesystem_action, filesystem_creation_blocker, helper_at_least, mount_blocker, raid_candidates,
     raid_layouts, raid_preflight, repair_blocker, repair_candidates, replace_raid_member,
     replacement_available, valid_array_name, valid_filesystem_label, volumes, walk,
@@ -628,6 +629,14 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
                 card.append(button)
                 if reason:
                     card.append(Gtk.Label(label=reason, xalign=0, wrap=True, css_classes=["dim-label"]))
+            reason = deletion_blocker(snapshot, array)
+            if not reason and not helper_at_least("0.4.2~alpha"):
+                reason = "Update the RAID helper in Storage Manager to delete arrays."
+            button = Gtk.Button(label="Delete array…", halign=Gtk.Align.START, sensitive=not reason)
+            if reason:
+                button.set_tooltip_text(reason)
+            button.connect("clicked", lambda _, current=snapshot, target=array: confirm_delete(current, target))
+            card.append(button)
         if not snapshot.arrays:
             row("arrays", "No kernel mdraid arrays detected")
 
@@ -657,6 +666,41 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             return False
 
         run_in_background(operation, finish)
+
+    def confirm_delete(snapshot, array):
+        if creating or not refresh.get_sensitive():
+            return
+        try:
+            members = deletion_members(snapshot, array)
+        except ValueError as error:
+            status.set_text(str(error))
+            return
+        dialog = Gtk.Dialog(title=f"Delete RAID array {array.device}", transient_for=window, modal=True)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        accept = dialog.add_button("Delete array", Gtk.ResponseType.ACCEPT)
+        accept.add_css_class("destructive-action")
+        accept.set_sensitive(False)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        body = dialog.get_content_area()
+        body.set_spacing(8)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(body, f"set_margin_{edge}")(12)
+        devices = ", ".join(member[0] for member in members)
+        body.append(Gtk.Label(
+            label=f"Deleting {array.device} removes RAID metadata from {devices} and makes the array's data inaccessible.",
+            xalign=0, wrap=True))
+        phrase = Gtk.Entry(placeholder_text="Type I AGREE to confirm")
+        body.append(phrase)
+        phrase.connect("changed", lambda entry: accept.set_sensitive(agreed(entry)))
+
+        def reply(_dialog, response):
+            confirmed = response == Gtk.ResponseType.ACCEPT and accept.get_sensitive()
+            dialog.destroy()
+            if confirmed:
+                run_volume_action(lambda: delete_array(snapshot, array), "Deleting RAID array…")
+
+        dialog.connect("response", reply)
+        dialog.present()
 
     def confirm_format(array):
         dialog = Gtk.Dialog(title="Create ext4 filesystem", transient_for=window, modal=True)

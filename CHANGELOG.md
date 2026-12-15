@@ -1,5 +1,9 @@
 # Changelog
 
+## Super Storage 0.4.2-alpha (Storage Development)
+
+- Delete eligible mdraid arrays by stopping the array and clearing RAID metadata on its verified members.
+
 ## Super Storage 0.4.1-alpha (Storage Development)
 
 - Use a single `I AGREE` prompt for RAID creation, replacement and ext4 formatting.

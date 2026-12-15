@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
 from backends import (
     Array, FilesystemUsage, Snapshot, boot_mount_path, boot_protection, device_view_roots,
-    filesystem_creation_blocker, imported_pools, mount_blocker, volumes,
+    deletion_blocker, filesystem_creation_blocker, imported_pools, mount_blocker, volumes,
     md_arrays, md_filesystem_usage, open_udisks_readonly,
     parse_pool_status, parse_pools,
     probe_signatures, raid_preflight, raid_candidates, raid_layouts, raid_member_identity,
@@ -80,6 +80,11 @@ class DiscoveryTests(unittest.TestCase):
                       uuid_alias="/dev/disk/by-id/md-uuid-" + "a" * 32)
         snapshot = Snapshot((os_volume, raid), frozenset((os_volume.major_minor,)), True, (array,), (), ())
         self.assertIsNone(filesystem_creation_blocker(snapshot, array))
+        self.assertIsNone(deletion_blocker(snapshot, array))
+        mounted = replace(snapshot, devices=(os_volume, replace(raid, mounts=("/mnt/fixture",))))
+        self.assertIn("Unmount", deletion_blocker(mounted, array))
+        self.assertIn("Boot", deletion_blocker(replace(snapshot, boot_observed=False), array))
+        self.assertTrue(deletion_blocker(snapshot, replace(array, degraded=1)))
         for unsafe in (replace(array, degraded=1), replace(array, sync_action="recover"),
                        replace(array, uuid_alias=None)):
             self.assertTrue(filesystem_creation_blocker(snapshot, unsafe))
