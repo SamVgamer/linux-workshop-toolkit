@@ -221,9 +221,14 @@ def md_arrays(devices, sys_root=Path("/sys/dev/block")):
             members = tuple(sorted(entry.name for entry in (node / "slaves").iterdir()))
         except OSError:
             members = ()
+        level = sysfs_value(md / "level")
+        expected = number(sysfs_value(md / "raid_disks"))
+        degraded = number(sysfs_value(md / "degraded"))
+        if level == "raid0" and degraded is None and expected and len(members) == expected:
+            # RAID0 normally lacks a degraded counter. Confirm all members first.
+            degraded = 0
         arrays[device.major_minor] = Array(
-            device.path, sysfs_value(md / "level"), sysfs_value(md / "array_state"),
-            number(sysfs_value(md / "raid_disks")), number(sysfs_value(md / "degraded")), members)
+            device.path, level, sysfs_value(md / "array_state"), expected, degraded, members)
     return tuple(arrays.values())
 
 

@@ -173,6 +173,11 @@ class DiscoveryTests(unittest.TestCase):
             (actual,) = md_arrays([array, array], root)
             self.assertEqual((actual.level, actual.expected, actual.degraded), ("raid1", 2, 1))
             self.assertEqual(actual.members, ("loop0",))
+            (md / "level").write_text("raid0")
+            (md / "degraded").unlink()
+            (node_path / "slaves" / "loop1").mkdir()
+            (stripe,) = md_arrays([array], root)
+            self.assertEqual(stripe.degraded, 0)
 
     def test_zfs_counters_are_exact_and_missing_backend_is_explicit(self):
         (pool,) = parse_pools("archive\t18446744073709551615\t1000\t321\t679\tONLINE\n")
