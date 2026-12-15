@@ -222,14 +222,24 @@ assert filesystem_action(get_volume(), boot_mount=True).startswith("Boot mount c
 PYTEST
         unit="$(systemd-escape --path --suffix=mount "$mountpoint")"
         sudo systemctl daemon-reload
-        sudo systemctl start "$unit"
+        start_mount() {
+            if ! sudo systemctl start "$unit"; then
+                sudo systemctl cat "$unit" || true
+                sudo systemctl list-dependencies "$unit" || true
+                sudo journalctl -b -n 80 --no-pager || true
+                ls -l "/dev/disk/by-uuid/$observed_uuid" || true
+                findmnt --fstab --mountpoint "$mountpoint" || true
+                return 1
+            fi
+        }
+        start_mount
         cp "$fixture/payload" "$mountpoint/checksum-payload"
         sudo systemctl stop "$unit"
         sudo mdadm --stop "$array"
         sudo udevadm settle
         sudo mdadm --assemble "$array" --uuid="$array_uuid" "${loops[@]}"
         sudo udevadm settle
-        sudo systemctl start "$unit"
+        start_mount
         actual="$(sudo sha256sum "$mountpoint/checksum-payload" | cut -d' ' -f1)"
         [[ "$actual" == "$expected" ]]
         PYTHONPATH=super-storage python3 - "$array" "$mountpoint" <<'PY'
