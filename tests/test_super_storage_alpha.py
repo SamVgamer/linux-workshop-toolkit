@@ -18,7 +18,8 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
 from backends import (
-    Array, FilesystemUsage, Snapshot, boot_protection, device_view_roots, imported_pools,
+    Array, FilesystemUsage, Snapshot, boot_mount_path, boot_protection, device_view_roots,
+    filesystem_creation_blocker, imported_pools, mount_blocker, volumes,
     md_arrays, md_filesystem_usage, open_udisks_readonly,
     parse_pool_status, parse_pools,
     probe_signatures, raid_preflight, raid_candidates, raid_layouts, raid_member_identity,
@@ -70,6 +71,29 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(md_filesystem_usage(array, (replace(volume, mounts=()),)), ())
             self.assertEqual(md_filesystem_usage(replace(array, device_number="0:999"),
                                                   (replace(volume, major_minor="0:999"),)), ())
+
+    def test_volume_operations_protect_boot_and_existing_array_data(self):
+        os_volume = block_device(node("/dev/vda1", "part", "9:1", fstype="ext4", uuid="boot"))
+        raid = block_device(node("/dev/md127", "raid1", "9:127", ro=False))
+        array = Array(raid.path, "raid1", "clean", 2, 0, ("sda", "sdb"),
+                      sync_action="idle", device_number=raid.major_minor, disk_sequence=9,
+                      uuid_alias="/dev/disk/by-id/md-uuid-" + "a" * 32)
+        snapshot = Snapshot((os_volume, raid), frozenset((os_volume.major_minor,)), True, (array,), (), ())
+        self.assertIsNone(filesystem_creation_blocker(snapshot, array))
+        for unsafe in (replace(array, degraded=1), replace(array, sync_action="recover"),
+                       replace(array, uuid_alias=None)):
+            self.assertTrue(filesystem_creation_blocker(snapshot, unsafe))
+        self.assertTrue(filesystem_creation_blocker(replace(snapshot, boot_observed=False), array))
+
+        raid = replace(raid, filesystem="ext4", uuid="9c38e4e4-08da-4bb0-af9c-ded2023d93df")
+        snapshot = replace(snapshot, devices=(os_volume, raid))
+        self.assertIn("existing storage", filesystem_creation_blocker(snapshot, array))
+        with patch("backends.disk_sequence", return_value=9):
+            ready, protected = volumes(snapshot)
+        self.assertIsNone(mount_blocker(ready, unmount=False))
+        self.assertTrue(mount_blocker(protected, unmount=False))
+        self.assertIn(raid.uuid, str(boot_mount_path(ready.device)))
+        self.assertIsNone(boot_mount_path(protected.device))
 
     def test_create_helper_rejects_boot_or_replaced_drives_and_whitelists_layouts(self):
         helper = runpy.run_path(str(ROOT / "super-storage/raid-create"))
@@ -517,6 +541,10 @@ class StorageDashboardTests(unittest.TestCase):
                             for widget in md_widgets))
         self.assertEqual([widget.get_active() for widget in checks], [False, True])
         self.assertIn(preflight, list(widgets(planner)))
+        stack.set_visible_child_name("volumes")
+        self.assertIn("No supported filesystems or unformatted RAID arrays detected",
+                      [widget.get_text() for widget in widgets(stack.get_visible_child())
+                       if isinstance(widget, Gtk.Label)])
         stack.set_visible_child_name("pools")
         pool_details = next(widget for widget in widgets(stack.get_visible_child())
                             if isinstance(widget, Gtk.Expander))

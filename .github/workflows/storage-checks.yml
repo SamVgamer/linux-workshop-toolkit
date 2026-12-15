@@ -64,7 +64,7 @@ jobs:
       - name: Create and reassemble all three layouts on disposable loop images
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
-          sudo apt-get install -y mdadm
+          sudo apt-get install -y mdadm e2fsprogs udisks2 python3-gi
           sudo modprobe loop
           sudo modprobe raid0
           sudo modprobe raid1

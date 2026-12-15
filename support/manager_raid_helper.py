@@ -68,10 +68,11 @@ def build_package(source, version, destination):
             shutil.copyfile(checked_file(source, f"super-storage/{original}"), target)
             target.chmod(mode)
         metadata = control / "control"
+        dependencies = (*DEPENDENCIES, "e2fsprogs") if compare_versions(package_version, "ge", "0.4.0~alpha") else DEPENDENCIES
         metadata.write_text(
             f"Package: {PACKAGE}\nVersion: {package_version}\nArchitecture: all\n"
             "Maintainer: Linux Workshop Toolkit contributors\n"
-            f"Depends: {', '.join(DEPENDENCIES)}\n"
+            f"Depends: {', '.join(dependencies)}\n"
             "Description: Super Storage privileged RAID creation helper\n"
             " Checks a confirmed drive selection before creating an mdraid array.\n"
         )

@@ -21,6 +21,12 @@ CREATE_HELPER = Path("/usr/lib/super-storage/create-array")
 MD_UUID_ALIAS = re.compile(r"/dev/disk/by-id/md-uuid-[a-fA-F0-9:]{32,40}")
 
 
+FILESYSTEMS = frozenset(("ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "vfat", "exfat", "ntfs", "iso9660", "udf"))
+UDISKS = "org.freedesktop.UDisks2"
+BLOCK = UDISKS + ".Block"
+FILESYSTEM = UDISKS + ".Filesystem"
+
+
 def raid_member_identity(device):
     return [device.path, device.major_minor, device.size_bytes, device.wwn,
             device.serial, list(device.stable_paths), device.disk_sequence]
@@ -38,15 +44,19 @@ def creation_available():
         return False
 
 
-def replacement_available():
+def helper_at_least(minimum):
     if not creation_available():
         return False
     result = subprocess.run(["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}\t${Version}",
                              "super-storage-raid-helper"], capture_output=True, text=True)
     state, _, version = result.stdout.strip().partition("\t")
     return state == "installed" and subprocess.run(
-        ["/usr/bin/dpkg", "--compare-versions", version, "ge", "0.3.2~alpha"], capture_output=True,
+        ["/usr/bin/dpkg", "--compare-versions", version, "ge", minimum], capture_output=True,
     ).returncode == 0
+
+
+def replacement_available():
+    return helper_at_least("0.3.2~alpha")
 
 
 def submit_array_plan(plan):
@@ -219,6 +229,37 @@ def replace_raid_member(array, disk, confirmation):
     return f"Added {disk.path} to {array.device}. mdraid will report when a rebuild starts."
 
 
+def filesystem_creation_blocker(snapshot, array):
+    if not snapshot.boot_observed or array.device_number in snapshot.boot_devices:
+        return "Boot storage is protected."
+    if (not array.device_number or not array.disk_sequence or not array.uuid_alias
+            or not MD_UUID_ALIAS.fullmatch(array.uuid_alias) or not re.fullmatch(r"/dev/md[0-9]+", array.device)):
+        return "A stable array identity is unavailable."
+    if (array.level not in CREATE_LEVELS.values() or not array.expected or array.degraded != 0
+            or len(array.members) != array.expected
+            or array.state not in {"active", "active-idle", "clean"}
+            or (array.sync_action != "idle" and (array.level != "raid0" or array.sync_action is not None))):
+        return "The array must be healthy, writable and idle."
+    roots = [device for device in walk(snapshot.devices) if device.major_minor == array.device_number]
+    if not roots or any(device.children or device.mounts or device.filesystem or device.uuid
+                        or device.partition_table or device.read_only is not False for device in roots):
+        return "The array has existing storage, is mounted or is read-only."
+    return None
+
+
+def valid_filesystem_label(label):
+    return isinstance(label, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,15}", label) is not None
+
+
+def create_filesystem(array, label, confirmation):
+    if not valid_filesystem_label(label) or confirmation != f"FORMAT {array.device}":
+        raise ValueError("The ext4 label or confirmation is invalid.")
+    if not helper_at_least("0.4.0~alpha"):
+        raise ValueError("Update the RAID helper in Storage Manager to create filesystems.")
+    submit_array_plan({"schema": 3, "array": repair_identity(array), "label": label, "confirmation": confirmation})
+    return f"Created ext4 filesystem {label} on {array.device}."
+
+
 def raid_layouts(sizes):
     """Estimate standard mdraid layouts using equal member sizes."""
     sizes = tuple(sizes)
@@ -348,8 +389,12 @@ def md_filesystem_usage(array, devices):
     root = next((disk for disk in walk(devices) if disk.major_minor == array.device_number), None)
     if root is None:
         return ()
+    return filesystem_usage(walk((root,)))
+
+
+def filesystem_usage(devices):
     volumes = {}
-    for device in walk((root,)):
+    for device in devices:
         for mount in device.mounts:
             if not mount.startswith("/") or device.major_minor in volumes:
                 continue
@@ -531,6 +576,144 @@ def open_udisks_readonly(device):
         if name.startswith(service + ".Error.NotAuthorized"):
             raise PermissionError("Read-only authorization was cancelled, denied or unavailable.") from error
         raise OSError("UDisks could not open the drive for read-only inspection.") from error
+
+
+@dataclass(frozen=True)
+class Volume:
+    device: BlockDevice
+    protected: bool
+    usage: tuple[FilesystemUsage, ...] = ()
+
+
+def volumes(snapshot, *, measure=False):
+    devices = {}
+    pending = list(snapshot.devices)
+    while pending:
+        device = pending.pop()
+        if device.kind in {"loop", "rom"} or re.fullmatch(
+                r"/dev/(?:zram|ram)[0-9]+", device.kernel_name or device.path):
+            continue
+        pending.extend(device.children)
+        if device.filesystem in FILESYSTEMS:
+            devices.setdefault(device.major_minor, device)
+    return tuple(
+        Volume(replace(device, disk_sequence=disk_sequence(device)),
+               not snapshot.boot_observed or device.major_minor in snapshot.boot_devices,
+               filesystem_usage((device,)) if measure else ())
+        for device in sorted(devices.values(), key=lambda item: item.path))
+
+
+def volume_identity(device):
+    return (device.path, device.major_minor, device.disk_sequence, device.filesystem, device.uuid)
+
+
+def mount_blocker(volume, *, unmount):
+    device = volume.device
+    if volume.protected:
+        return "Boot storage is protected."
+    if not device.uuid or not device.disk_sequence:
+        return "A stable filesystem identity is unavailable."
+    if unmount and len(device.mounts) != 1:
+        return "Unmount requires exactly one visible mount."
+    if not unmount and device.mounts:
+        return "This filesystem is already mounted."
+    return None
+
+
+def boot_mount_path(device):
+    if (device.filesystem != "ext4" or not re.fullmatch(r"/dev/md[0-9]+", device.path)
+            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", device.uuid or "")):
+        return None
+    return Path("/mnt") / f"super-storage-{device.uuid}"
+
+
+def filesystem_action(volume, *, unmount=False, boot_mount=None):
+    from gi.repository import Gio, GLib
+
+    observed = volumes(scan(include_pools=False))
+    selected = next((item for item in observed if volume_identity(item.device) == volume_identity(volume.device)), None)
+    if selected is None or selected.device.mounts != volume.device.mounts:
+        raise ValueError("The filesystem or its mount state changed. Refresh and select it again.")
+    device = selected.device
+    if boot_mount is None:
+        reason = mount_blocker(selected, unmount=unmount)
+        if reason:
+            raise ValueError(reason)
+    elif selected.protected or not device.disk_sequence or boot_mount_path(device) is None:
+        raise ValueError("A verified non-boot ext4 array is required.")
+    if sum(item.device.uuid == device.uuid for item in observed) != 1:
+        raise ValueError("Multiple devices have the same filesystem UUID.")
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    try:
+        (objects,) = bus.call_sync(
+            UDISKS, "/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager",
+            "GetManagedObjects", None, None, Gio.DBusCallFlags.NONE, 5_000, None,
+        ).unpack()
+        number = os.makedev(*map(int, device.major_minor.split(":")))
+        matches = [path for path, interfaces in objects.items() if FILESYSTEM in interfaces
+                   and (block := interfaces.get(BLOCK, {})).get("DeviceNumber") == number
+                   and block.get("IdUUID") == device.uuid and block.get("IdType") == device.filesystem
+                   and os.fsdecode(bytes(block.get("Device", ())).rstrip(b"\0")) == device.path]
+        if len(matches) != 1 or disk_sequence(device) != device.disk_sequence:
+            raise ValueError("UDisks could not verify the same filesystem.")
+        if boot_mount is not None:
+            return configure_boot_mount(bus, matches[0], objects[matches[0]][BLOCK], device, boot_mount)
+        options = {} if unmount or device.read_only is False else {"options": GLib.Variant("s", "ro")}
+        result = bus.call_sync(UDISKS, matches[0], FILESYSTEM, "Unmount" if unmount else "Mount",
+                               GLib.Variant("(a{sv})", (options,)), None,
+                               Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION, 120_000, None)
+        return f"Unmounted {device.path}." if unmount else f"Mounted at {result.unpack()[0]}."
+    except GLib.Error as error:
+        raise OSError(str(error)) from error
+
+
+def configure_boot_mount(bus, object_path, block, device, enable):
+    from gi.repository import Gio, GLib
+
+    target = boot_mount_path(device)
+    options = "defaults,nosuid,nodev,nofail,x-systemd.device-timeout=10s,x-super-storage"
+    spec = f"UUID={device.uuid}"
+    def decode(value):
+        return os.fsdecode(bytes(value).rstrip(b"\0"))
+
+    entries = [details for kind, details in block.get("Configuration", ()) if kind == "fstab"]
+    own = [entry for entry in entries if decode(entry.get("fsname", ())) == spec
+           and decode(entry.get("dir", ())) == str(target)
+           and "x-super-storage" in decode(entry.get("opts", ())).split(",")]
+    if len(own) > 1:
+        raise ValueError("Multiple Super Storage entries exist for this filesystem.")
+    if not enable and not own:
+        raise ValueError("Super Storage has no boot mount to remove for this filesystem.")
+    if enable and own:
+        return f"Boot mount already configured at {target}."
+    if enable:
+        if entries:
+            raise ValueError("This filesystem already has a mount configuration.")
+        if device.mounts and device.mounts != (str(target),):
+            raise ValueError("Unmount this filesystem before setting a boot mount.")
+        parent = target.parent.lstat()
+        if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
+            raise ValueError("The boot mount parent directory is unsafe.")
+        if os.path.lexists(target):
+            info = target.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or any(target.iterdir()):
+                raise ValueError("The boot mount directory must be empty and root-owned.")
+        # Also detect orphaned entries whose source is currently disconnected.
+        import subprocess
+        result = subprocess.run(["/usr/bin/findmnt", "--fstab", "--mountpoint", str(target)],
+                                capture_output=True, text=True, timeout=10)
+        if result.returncode != 1 or result.stderr:
+            raise ValueError("The boot mount path is already configured or could not be checked.")
+        details = {"fsname": spec, "dir": str(target), "type": "ext4", "opts": options, "freq": 0, "passno": 2}
+    else:
+        details = {key: (decode(own[0][key]) if key in ("fsname", "dir", "type", "opts") else own[0][key])
+                   for key in ("fsname", "dir", "type", "opts", "freq", "passno")}
+    variants = {key: (GLib.Variant("i", value) if isinstance(value, int)
+                      else GLib.Variant("ay", os.fsencode(value) + b"\0")) for key, value in details.items()}
+    bus.call_sync(UDISKS, object_path, BLOCK, "AddConfigurationItem" if enable else "RemoveConfigurationItem",
+                  GLib.Variant("((sa{sv})a{sv})", (("fstab", variants), {})), None,
+                  Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION, 120_000, None)
+    return f"Boot mount configured at {target}." if enable else f"Boot mount removed for {device.path}."
 
 
 def read_signatures(fd):

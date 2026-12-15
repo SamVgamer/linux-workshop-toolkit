@@ -64,7 +64,7 @@ APPLICATIONS = {
                                    GTK + RECOVERY_PACKAGES, ("super_recovery_ui",),
                                    ("tools/Rescue", "assets/gui-bin/askpass")),
     "super-storage": Application("Super Storage", ("SuperStorage",), "SuperStorage",
-                                 GTK + ("util-linux",), ("suite_layout",),
+                                 GTK + ("util-linux", "udisks2"), ("suite_layout",),
                                  ("super-storage/inventory.py", "super-storage/backends.py",
                                   "super-storage/dashboard.py", "super-storage/VERSION"),
                                  stream="storage", since=(0, 1, 0)),

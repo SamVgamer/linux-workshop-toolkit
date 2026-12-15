@@ -12,9 +12,10 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from backends import (
-    CREATE_LEVELS, create_array, creation_available, dashboard_scan, device_view_roots, raid_candidates,
+    CREATE_LEVELS, create_array, create_filesystem, creation_available, dashboard_scan, device_view_roots,
+    boot_mount_path, filesystem_action, filesystem_creation_blocker, helper_at_least, mount_blocker, raid_candidates,
     raid_layouts, raid_preflight, repair_blocker, repair_candidates, replace_raid_member,
-    replacement_available, valid_array_name,
+    replacement_available, valid_array_name, valid_filesystem_label, volumes, walk,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,7 +101,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
     displayed_arrays = None
     creation_notice = ""
     window.connect("close-request", lambda _window: creating)
-    for key, title in (("devices", "Devices"), ("arrays", "mdraid"), ("pools", "OpenZFS")):
+    for key, title in (("devices", "Devices"), ("arrays", "mdraid"), ("volumes", "Volumes"), ("pools", "OpenZFS")):
         rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, margin_top=6, margin_bottom=12,
                            margin_start=16, margin_end=16, css_classes=["boxed-list"])
         page = Gtk.ScrolledWindow(vexpand=True)
@@ -630,15 +631,147 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         pool_count = "OpenZFS inventory unavailable" if snapshot.pool_message else f"{len(snapshot.pools)} imported ZFS pools"
         summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {array_count} mdraid arrays · {pool_count}")
 
-    def display(snapshot, error):
+    def run_volume_action(operation, label):
+        nonlocal creating
+        if creating or not refresh.get_sensitive():
+            return
+        creating = True
+        refresh.set_sensitive(False)
+        stack.set_sensitive(False)
+        status.set_text(label)
+
+        def finish(message, error):
+            nonlocal creating, creation_notice
+            creating = False
+            stack.set_sensitive(True)
+            creation_notice = error or message
+            rescan(refresh)
+            return False
+
+        run_in_background(operation, finish)
+
+    def confirm_format(array):
+        dialog = Gtk.Dialog(title="Create ext4 filesystem", transient_for=window, modal=True)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        accept = dialog.add_button("Create filesystem", Gtk.ResponseType.ACCEPT)
+        accept.add_css_class("destructive-action")
+        accept.set_sensitive(False)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        body = dialog.get_content_area()
+        body.set_spacing(8)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(body, f"set_margin_{edge}")(12)
+        body.append(Gtk.Label(label=f"Formatting {array.device} overwrites data on the array.",
+                              xalign=0, wrap=True))
+        label = Gtk.Entry(placeholder_text="Filesystem label", max_length=16)
+        body.append(label)
+        phrase = Gtk.Entry(placeholder_text=f"Type FORMAT {array.device}")
+        body.append(phrase)
+
+        def changed(_entry):
+            accept.set_sensitive(valid_filesystem_label(label.get_text())
+                                 and phrase.get_text() == f"FORMAT {array.device}")
+
+        def reply(_dialog, response):
+            name, confirmation = label.get_text(), phrase.get_text()
+            confirmed = response == Gtk.ResponseType.ACCEPT and accept.get_sensitive()
+            dialog.destroy()
+            if confirmed:
+                run_volume_action(lambda: create_filesystem(array, name, confirmation), "Creating ext4 filesystem…")
+
+        label.connect("changed", changed)
+        phrase.connect("changed", changed)
+        dialog.connect("response", reply)
+        dialog.present()
+
+    def configure_boot(volume, target):
+        dialog = Gtk.MessageDialog(transient_for=window, modal=True, text="Mount at boot",
+                                   secondary_text=f"Use {target} on startup. If the array is missing, boot can continue.")
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Remove boot mount", Gtk.ResponseType.REJECT)
+        dialog.add_button("Enable boot mount", Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        def reply(_dialog, response):
+            dialog.destroy()
+            if response in (Gtk.ResponseType.ACCEPT, Gtk.ResponseType.REJECT):
+                run_volume_action(lambda: filesystem_action(volume, boot_mount=response == Gtk.ResponseType.ACCEPT),
+                                  "Updating boot mount…")
+
+        dialog.connect("response", reply)
+        dialog.present()
+
+    def display_volumes(snapshot, observed):
+        rows = lists["volumes"]
+        while (child := rows.get_first_child()) is not None:
+            rows.remove(child)
+        for volume in observed:
+            device = volume.device
+            location = ", ".join(device.mounts) if device.mounts else "Unmounted"
+            card = row("volumes", device.label or device.path,
+                       f"{device.filesystem} · {device.path} · {capacity(device.size_bytes)} · {location}")
+            for usage in volume.usage:
+                array_metric(card, f"{usage.mount} · {capacity(usage.used)} used · "
+                             f"{capacity(usage.available)} available",
+                             CapacityBar((usage.used, usage.available, usage.reserved), FILESYSTEM_SEGMENTS))
+            if device.mounts and not volume.usage:
+                card.append(Gtk.Label(label="Usage statistics are unavailable.", xalign=0, css_classes=["dim-label"]))
+            if volume.protected:
+                card.append(Gtk.Label(label="Boot storage is protected.", xalign=0, css_classes=["dim-label"]))
+                continue
+            actions = Gtk.Box(spacing=6)
+            card.append(actions)
+            unmount = bool(device.mounts)
+            verb = "Unmount" if unmount else "Mount"
+            reason = mount_blocker(volume, unmount=unmount)
+            button = Gtk.Button(label=verb, sensitive=not reason)
+            if reason:
+                button.set_tooltip_text(reason)
+            button.connect("clicked", lambda _, item=volume, detach=unmount, action=verb: run_volume_action(
+                lambda: filesystem_action(item, unmount=detach), f"{action}ing filesystem…"))
+            actions.append(button)
+            target = boot_mount_path(device)
+            if target and device.disk_sequence:
+                boot = Gtk.Button(label="Mount at boot…")
+                boot.connect("clicked", lambda _, item=volume, path=target: configure_boot(item, path))
+                actions.append(boot)
+
+        raw = {device.major_minor for device in walk(snapshot.devices)
+               if not (device.filesystem or device.uuid or device.partition_table or device.children)}
+        needs_helper = None
+        for array in snapshot.arrays:
+            if array.device_number not in raw or array.device_number in snapshot.boot_devices:
+                continue
+            card = row("volumes", array.device, f"{capacity(array.size)} · No filesystem detected")
+            reason = filesystem_creation_blocker(snapshot, array)
+            if not reason:
+                if needs_helper is None:
+                    needs_helper = not helper_at_least("0.4.0~alpha")
+                if needs_helper:
+                    reason = "Update the RAID helper in Storage Manager to create ext4 filesystems."
+            button = Gtk.Button(label="Create ext4 filesystem…", halign=Gtk.Align.START, sensitive=not reason)
+            button.connect("clicked", lambda _, item=array: confirm_format(item))
+            card.append(button)
+            if reason:
+                card.append(Gtk.Label(label=reason, xalign=0, wrap=True, css_classes=["dim-label"]))
+        if rows.get_first_child() is None:
+            row("volumes", "No supported filesystems or unformatted RAID arrays detected")
+
+    def load_volumes():
+        snapshot = load()
+        return snapshot, volumes(snapshot, measure=True)
+
+    def display(result, error):
         nonlocal latest, creation_notice, full_scan
         full_scan = False
         refresh.set_sensitive(True)
         if error:
             status.set_text(f"Inventory refresh failed. Displayed data may be out of date. {error}")
             return False
+        snapshot, observed = result
         latest = snapshot
         refresh_devices()
+        display_volumes(snapshot, observed)
         rows = lists["pools"]
         while (child := rows.get_first_child()) is not None:
             rows.remove(child)
@@ -672,7 +805,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             status.set_text(" ".join(latest.messages))
         return False
 
-    def scan_in_background(loader, callback):
+    def run_in_background(loader, callback):
         def worker():
             try:
                 result = loader()
@@ -688,7 +821,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         full_scan = True
         refresh.set_sensitive(False)
         status.set_text("Reading storage inventory…")
-        scan_in_background(load, display)
+        run_in_background(load_volumes, display)
 
     def refresh_live_arrays():
         nonlocal live_scan
@@ -697,7 +830,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             live_scan = True
             loader = (lambda: dashboard_scan(include_pools=False)) if load is dashboard_scan else load
             full_snapshot = latest
-            scan_in_background(loader, lambda snapshot, error: show_live_arrays(snapshot, error, full_snapshot))
+            run_in_background(loader, lambda snapshot, error: show_live_arrays(snapshot, error, full_snapshot))
         return GLib.SOURCE_CONTINUE
 
     timer = None

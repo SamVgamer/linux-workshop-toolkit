@@ -721,10 +721,12 @@ class Manager:
                 status, installed = helper_status()
                 if installed and compare_versions(installed, "gt", version):
                     return f"Installed RAID helper {installed} is newer than {version}."
+                dependencies = (*RAID_HELPER_DEPENDENCIES, "e2fsprogs") if compare_versions(
+                    version, "ge", "0.4.0~alpha") else RAID_HELPER_DEPENDENCIES
+                self.provision(dependencies, self.graphical)
                 if status == "installed" and installed == version:
                     return f"RAID helper {installed} is already installed."
                 package = build_package(source, release_version(source, "storage-manager"), Path(directory))
-                self.provision(RAID_HELPER_DEPENDENCIES, self.graphical)
                 install_package(package, self.graphical)
                 if helper_status() != ("installed", version):
                     raise OSError("The RAID helper package did not finish installing. Check the system package status.")
@@ -765,6 +767,8 @@ class Manager:
                 except (OSError, ValueError, subprocess.SubprocessError) as error:
                     errors.append(f"{name} update failed. {error}")
 
+            if storage and "super-storage" in state["apps"] and not package_installed("udisks2"):
+                run_tool("UDisks", lambda: self.provision(("udisks2",), self.graphical) or "UDisks installed.")
             if raid:
                 run_tool("RAID helper", lambda: self._manage_raid_helper(state)
                          if helper_status()[0] == "installed" else "RAID helper is no longer installed.")

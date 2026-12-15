@@ -180,10 +180,58 @@ PY
         [[ "$actual" == "$expected" ]]
         printf '%s\n' "The RAID1 replacement restored both members and preserved the payload checksum."
 
-        sudo mkfs.ext4 -q "$array"
-        mountpoint="$fixture/mounted"
-        mkdir "$mountpoint"
-        sudo mount -o ro "$array" "$mountpoint"
+        sudo /usr/bin/python3 -I - "$array" <<'PYTEST'
+from pathlib import Path
+import runpy
+import sys
+
+helper = runpy.run_path("/usr/lib/super-storage/create-array")
+from backends import repair_identity, scan
+
+path = Path(sys.argv[1]).resolve(strict=True)
+array = next(row for row in scan(include_pools=False).arrays if row.device == str(path))
+plan = dict(schema=3, array=repair_identity(array), label="Workshop-test", confirmation=f"FORMAT {path}")
+helper["format_filesystem"](plan)
+try:
+    helper["format_filesystem"](plan)
+except ValueError as error:
+    assert "existing storage" in str(error) or "signatures" in str(error), error
+else:
+    raise AssertionError("Formatting was allowed over an existing ext4 signature.")
+PYTEST
+        sudo udevadm settle
+        sudo systemctl start udisks2
+        observed_uuid="$(sudo blkid -s UUID -o value "$array")"
+        mountpoint="/mnt/super-storage-$observed_uuid"
+        sudo /usr/bin/python3 -I - "$PWD/super-storage" "$array" <<'PYTEST'
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+from backends import filesystem_action, scan, volumes
+
+array = str(Path(sys.argv[2]).resolve())
+def get_volume():
+    return next(item for item in volumes(scan(include_pools=False)) if item.device.path == array)
+volume = get_volume()
+assert volume.device.filesystem == "ext4" and volume.device.label == "Workshop-test", volume
+assert filesystem_action(volume).startswith("Mounted at ")
+assert get_volume().device.mounts
+assert filesystem_action(get_volume(), unmount=True).startswith("Unmounted ")
+assert not get_volume().device.mounts
+assert filesystem_action(get_volume(), boot_mount=True).startswith("Boot mount configured ")
+PYTEST
+        unit="$(systemd-escape --path --suffix=mount "$mountpoint")"
+        sudo systemctl daemon-reload
+        sudo systemctl start "$unit"
+        sudo cp "$fixture/payload" "$mountpoint/checksum-payload"
+        sudo systemctl stop "$unit"
+        sudo mdadm --stop "$array"
+        sudo udevadm settle
+        sudo mdadm --assemble "$array" --uuid="$array_uuid" "${loops[@]}"
+        sudo udevadm settle
+        sudo systemctl start "$unit"
+        actual="$(sudo sha256sum "$mountpoint/checksum-payload" | cut -d' ' -f1)"
+        [[ "$actual" == "$expected" ]]
         PYTHONPATH=super-storage python3 - "$array" "$mountpoint" <<'PY'
 from pathlib import Path
 import sys
@@ -195,6 +243,21 @@ array = next(row for row in dashboard_scan().arrays if Path(row.device).resolve(
 assert usage.mount == mount and min(usage.used, usage.available) > 0, usage
 print("The mounted disposable mirror reported allocated and available filesystem space.")
 PY
+        sudo systemctl stop "$unit"
+        sudo /usr/bin/python3 -I - "$PWD/super-storage" "$array" <<'PYTEST'
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+from backends import filesystem_action, scan, volumes
+
+path = str(Path(sys.argv[2]).resolve())
+volume = next(item for item in volumes(scan(include_pools=False)) if item.device.path == path)
+assert filesystem_action(volume, boot_mount=False).startswith("Boot mount removed ")
+PYTEST
+        ! findmnt --fstab --mountpoint "$mountpoint"
+        sudo systemctl daemon-reload
+        sudo rmdir "$mountpoint"
+        mountpoint=""
     fi
     release_devices
 done

@@ -14,8 +14,9 @@ import sys
 
 sys.path.insert(0, "/usr/lib/super-storage")
 from backends import (
-    CREATE_LEVELS, disk_sequence, raid_candidates, raid_layouts, raid_member_identity,
+    CREATE_LEVELS, disk_sequence, filesystem_creation_blocker, raid_candidates, raid_layouts, raid_member_identity,
     read_signatures, repair_blocker, repair_candidates, repair_identity, scan, valid_array_name,
+    valid_filesystem_label,
 )
 
 DEVICE_FLAGS = os.O_RDONLY | os.O_CLOEXEC
@@ -156,6 +157,50 @@ def repair(plan):
                           " Refresh the array before retrying.")
 
 
+def resolve_filesystem(plan):
+    snapshot = scan(include_pools=False)
+    array = next((row for row in snapshot.arrays if repair_identity(row) == plan.get("array")), None)
+    if array is None or plan.get("confirmation") != f"FORMAT {array.device}":
+        raise ValueError("The array identity or confirmation changed.")
+    reason = filesystem_creation_blocker(snapshot, array)
+    if reason:
+        raise ValueError(reason)
+    return array
+
+
+def format_filesystem(plan):
+    if not valid_filesystem_label(plan.get("label")):
+        raise ValueError("The ext4 label is invalid.")
+    with ExitStack() as stack:
+        lock_operation(stack)
+        array = resolve_filesystem(plan)
+        target = Path(array.uuid_alias).resolve(strict=True)
+        if target != Path(array.device):
+            raise ValueError("The RAID UUID no longer resolves to the selected array.")
+        flags = DEVICE_FLAGS | os.O_NOFOLLOW
+        fd = os.open(target, flags)
+        stack.callback(os.close, fd)
+        verify_block(fd, array.device_number, array.disk_sequence, array.device)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        resolve_filesystem(plan)
+        with os.fdopen(os.open(target, flags | os.O_EXCL), "rb", buffering=0) as probe:
+            verify_block(probe.fileno(), array.device_number, array.disk_sequence, array.device)
+            if read_signatures(probe.fileno()):
+                raise ValueError("Existing storage signatures were detected. Formatting was stopped.")
+        # mkfs opens the pinned kernel device exclusively itself. Give it no
+        # force flags and no stdin with which to approve a signature override.
+        result = subprocess.run(
+            ["/usr/sbin/mkfs.ext4", "-q", "-E", "nodiscard", "-L", plan["label"], f"/proc/self/fd/{fd}"],
+            pass_fds=(fd,), stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
+        )
+        if result.returncode:
+            raise OSError((result.stderr.strip() or "ext4 creation failed.") +
+                          " Refresh the array and check its signatures before retrying.")
+        subprocess.run(["/usr/bin/udevadm", "trigger", "--action=change", f"/sys/dev/block/{array.device_number}"],
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False)
+
+
 def main():
     if os.geteuid() != 0 or not os.environ.get("PKEXEC_UID", "").isdigit():
         raise ValueError("Run array creation through Super Storage authorization.")
@@ -163,8 +208,12 @@ def main():
     if len(data) > 65536:
         raise ValueError("The array plan is too large.")
     plan = json.loads(data)
-    if isinstance(plan, dict) and plan.get("schema") == 2:
+    if not isinstance(plan, dict):
+        raise ValueError("Invalid storage plan.")
+    if plan.get("schema") == 2:
         repair(plan)
+    elif plan.get("schema") == 3:
+        format_filesystem(plan)
     else:
         create(plan)
 

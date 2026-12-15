@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.4.0-alpha — filesystems on mdraid
+
+- The Volumes page lists filesystem type, label, mount paths and usage. UDisks handles mounting, unmounting and UUID-based fstab entries. Boot volumes and duplicate filesystem identities are protected.
+- The root-owned RAID helper formats healthy, idle, blank mdraid devices after rechecking stable identity, boot ancestry, usage and on-device signatures.
+- The disposable test exercises ext4 creation, duplicate format refusal, UDisks mounting, fstab configuration and checksum preservation through array reassembly and systemd remount. Full OS reboot and physical disk validation remain follow-up checks.
+
 ## Super Storage 0.3.4-alpha — rebuild ETA and drive counts
 
 - Calculate the rebuild ETA from mdraid progress and speed without starting or changing the operation. Display available and attached drive counts separately.

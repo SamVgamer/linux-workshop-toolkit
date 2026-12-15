@@ -1,5 +1,11 @@
 # Changelog
 
+## Super Storage 0.4.0-alpha (Storage Development)
+
+- Add a Volumes tab with filesystem inventory, usage and UDisks mount and unmount actions.
+- Create ext4 on eligible mdraid arrays with explicit device confirmation and signature checks.
+- Configure removable UUID-based boot mounts for ext4 filesystems directly on mdraid.
+
 ## Super Storage 0.3.4-alpha (Storage Development)
 
 - Show an estimated rebuild time when mdraid reports a usable sync speed.
