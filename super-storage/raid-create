@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import stat
 import struct
@@ -168,7 +169,7 @@ def resolve_filesystem(plan):
     return array
 
 
-def format_filesystem(plan):
+def format_filesystem(plan, owner_uid=0):
     if not valid_filesystem_label(plan.get("label")):
         raise ValueError("The ext4 label is invalid.")
     with ExitStack() as stack:
@@ -189,16 +190,22 @@ def format_filesystem(plan):
                 raise ValueError("Existing storage signatures were detected. Formatting was stopped.")
         # mkfs opens the pinned kernel device exclusively itself. Give it no
         # force flags and no stdin with which to approve a signature override.
+        gid = pwd.getpwuid(owner_uid).pw_gid
+        options = f"nodiscard,root_owner={owner_uid}:{gid}"
         result = subprocess.run(
-            ["/usr/sbin/mkfs.ext4", "-q", "-E", "nodiscard", "-L", plan["label"], f"/proc/self/fd/{fd}"],
+            ["/usr/sbin/mkfs.ext4", "-q", "-E", options, "-L", plan["label"], f"/proc/self/fd/{fd}"],
             pass_fds=(fd,), stdin=subprocess.DEVNULL, capture_output=True, text=True,
             env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
         )
         if result.returncode:
             raise OSError((result.stderr.strip() or "ext4 creation failed.") +
                           " Refresh the array and check its signatures before retrying.")
-        subprocess.run(["/usr/bin/udevadm", "trigger", "--action=change", f"/sys/dev/block/{array.device_number}"],
-                       stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False)
+        sys_device = (Path("/sys/dev/block") / array.device_number).resolve(strict=True)
+        trigger = subprocess.run(["/usr/bin/udevadm", "trigger", "--action=change", "--settle", str(sys_device)],
+                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+        if trigger.returncode:
+            raise OSError("The ext4 filesystem was created. Device discovery has not updated. " +
+                          (trigger.stderr.strip() or "Refresh the inventory before attempting another operation."))
 
 
 def main():
@@ -213,7 +220,7 @@ def main():
     if plan.get("schema") == 2:
         repair(plan)
     elif plan.get("schema") == 3:
-        format_filesystem(plan)
+        format_filesystem(plan, int(os.environ["PKEXEC_UID"]))
     else:
         create(plan)
 

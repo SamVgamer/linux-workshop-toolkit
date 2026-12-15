@@ -180,7 +180,7 @@ PY
         [[ "$actual" == "$expected" ]]
         printf '%s\n' "The RAID1 replacement restored both members and preserved the payload checksum."
 
-        sudo /usr/bin/python3 -I - "$array" <<'PYTEST'
+        sudo /usr/bin/python3 -I - "$array" "$(id -u)" <<'PYTEST'
 from pathlib import Path
 import runpy
 import sys
@@ -191,9 +191,9 @@ from backends import repair_identity, scan
 path = Path(sys.argv[1]).resolve(strict=True)
 array = next(row for row in scan(include_pools=False).arrays if row.device == str(path))
 plan = dict(schema=3, array=repair_identity(array), label="Workshop-test", confirmation=f"FORMAT {path}")
-helper["format_filesystem"](plan)
+helper["format_filesystem"](plan, int(sys.argv[2]))
 try:
-    helper["format_filesystem"](plan)
+    helper["format_filesystem"](plan, int(sys.argv[2]))
 except ValueError as error:
     assert "existing storage" in str(error) or "signatures" in str(error), error
 else:
@@ -223,7 +223,7 @@ PYTEST
         unit="$(systemd-escape --path --suffix=mount "$mountpoint")"
         sudo systemctl daemon-reload
         sudo systemctl start "$unit"
-        sudo cp "$fixture/payload" "$mountpoint/checksum-payload"
+        cp "$fixture/payload" "$mountpoint/checksum-payload"
         sudo systemctl stop "$unit"
         sudo mdadm --stop "$array"
         sudo udevadm settle

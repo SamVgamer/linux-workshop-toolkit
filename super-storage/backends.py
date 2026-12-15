@@ -590,10 +590,10 @@ def volumes(snapshot, *, measure=False):
     pending = list(snapshot.devices)
     while pending:
         device = pending.pop()
+        pending.extend(device.children)
         if device.kind in {"loop", "rom"} or re.fullmatch(
                 r"/dev/(?:zram|ram)[0-9]+", device.kernel_name or device.path):
             continue
-        pending.extend(device.children)
         if device.filesystem in FILESYSTEMS:
             devices.setdefault(device.major_minor, device)
     return tuple(
@@ -699,7 +699,6 @@ def configure_boot_mount(bus, object_path, block, device, enable):
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or any(target.iterdir()):
                 raise ValueError("The boot mount directory must be empty and root-owned.")
         # Also detect orphaned entries whose source is currently disconnected.
-        import subprocess
         result = subprocess.run(["/usr/bin/findmnt", "--fstab", "--mountpoint", str(target)],
                                 capture_output=True, text=True, timeout=10)
         if result.returncode != 1 or result.stderr:
