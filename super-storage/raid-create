@@ -230,8 +230,8 @@ def mdadm(*arguments, fd=None):
                           env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"}, timeout=30)
 
 
-def member_uuid(fd):
-    result = mdadm("--examine", "--export", f"/proc/self/fd/{fd}", fd=fd)
+def member_uuid(fd, metadata):
+    result = mdadm("--examine", "--export", f"--metadata={metadata}", f"/proc/self/fd/{fd}", fd=fd)
     if result.returncode:
         raise ValueError("The RAID metadata on a member could not be verified.")
     values = re.findall(r"^MD_UUID=([a-fA-F0-9:]+)$", result.stdout, re.MULTILINE)
@@ -243,7 +243,7 @@ def member_uuid(fd):
 def check_array_mount_configuration(snapshot, array):
     roots = [device for device in walk(snapshot.devices) if device.major_minor == array.device_number]
     volume_paths = {str(Path(device.path).resolve()) for device in walk(roots)}
-    result = subprocess.run(["/usr/bin/findmnt", "--fstab", "--evaluate", "--list", "--raw",
+    result = subprocess.run(["/usr/bin/findmnt", "--fstab", "--evaluate", "--raw",
                              "--noheadings", "--output", "SOURCE"], capture_output=True, text=True, timeout=10)
     if result.returncode not in (0, 1) or result.stderr:
         raise ValueError("The system mount configuration could not be checked.")
@@ -268,7 +268,7 @@ def delete(plan):
             stack.callback(os.close, fd)
             verify_block(fd, number, sequence, path)
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if member_uuid(fd) != expected_uuid:
+            if member_uuid(fd, metadata) != expected_uuid:
                 raise ValueError(f"{path} belongs to a different RAID array.")
             opened.append((fd, path, number, sequence))
 
@@ -288,7 +288,7 @@ def delete(plan):
         try:
             for fd, path, number, sequence in opened:
                 verify_block(fd, number, sequence, path)
-                if member_uuid(fd) != expected_uuid:
+                if member_uuid(fd, metadata) != expected_uuid:
                     raise ValueError(f"{path} no longer has the selected array's RAID metadata.")
                 result = mdadm("--zero-superblock", f"--metadata={metadata}", f"/proc/self/fd/{fd}", fd=fd)
                 if result.returncode:
