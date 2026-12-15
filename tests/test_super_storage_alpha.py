@@ -18,9 +18,11 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
 from backends import (
-    Array, Snapshot, boot_protection, device_view_roots, imported_pools, md_arrays, open_udisks_readonly,
+    Array, FilesystemUsage, Snapshot, boot_protection, device_view_roots, imported_pools,
+    md_arrays, md_filesystem_usage, open_udisks_readonly,
     parse_pool_status, parse_pools,
-    probe_signatures, raid_preflight, raid_candidates, raid_layouts, raid_member_identity, read_signatures, scan,
+    probe_signatures, raid_preflight, raid_candidates, raid_layouts, raid_member_identity,
+    read_signatures, repair_identity, scan,
 )
 from inventory import block_device
 from manager_core import Manager, version_key
@@ -32,6 +34,43 @@ def node(path, kind, major_minor, **data):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_replacement_blocks_boot_changed_or_undersized_devices(self):
+        helper = runpy.run_path(str(ROOT / "super-storage/raid-create"))
+        array = Array("/dev/md127", "raid1", "active", 2, 1, ("sda",), sync_action="idle",
+                      device_number="9:127", disk_sequence=10,
+                      uuid_alias="/dev/disk/by-id/md-uuid-01234567:89abcdef:01234567:89abcdef")
+        attached = block_device(node("/dev/sda", "disk", "8:0", size=1000, ro=False, wwn="one"))
+        candidate = replace(block_device(node("/dev/sdb", "disk", "8:16", size=1000, ro=False, wwn="two")),
+                            disk_sequence=11)
+        plan = dict(schema=2, array=repair_identity(array), replacement=raid_member_identity(candidate),
+                    confirmation="REPLACE /dev/sdb")
+        snapshot = Snapshot((attached, candidate), frozenset(), True, (array,), (), ())
+        resolve = helper["resolve_repair"]
+        self.assertEqual(resolve(plan, snapshot), (array, candidate))
+        with self.assertRaisesRegex(ValueError, "boot"):
+            resolve(plan, replace(snapshot, boot_devices=frozenset({"9:127"})))
+        with self.assertRaisesRegex(ValueError, "identity changed"):
+            resolve(plan, replace(snapshot, arrays=(replace(array, disk_sequence=90),)))
+        with self.assertRaisesRegex(ValueError, "idle"):
+            resolve(plan, replace(snapshot, arrays=(replace(array, sync_action="recover"),)))
+        smaller = replace(candidate, size_bytes=999)
+        with self.assertRaisesRegex(ValueError, "replacement"):
+            resolve({**plan, "replacement": raid_member_identity(smaller)},
+                    replace(snapshot, devices=(attached, smaller)))
+
+    def test_filesystem_usage_is_bound_to_the_mounted_member(self):
+        with tempfile.TemporaryDirectory() as mount:
+            number = os.stat(mount).st_dev
+            major_minor = f"{os.major(number)}:{os.minor(number)}"
+            volume = block_device(node("/dev/md127", "raid1", major_minor, mountpoints=[mount]))
+            array = Array(volume.path, "raid1", "clean", 2, 0, ("sda", "sdb"), device_number=major_minor)
+            (usage,) = md_filesystem_usage(array, (volume,))
+            self.assertEqual(usage.mount, mount)
+            self.assertGreater(usage.used + usage.available + usage.reserved, 0)
+            self.assertEqual(md_filesystem_usage(array, (replace(volume, mounts=()),)), ())
+            self.assertEqual(md_filesystem_usage(replace(array, device_number="0:999"),
+                                                  (replace(volume, major_minor="0:999"),)), ())
+
     def test_create_helper_rejects_boot_or_replaced_drives_and_whitelists_layouts(self):
         helper = runpy.run_path(str(ROOT / "super-storage/raid-create"))
         members = tuple(replace(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index}",
@@ -168,13 +207,15 @@ class DiscoveryTests(unittest.TestCase):
             md = node_path / "md"
             md.mkdir(parents=True)
             for key, value in (("level", "raid1"), ("array_state", "active"),
-                               ("raid_disks", "2"), ("degraded", "1")):
+                               ("raid_disks", "2"), ("degraded", "1"),
+                               ("sync_action", "recover"), ("sync_completed", "10 / 20")):
                 (md / key).write_text(value)
             (node_path / "slaves" / "loop0").mkdir(parents=True)
             array = block_device(node("/dev/md0", "raid1", "9:0"))
             (actual,) = md_arrays([array, array], root)
             self.assertEqual((actual.level, actual.expected, actual.degraded), ("raid1", 2, 1))
             self.assertEqual(actual.members, ("loop0",))
+            self.assertEqual((actual.sync_action, actual.sync_progress), ("recover", (10, 20)))
             (md / "level").write_text("raid0")
             (md / "degraded").unlink()
             (node_path / "slaves" / "loop1").mkdir()
@@ -282,7 +323,9 @@ class StorageDashboardTests(unittest.TestCase):
                        status=parse_pool_status("  pool: archive\n  scan: none requested\nconfig:\n"
                                                 "\tarchive ONLINE 0 0 0\n\t  /dev/test ONLINE 0 0 0\n"
                                                 "errors: No known data errors\n")["archive"])
-        degraded = Array("/dev/md127", "raid1", "read-auto", 2, 1, ("sdc",))
+        degraded = Array("/dev/md127", "raid1", "read-auto", 2, 1, ("sdc",),
+                         sync_action="recover", sync_progress=(1, 2),
+                         filesystems=(FilesystemUsage("/mnt/test", 400, 500, 100),))
         snapshot = Snapshot(devices, protected, observed, (degraded,), (pool,), ())
         load = Mock(return_value=snapshot)
         app = Gtk.Application()
@@ -331,6 +374,13 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertIn("Degraded · 1 member unavailable", array_labels)
         self.assertIn("RAID1 · Auto-read-only · 1 of 2 members available\nDetected members · /dev/sdc",
                       array_labels)
+        md_widgets = list(widgets(stack.get_visible_child()))
+        self.assertTrue(any(isinstance(widget, Gtk.ProgressBar) and widget.get_fraction() == 0.5
+                            for widget in md_widgets))
+        self.assertTrue(any(isinstance(widget, CapacityBar) and widget.parts == (400, 500, 100)
+                            for widget in md_widgets))
+        self.assertTrue(any(isinstance(widget, Gtk.Button) and widget.get_label() == "Replace missing member…"
+                            and not widget.get_sensitive() for widget in md_widgets))
         planner = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Expander)
                        and widget.get_label() == "Plan a RAID layout")
         planner.set_expanded(True)
@@ -354,6 +404,7 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertEqual([bar.parts for bar in bars],
                          [(10**12, 10**12, 10**12), (10**12, 10**12, 10**12), (2 * 10**12, 0, 10**12)])
         self.assertTrue(all("Unused" in bar.get_tooltip_text() for bar in bars))
+        window.set_default_size(1000, 930)
         window.present()
         usable, protection, unused = (tuple(bytes.fromhex(color[1:])) for _, color in CAPACITY_SEGMENTS)
 

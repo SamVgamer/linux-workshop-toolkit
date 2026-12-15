@@ -4,8 +4,11 @@ set -euo pipefail
 [[ ${LWT_DISPOSABLE_STORAGE_VM:-0} == 1 && $(id -u) != 0 ]]
 fixture=$(mktemp -d)
 array=""
+mountpoint=""
 loops=()
 release_devices() {
+    if [[ -n "$mountpoint" ]]; then sudo umount "$mountpoint" || true; fi
+    mountpoint=""
     if [[ -n "$array" && -b "$array" ]]; then sudo mdadm --stop "$array" || true; fi
     for loop in "${loops[@]}"; do sudo losetup -d "$loop" || true; done
     loops=()
@@ -121,6 +124,77 @@ PY
         actual="$(sudo dd if="$array" bs=4096 count=1 status=none | sha256sum | cut -d' ' -f1)"
         [[ "$actual" == "$expected" ]]
         printf '%s\n' "Degraded RAID1 reported one unavailable member and preserved its payload checksum."
+        image="$fixture/raid1-replacement.img"
+        truncate -s 128M "$image"
+        loops+=("$(sudo losetup --find --show "$image")")
+        sudo mdadm --readwrite "$array"
+        sudo udevadm settle
+        sudo /usr/bin/python3 -I - "$array" "$image" "${loops[@]}" <<'PY'
+from dataclasses import replace
+from pathlib import Path
+import runpy
+import sys
+from unittest.mock import patch
+
+array_path, image, survivor, replacement = sys.argv[1:]
+helper = runpy.run_path("/usr/lib/super-storage/create-array")
+from backends import Snapshot, disk_sequence, raid_member_identity, repair_identity, scan, walk
+
+path = Path(replacement)
+assert path.parent == Path("/dev") and path.name.startswith("loop")
+assert (Path("/sys/block") / path.name / "loop/backing_file").read_text().strip() == image
+
+def fixture_scan():
+    current = scan()
+    array = next(row for row in current.arrays if Path(row.device).resolve() == Path(array_path).resolve())
+    devices = {disk.path: disk for disk in walk(current.devices)}
+    disks = tuple(replace(devices[member], kind="disk", wwn=f"fixture-{member}",
+                          disk_sequence=disk_sequence(devices[member]))
+                  for member in (survivor, replacement))
+    return Snapshot(disks, frozenset(), True, (array,), (), ())
+
+snapshot = fixture_scan()
+(array,) = snapshot.arrays
+assert array.members == (Path(survivor).name,) and array.degraded == 1
+disk = snapshot.devices[1]
+assert disk.disk_sequence is not None
+link = Path("/dev/disk/by-diskseq") / str(disk.disk_sequence)
+link.parent.mkdir(parents=True, exist_ok=True)
+created = not link.is_symlink()
+if created:
+    link.symlink_to(disk.path)
+try:
+    assert link.resolve(strict=True) == path
+    assert Path(array.uuid_alias).resolve(strict=True) == Path(array_path).resolve()
+    plan = dict(schema=2, array=repair_identity(array), replacement=raid_member_identity(disk),
+                confirmation=f"REPLACE {disk.path}")
+    with patch.dict(helper["repair"].__globals__, {"scan": fixture_scan}):
+        helper["repair"](plan)
+finally:
+    if created:
+        link.unlink(missing_ok=True)
+PY
+        sudo mdadm --wait "$array" || true
+        verify_discovery 0 "${loops[@]}"
+        actual="$(sudo dd if="$array" bs=4096 count=1 status=none | sha256sum | cut -d' ' -f1)"
+        [[ "$actual" == "$expected" ]]
+        printf '%s\n' "The RAID1 replacement restored both members and preserved the payload checksum."
+
+        sudo mkfs.ext4 -q "$array"
+        mountpoint="$fixture/mounted"
+        mkdir "$mountpoint"
+        sudo mount -o ro "$array" "$mountpoint"
+        PYTHONPATH=super-storage python3 - "$array" "$mountpoint" <<'PY'
+from pathlib import Path
+import sys
+from backends import dashboard_scan
+
+array_path, mount = sys.argv[1:]
+array = next(row for row in dashboard_scan().arrays if Path(row.device).resolve() == Path(array_path).resolve())
+(usage,) = array.filesystems
+assert usage.mount == mount and min(usage.used, usage.available) > 0, usage
+print("The mounted disposable mirror reported allocated and available filesystem space.")
+PY
     fi
     release_devices
 done

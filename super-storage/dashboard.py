@@ -12,8 +12,9 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from backends import (
-    CREATE_LEVELS, create_array, creation_available, device_view_roots, raid_candidates,
-    raid_layouts, raid_preflight, scan, valid_array_name,
+    CREATE_LEVELS, create_array, creation_available, dashboard_scan, device_view_roots, raid_candidates,
+    raid_layouts, raid_preflight, repair_blocker, repair_candidates, replace_raid_member,
+    replacement_available, valid_array_name,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,7 @@ from suite_layout import STORAGE_ICON_NAME, size_window, version_footer
 APP_ID = STORAGE_ICON_NAME
 CAPACITY_SEGMENTS = (("Usable", "#249d83"), ("Protection", "#5086de"), ("Unused", "#858c98"))
 POOL_CAPACITY_SEGMENTS = (("Allocated", "#5086de"), ("Free", "#249d83"))
+FILESYSTEM_SEGMENTS = (("Used", "#5086de"), ("Available", "#249d83"), ("Reserved", "#858c98"))
 
 
 class CapacityBar(Gtk.Picture):
@@ -49,8 +51,9 @@ class CapacityBar(Gtk.Picture):
         self.set_paintable(texture)
 
 
-def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
-               create=create_array, can_create=creation_available):
+def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_preflight,
+               create=create_array, can_create=creation_available,
+               repair=replace_raid_member, can_repair=replacement_available):
     window = Gtk.ApplicationWindow(application=application, title="Super Storage")
     size_window(window, Gdk, (1080, 780))
     icons = Gtk.IconTheme.get_for_display(window.get_display())
@@ -120,9 +123,103 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
             details.set_child(Gtk.Label(label=extra, xalign=0, wrap=True, selectable=True))
             content.append(details)
         lists[key].append(content)
+        return content
 
     def capacity(size):
         return GLib.format_size(size) if size is not None else "Unknown size"
+
+    def choose_replacement(array, candidates):
+        if creating:
+            return
+        dialog = Gtk.Dialog(title=f"Replace member of {array.device}", transient_for=window, modal=True)
+        dialog.set_default_size(470, -1)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        accept = dialog.add_button("Add replacement", Gtk.ResponseType.ACCEPT)
+        accept.add_css_class("destructive-action")
+        content = dialog.get_content_area()
+        content.set_spacing(8)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(content, f"set_margin_{edge}")(12)
+        content.append(Gtk.Label(label="Existing data on the selected replacement can be overwritten.",
+                                 xalign=0, wrap=True))
+        select = Gtk.DropDown.new_from_strings([
+            f"{disk.path} · {disk.model or 'Drive'} · {capacity(disk.size_bytes)}" for disk in candidates
+        ])
+        select.set_selected(Gtk.INVALID_LIST_POSITION)
+        content.append(select)
+        phrase = Gtk.Entry(placeholder_text="Select a replacement drive")
+        content.append(phrase)
+        accept.set_sensitive(False)
+
+        def check_phrase(*_args):
+            index = select.get_selected()
+            valid = index < len(candidates)
+            phrase.set_placeholder_text(f"Type REPLACE {candidates[index].path}" if valid else "Select a replacement drive")
+            accept.set_sensitive(valid and phrase.get_text() == f"REPLACE {candidates[index].path}")
+
+        select.connect("notify::selected", check_phrase)
+        phrase.connect("changed", check_phrase)
+
+        def respond(_dialog, response):
+            nonlocal creating
+            index = select.get_selected()
+            confirmed = response == Gtk.ResponseType.ACCEPT and accept.get_sensitive() and not creating
+            confirmation = phrase.get_text()
+            dialog.destroy()
+            if not confirmed:
+                return
+            disk = candidates[index]
+            creating = True
+            refresh.set_sensitive(False)
+            stack.set_sensitive(False)
+            status.set_text(f"Adding {disk.path} to {array.device}…")
+
+            def finish(message, success):
+                nonlocal creating, creation_notice
+                creating = False
+                stack.set_sensitive(True)
+                if success:
+                    creation_notice = message
+                    rescan(refresh)
+                else:
+                    status.set_text(message)
+                    refresh.set_sensitive(True)
+                return False
+
+            def worker():
+                try:
+                    message = repair(array, disk, confirmation)
+                except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+                    GLib.idle_add(finish, str(error), False)
+                else:
+                    GLib.idle_add(finish, message, True)
+
+            threading.Thread(target=worker, name="super-storage-replace-member", daemon=True).start()
+
+        dialog.connect("response", respond)
+        dialog.present()
+
+    def display_array_usage(content, array):
+        if array.sync_action in {"recover", "resync", "check", "repair", "reshape"}:
+            action = {"recover": "Rebuilding", "resync": "Resynchronizing", "check": "Checking",
+                      "repair": "Repairing", "reshape": "Reshaping"}[array.sync_action]
+            if array.sync_progress:
+                done, total = array.sync_progress
+                progress = Gtk.ProgressBar(fraction=done / total, show_text=True, text=f"{action} · {done / total:.1%}")
+                content.append(progress)
+            else:
+                content.append(Gtk.Label(label=f"{action} · Progress unavailable", xalign=0, wrap=True))
+        for volume in array.filesystems:
+            content.append(Gtk.Label(label=volume.mount, xalign=0, selectable=True, wrap=True,
+                                     css_classes=["heading"]))
+            if volume.used + volume.available + volume.reserved:
+                content.append(CapacityBar((volume.used, volume.available, volume.reserved), FILESYSTEM_SEGMENTS))
+            content.append(Gtk.Label(
+                label=f"{capacity(volume.used)} used · {capacity(volume.available)} available"
+                      + (f" · {capacity(volume.reserved)} reserved" if volume.reserved else ""),
+                xalign=0, wrap=True, css_classes=["dim-label"]))
+        if not array.filesystems:
+            content.append(Gtk.Label(label="Filesystem usage unavailable", xalign=0, css_classes=["dim-label"]))
 
     def display_pool(pool):
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=12, margin_bottom=12,
@@ -475,7 +572,22 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
                 members = f"{array.expected - array.degraded} of {array.expected} members available"
             details = [array.level.upper() if array.level else "Unknown RAID level", state, members]
             devices = "\nDetected members · " + ", ".join(f"/dev/{name}" for name in array.members) if array.members else ""
-            row("arrays", array.device, " · ".join(details) + devices, warning=warning)
+            if array.size is not None:
+                details.append(f"{capacity(array.size)} array capacity")
+            card = row("arrays", array.device, " · ".join(details) + devices, warning=warning)
+            display_array_usage(card, array)
+            if array.level == "raid1" and array.degraded:
+                reason = repair_blocker(snapshot, array)
+                candidates = tuple(repair_candidates(snapshot, array)) if not reason else ()
+                if not reason and not candidates:
+                    reason = "No eligible replacement at least as large as the attached member."
+                if not reason and not can_repair():
+                    reason = "Update the RAID helper in Storage Manager to enable replacement."
+                button = Gtk.Button(label="Replace missing member…", halign=Gtk.Align.START, sensitive=not reason)
+                button.connect("clicked", lambda _, target=array, options=candidates: choose_replacement(target, options))
+                card.append(button)
+                if reason:
+                    card.append(Gtk.Label(label=reason, xalign=0, wrap=True, css_classes=["dim-label"]))
         if not snapshot.arrays:
             row("arrays", "No kernel mdraid arrays detected")
         refresh_planner(snapshot)

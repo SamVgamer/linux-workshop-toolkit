@@ -18,6 +18,7 @@ from inventory import BlockDevice, discover
 BOOT_MOUNTS = frozenset(("/", "/boot", "/boot/efi", "/efi", "/usr"))
 CREATE_LEVELS = {"RAID0 · stripe": "raid0", "RAID1 · mirror": "raid1", "RAID10 · two near copies": "raid10"}
 CREATE_HELPER = Path("/usr/lib/super-storage/create-array")
+MD_UUID_ALIAS = re.compile(r"/dev/disk/by-id/md-uuid-[a-fA-F0-9:]{32,40}")
 
 
 def raid_member_identity(device):
@@ -37,20 +38,42 @@ def creation_available():
         return False
 
 
-def create_array(selected, layout, name, confirmation):
+def replacement_available():
     if not creation_available():
-        raise ValueError("Install the Super Storage RAID helper before creating an array.")
-    if not valid_array_name(name) or confirmation != f"CREATE {name}" or layout not in CREATE_LEVELS:
-        raise ValueError("Array name, layout or confirmation is invalid.")
-    plan = {"schema": 1, "layout": layout, "name": name, "confirmation": confirmation,
-            "members": [raid_member_identity(device) for device in selected]}
+        return False
+    result = subprocess.run(["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}\t${Version}",
+                             "super-storage-raid-helper"], capture_output=True, text=True)
+    state, _, version = result.stdout.strip().partition("\t")
+    return state == "installed" and subprocess.run(
+        ["/usr/bin/dpkg", "--compare-versions", version, "ge", "0.3.2~alpha"], capture_output=True,
+    ).returncode == 0
+
+
+def submit_array_plan(plan):
+    if not creation_available():
+        raise ValueError("Install the Super Storage RAID helper first.")
     result = subprocess.run(["/usr/bin/pkexec", "--disable-internal-agent", str(CREATE_HELPER)],
                             input=json.dumps(plan), text=True, capture_output=True)
     if result.returncode in (126, 127):
         raise PermissionError("Administrator authorization was cancelled or unavailable.")
     if result.returncode:
-        raise OSError(result.stderr.strip() or "Array creation failed. Refresh the array list before retrying.")
+        raise OSError(result.stderr.strip() or "Array operation failed. Refresh the array list before retrying.")
+
+
+def create_array(selected, layout, name, confirmation):
+    if not valid_array_name(name) or confirmation != f"CREATE {name}" or layout not in CREATE_LEVELS:
+        raise ValueError("Array name, layout or confirmation is invalid.")
+    submit_array_plan({"schema": 1, "layout": layout, "name": name, "confirmation": confirmation,
+                       "members": [raid_member_identity(device) for device in selected]})
     return f"Created /dev/md/{name}. Refresh the array list to review its state."
+
+
+@dataclass(frozen=True)
+class FilesystemUsage:
+    mount: str
+    used: int
+    available: int
+    reserved: int
 
 
 @dataclass(frozen=True)
@@ -61,6 +84,13 @@ class Array:
     expected: int | None
     degraded: int | None
     members: tuple[str, ...]
+    size: int | None = None
+    sync_action: str | None = None
+    sync_progress: tuple[int, int] | None = None
+    device_number: str | None = None
+    disk_sequence: int | None = None
+    uuid_alias: str | None = None
+    filesystems: tuple[FilesystemUsage, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -138,6 +168,41 @@ def raid_candidates(snapshot):
         else:
             reason = None
         yield device, reason
+
+
+def repair_identity(array):
+    return [array.device, array.device_number, array.disk_sequence, array.uuid_alias]
+
+
+def repair_blocker(snapshot, array):
+    if array.level != "raid1" or array.degraded != 1 or array.expected != 2 or len(array.members) != 1:
+        return "Replacement requires a two-member RAID1 with exactly one attached member."
+    if not snapshot.boot_observed or array.device_number in snapshot.boot_devices:
+        return "The boot array or its backing storage cannot be changed."
+    if (array.state not in {"active", "active-idle", "clean", "read-auto"}
+            or array.sync_action != "idle"):
+        return "The array must be active and idle before adding a replacement."
+    if (not array.device_number or not array.disk_sequence or not array.uuid_alias
+            or not MD_UUID_ALIAS.fullmatch(array.uuid_alias)):
+        return "A stable array identity could not be verified."
+    return None
+
+
+def repair_candidates(snapshot, array):
+    sizes = [device.size_bytes for device in walk(snapshot.devices)
+             if Path(device.kernel_name or device.path).name in array.members and device.size_bytes]
+    if sizes:
+        for disk, reason in raid_candidates(snapshot):
+            if reason is None and disk.size_bytes >= max(sizes) and disk.disk_sequence:
+                yield disk
+
+
+def replace_raid_member(array, disk, confirmation):
+    if confirmation != f"REPLACE {disk.path}":
+        raise ValueError("Replacement confirmation does not match the selected drive.")
+    submit_array_plan({"schema": 2, "array": repair_identity(array), "replacement": raid_member_identity(disk),
+                       "confirmation": confirmation})
+    return f"Added {disk.path} to {array.device}. Check rebuild progress in mdraid."
 
 
 def raid_layouts(sizes):
@@ -244,9 +309,51 @@ def md_arrays(devices, sys_root=Path("/sys/dev/block")):
         if level == "raid0" and degraded is None and expected and len(members) == expected:
             # RAID0 normally lacks a degraded counter. Confirm all members first.
             degraded = 0
+        sync_action = sysfs_value(md / "sync_action")
+        fraction = re.fullmatch(r"(\d+)\s*/\s*(\d+)", sysfs_value(md / "sync_completed") or "")
+        progress = tuple(map(int, fraction.groups())) if fraction else None
+        if progress and (not progress[1] or progress[0] > progress[1]):
+            progress = None
+        uuid_alias = next((link for link in device.stable_paths if MD_UUID_ALIAS.fullmatch(link)), None)
         arrays[device.major_minor] = Array(
-            device.path, level, sysfs_value(md / "array_state"), expected, degraded, members)
+            device.path, level, sysfs_value(md / "array_state"), expected, degraded, members,
+            size=device.size_bytes, sync_action=sync_action, sync_progress=progress,
+            device_number=device.major_minor, disk_sequence=number(sysfs_value(node / "diskseq")),
+            uuid_alias=uuid_alias)
     return tuple(arrays.values())
+
+
+def md_filesystem_usage(array, devices):
+    root = next((disk for disk in walk(devices) if disk.major_minor == array.device_number), None)
+    if root is None:
+        return ()
+    volumes = {}
+    for device in walk((root,)):
+        for mount in device.mounts:
+            if not mount.startswith("/") or device.major_minor in volumes:
+                continue
+            try:
+                fd = os.open(mount, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
+                try:
+                    number = os.fstat(fd).st_dev
+                    if f"{os.major(number)}:{os.minor(number)}" != device.major_minor:
+                        continue
+                    stats = os.fstatvfs(fd)
+                finally:
+                    os.close(fd)
+            except OSError:
+                continue
+            if 0 <= stats.f_bavail <= stats.f_bfree <= stats.f_blocks and stats.f_blocks > 0:
+                volumes[device.major_minor] = FilesystemUsage(
+                    mount, (stats.f_blocks - stats.f_bfree) * stats.f_frsize,
+                    stats.f_bavail * stats.f_frsize, (stats.f_bfree - stats.f_bavail) * stats.f_frsize)
+    return tuple(volumes.values())
+
+
+def dashboard_scan():
+    snapshot = scan()
+    return replace(snapshot, arrays=tuple(replace(array, filesystems=md_filesystem_usage(array, snapshot.devices))
+                                         for array in snapshot.arrays))
 
 
 def parse_pools(output):

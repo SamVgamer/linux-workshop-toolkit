@@ -1,5 +1,11 @@
 # Changelog
 
+## Super Storage 0.3.2-alpha (Storage Development)
+
+- Show mounted-filesystem usage and current mdraid sync progress on array cards.
+- Add a confirmed blank-disk replacement flow for a degraded two-member RAID1.
+- Move Repair, Rollback and Remove into **More** in Storage Manager.
+
 ## Super Storage 0.3.1-alpha (Storage Development)
 
 - Make degraded mdraid arrays conspicuous and show how many RAID members are unavailable.

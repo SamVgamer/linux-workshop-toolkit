@@ -17,6 +17,10 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
+## Super Storage 0.3.2-alpha — Storage Development
+
+Prioritize mdraid management with mounted filesystem usage, rebuild progress and confirmed blank-member replacement for degraded two-drive RAID1 arrays. Group infrequent Storage Manager controls under **More**.
+
 ## Super Storage 0.3.1-alpha — Storage Development
 
 Clarify degraded mdraid status and exercise one-member read-only RAID1 assembly using disposable disks.

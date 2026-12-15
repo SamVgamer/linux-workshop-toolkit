@@ -1,4 +1,4 @@
-# Super Storage 0.3.1-alpha
+# Super Storage 0.3.2-alpha
 
 Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
@@ -12,6 +12,8 @@ Click a layout row, then choose **Run preflight** for that layout. Super Storage
 
 The mdraid tab flags degraded arrays, shows the expected and available member counts, and lists the member devices still attached to the array.
 
+Array cards show capacity, used and available space for mounted filesystems, and kernel-reported rebuild or sync progress. Use **Refresh** to update the readings. Unmounted arrays show their capacity with filesystem usage marked unavailable.
+
 Selecting one of these layouts shows **Create array…**. The button is enabled after a successful preflight with the RAID helper installed.
 
 After a successful preflight, choose **Create array…**, check the member drives, enter a name of up to 24 letters, digits, underscores or hyphens beginning with a letter or digit, and type `CREATE <name>`. Creation can overwrite data on the selected drives. After authorization, the helper independently checks device identity, boot ancestry, current use and signatures. RAID10 uses two near copies. The helper does not format the resulting array, mount it, or remove arrays. Array creation remains a separate installation from the general Toolkit update stream.
@@ -19,6 +21,10 @@ After a successful preflight, choose **Create array…**, check the member drive
 ### Install the RAID helper
 
 Open **Storage Manager → RAID helper**, then choose **Install** or **Update** and approve system authentication. The Manager uses Super Storage’s installed release channel, or its own channel when Super Storage is absent. The helper is a system package. App updates, rollbacks and removal leave it in place. For terminal use, run `ToolkitStorageManager raid-helper`.
+
+### Replace a missing RAID1 member
+
+Update the RAID helper, then choose **Replace missing member…** on a degraded two-drive RAID1. Select a blank disk at least as large as the remaining member, check its identity and type the confirmation shown. Super Storage revalidates the array and candidate after authorization. The helper adds the drive as a spare so mdraid can rebuild the mirror. It stops if the replacement has existing signatures. Healthy-member replacement, re-adding an old member and replacement for other RAID levels are outside this release.
 
 For offline installation, the Debian package is available from [Storage CI](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/storage-checks.yml?query=branch%3Adevelopment%2Fsuper-storage). To build it yourself from a verified checkout, run `bash super-storage/build-raid-helper.sh` as your normal user.
 

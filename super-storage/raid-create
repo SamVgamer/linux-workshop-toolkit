@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, "/usr/lib/super-storage")
 from backends import (
     CREATE_LEVELS, disk_sequence, raid_candidates, raid_layouts, raid_member_identity,
-    read_signatures, scan, valid_array_name,
+    read_signatures, repair_blocker, repair_candidates, repair_identity, scan, valid_array_name,
 )
 
 DEVICE_FLAGS = os.O_RDONLY | os.O_CLOEXEC
@@ -30,12 +30,29 @@ def mdadm_command(name, level, paths):
     return command + list(map(str, paths))
 
 
-def verify_descriptor(fd, device):
+def verify_block(fd, number, sequence, path):
     info = os.fstat(fd)
     if (not stat.S_ISBLK(info.st_mode)
-            or f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}" != device.major_minor
-            or struct.unpack("=Q", fcntl.ioctl(fd, BLKGETDISKSEQ, bytes(8)))[0] != device.disk_sequence):
-        raise ValueError(f"{device.path} changed. Refresh and select the drives again.")
+            or f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}" != number
+            or struct.unpack("=Q", fcntl.ioctl(fd, BLKGETDISKSEQ, bytes(8)))[0] != sequence):
+        raise ValueError(f"{path} changed. Refresh and select the drives again.")
+
+
+def verify_descriptor(fd, device):
+    verify_block(fd, device.major_minor, device.disk_sequence, device.path)
+
+
+def lock_operation(stack):
+    lock = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    stack.callback(os.close, lock)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def check_blank(path, disk):
+    with os.fdopen(os.open(path, DEVICE_FLAGS | os.O_EXCL), "rb", buffering=0) as probe:
+        verify_descriptor(probe.fileno(), disk)
+        if read_signatures(probe.fileno()):
+            raise ValueError(f"{disk.path} has existing storage signatures. Operation stopped.")
 
 
 def resolve_members(plan, snapshot):
@@ -66,9 +83,7 @@ def resolve_members(plan, snapshot):
 
 def create(plan):
     with ExitStack() as stack:
-        lock = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        stack.callback(os.close, lock)
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_operation(stack)
         members = resolve_members(plan, scan())
         name = plan["name"]
         if os.path.lexists(f"/dev/md/{name}"):
@@ -80,20 +95,14 @@ def create(plan):
             fd = os.open(path, DEVICE_FLAGS)
             stack.callback(os.close, fd)
             verify_descriptor(fd, device)
-            with os.fdopen(os.open(path, DEVICE_FLAGS | os.O_EXCL), "rb", buffering=0) as probe:
-                verify_descriptor(probe.fileno(), device)
-                if read_signatures(probe.fileno()):
-                    raise ValueError(f"{device.path} has existing storage signatures. Creation was stopped.")
+            check_blank(path, device)
             opened.append((fd, path, device))
 
         # Check current boot ancestry and eligibility again after opening all members.
         resolve_members(plan, scan())
         for fd, path, device in opened:
             verify_descriptor(fd, device)
-            with os.fdopen(os.open(path, DEVICE_FLAGS | os.O_EXCL), "rb", buffering=0) as check:
-                verify_descriptor(check.fileno(), device)
-                if read_signatures(check.fileno()):
-                    raise ValueError(f"{device.path} has existing storage signatures. Creation was stopped.")
+            check_blank(path, device)
             if disk_sequence(device) != device.disk_sequence:
                 raise ValueError(f"{device.path} changed. Creation was stopped.")
 
@@ -105,13 +114,55 @@ def create(plan):
                           " Refresh the array list before retrying. Check for partially created metadata.")
 
 
+def resolve_repair(plan, snapshot):
+    array = next((row for row in snapshot.arrays if repair_identity(row) == plan.get("array")), None)
+    if array is None:
+        raise ValueError("The array identity changed. Refresh and select it again.")
+    reason = repair_blocker(snapshot, array)
+    if reason:
+        raise ValueError(reason)
+    disk = next((entry for entry in repair_candidates(snapshot, array)
+                 if raid_member_identity(entry) == plan.get("replacement")), None)
+    if disk is None or plan.get("confirmation") != f"REPLACE {disk.path}":
+        raise ValueError("The replacement or its confirmation is no longer valid.")
+    return array, disk
+
+
+def repair(plan):
+    with ExitStack() as stack:
+        lock_operation(stack)
+        array, disk = resolve_repair(plan, scan())
+        path = Path("/dev/disk/by-diskseq") / str(disk.disk_sequence)
+        array_fd = os.open(array.uuid_alias, DEVICE_FLAGS)
+        stack.callback(os.close, array_fd)
+        disk_fd = os.open(path, DEVICE_FLAGS)
+        stack.callback(os.close, disk_fd)
+        verify_block(array_fd, array.device_number, array.disk_sequence, array.device)
+        verify_descriptor(disk_fd, disk)
+        check_blank(path, disk)
+        resolve_repair(plan, scan())
+        with os.fdopen(os.open(array.uuid_alias, DEVICE_FLAGS), "rb", buffering=0) as target:
+            verify_block(target.fileno(), array.device_number, array.disk_sequence, array.device)
+        check_blank(path, disk)
+        result = subprocess.run(["/usr/sbin/mdadm", "--manage", array.uuid_alias, "--add-spare", str(path)],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"})
+        if result.returncode:
+            raise OSError((result.stderr.strip() or "mdadm could not add the replacement.") +
+                          " Refresh the array before retrying.")
+
+
 def main():
     if os.geteuid() != 0 or not os.environ.get("PKEXEC_UID", "").isdigit():
         raise ValueError("Run array creation through Super Storage authorization.")
     data = sys.stdin.buffer.read(65537)
     if len(data) > 65536:
         raise ValueError("The array plan is too large.")
-    create(json.loads(data))
+    plan = json.loads(data)
+    if isinstance(plan, dict) and plan.get("schema") == 2:
+        repair(plan)
+    else:
+        create(plan)
 
 
 if __name__ == "__main__":

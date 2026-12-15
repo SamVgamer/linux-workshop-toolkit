@@ -8,6 +8,13 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.3.2-alpha — RAID usage and member replacement
+
+- Pause further OpenZFS feature development while filling mdraid management gaps. The existing OpenZFS dashboard and optional tools remain available.
+- Array cards show array capacity, mounted filesystem usage and kernel sync progress on refresh. Storage Manager moves low-frequency application controls to **More**.
+- The helper supports adding a blank replacement to an active, idle two-member RAID1 with one member unavailable. It rechecks the array UUID alias, device number, kernel sequence, boot ancestry and replacement eligibility. It checks signatures again after authorization and uses mdadm’s spare-add operation. It performs no fail, remove or force operation and does not re-add old RAID signatures.
+- Disposable CI checks the replacement, restored member count, checksum and mounted filesystem reporting. Physical-drive replacement and interactive authentication are separate acceptance checks.
+
 ## Super Storage 0.3.1-alpha — degraded RAID1 reporting
 
 - Hands-on feedback showed a degraded RAID1 with two expected members and one detected. The mdraid view now displays a prominent Degraded status, available member count and separate detected-member list.

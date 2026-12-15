@@ -186,16 +186,28 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
                 dropdown.connect("notify::selected", relabel)
                 controls.append(label)
                 if installed:
-                    button(controls, "Repair", lambda key=key, app=app: confirm(
+                    actions = controls
+                    if manager.stream == "storage":
+                        if key != manager.manager_key:
+                            button(controls, "Open", lambda key=key: open_app(key))
+                        more = Gtk.MenuButton(label="More")
+                        popover = Gtk.Popover()
+                        actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_start=6,
+                                          margin_end=6, margin_top=6, margin_bottom=6)
+                        popover.set_child(actions)
+                        more.set_popover(popover)
+                        controls.append(more)
+                    button(actions, "Repair", lambda key=key, app=app: confirm(
                         f"Repair {app.name}?", "Restore the installed version from its checked local package.",
                         lambda: manager.restore([key]), "Repairing application…"))
-                    undo = button(controls, "Rollback", lambda key=key, app=app: confirm(
+                    undo = button(actions, "Rollback", lambda key=key, app=app: confirm(
                         f"Roll back {app.name}?", "Activate the previous compatible version with its saved channel.",
                         lambda: manager.restore([key], rollback=True), "Rolling back application…"))
                     undo.set_sensitive(bool(state["history"].get(key)))
                     if key != manager.manager_key:
-                        button(controls, "Open", lambda key=key: open_app(key))
-                        button(controls, "Remove", lambda key=key, app=app: confirm(
+                        if manager.stream != "storage":
+                            button(controls, "Open", lambda key=key: open_app(key))
+                        button(actions, "Remove", lambda key=key, app=app: confirm(
                             f"Remove {app.name}?", "Settings, logs and recovery files are kept.",
                             lambda: manager.remove(key), "Removing application…"))
             rows.append(row)
