@@ -409,7 +409,7 @@ class ManagerGtkTests(unittest.TestCase):
             "apps": {"storage-manager": {"version": "0.2.8-alpha", "channel": "storage-development"}},
             "history": {}, "default": "storage-development",
         }
-        application = Gtk.Application()
+        application = Gtk.Application(application_id="io.github.samvgamer.StorageManagerTest")
         application.register(None)
 
         def inspect(widget):
