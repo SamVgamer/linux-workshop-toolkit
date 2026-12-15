@@ -557,7 +557,6 @@ class StorageDashboardTests(unittest.TestCase):
                             for widget in pool_page if isinstance(widget, Gtk.Label)))
         self.assertTrue(any(widget.parts == (321, 679) for widget in pool_page if isinstance(widget, CapacityBar)))
 
-
     def test_format_and_replacement_accept_agreement_for_the_selected_device(self):
         import gi
         gi.require_version("Gtk", "4.0")
@@ -578,7 +577,7 @@ class StorageDashboardTests(unittest.TestCase):
         self.enterContext(patch("dashboard.helper_at_least", return_value=True))
         self.enterContext(patch("dashboard.repair_blocker", return_value=None))
         self.enterContext(patch("dashboard.repair_candidates", return_value=drives))
-        app = Gtk.Application()
+        app = Gtk.Application(application_id="io.github.samvgamer.SuperStorageConfirmationTest")
         app.register()
         window = window_for(app, Gtk, Gdk, GLib, load=lambda: snapshot, repair=repair, can_repair=lambda: True)
         self.addCleanup(window.destroy)
