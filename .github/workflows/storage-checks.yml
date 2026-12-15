@@ -118,7 +118,7 @@ jobs:
       - name: Inspect a disposable imported ZFS mirror as an ordinary user
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
-          sudo apt-get install -y --no-install-recommends zfsutils-linux
+          sudo apt-get install -y --no-install-recommends zfsutils-linux acl
           sudo modprobe zfs
           sudo udevadm settle
           fixture="$(mktemp -d)"
@@ -128,6 +128,9 @@ jobs:
           sudo zpool create -o cachefile=none -O mountpoint=none -O canmount=off "$pool" mirror "$fixture/left.img" "$fixture/right.img"
           created=1
           sudo udevadm settle
+          # Hosted images vary in how they grant access to this device node.
+          # Grant the fixture user access on this disposable VM only.
+          sudo setfacl -m "u:$(id -un):rw" /dev/zfs
           PYTHONPATH=super-storage python3 - "$pool" "$fixture" <<'PY'
           from pathlib import Path
           import subprocess
