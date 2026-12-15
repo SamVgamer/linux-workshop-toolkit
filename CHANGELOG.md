@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.4.4-alpha (Storage Development)
+
+- Open to a Dashboard with existing RAID arrays, imported ZFS pools, health and capacity.
+- Group RAID and ZFS under Array Creation, followed by Volume Management, future Shared Folders and Devices.
+
 ## Super Storage 0.4.3-alpha (Storage Development)
 
 - Show a detected filesystem as unmounted with its type and label.

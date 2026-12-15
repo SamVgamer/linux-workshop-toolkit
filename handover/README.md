@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.4.4-alpha — storage navigation
+
+- Set Dashboard as the first page and show existing RAID arrays and imported ZFS pools there. RAID health, rebuild progress and array actions are available on Dashboard.
+- Place the working RAID planner and the future ZFS workflow under Array Creation. Follow with Volume Management, future Shared Folders and Devices.
+- GTK coverage checks navigation order, nested creation tabs and live dashboard updates. Implementing ZFS creation is the next checkpoint.
+
 ## Super Storage 0.4.3-alpha — filesystem status and boot-mount cleanup
 
 - mdraid cards distinguish a detected filesystem that is unmounted from the absence of a detected filesystem.

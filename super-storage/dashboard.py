@@ -80,11 +80,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
     header.pack_end(refresh)
     frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     window.set_child(frame)
-    summary = Gtk.Label(xalign=0, wrap=True, margin_top=12, margin_bottom=8, margin_start=16, margin_end=16)
-    summary.add_css_class("heading")
-    frame.append(summary)
     stack = Gtk.Stack(vexpand=True)
-    switcher = Gtk.StackSwitcher(stack=stack, halign=Gtk.Align.CENTER, margin_bottom=6)
+    switcher = Gtk.StackSwitcher(stack=stack, halign=Gtk.Align.CENTER, margin_top=12, margin_bottom=6)
     frame.append(switcher)
     frame.append(stack)
     status = Gtk.Label(xalign=0, wrap=True, margin_start=16, margin_end=16, margin_top=6)
@@ -93,12 +90,54 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
     frame.append(Gtk.Separator())
     frame.append(version_footer(Gtk, Path(__file__).resolve().parent))
 
-    lists = {}
-    show_all = Gtk.CheckButton(label="Show all block devices", margin_start=16)
-    planner = Gtk.Expander(label="Plan a RAID layout",
-                           margin_start=16, margin_end=16, margin_top=6, margin_bottom=12)
-    planner_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=8)
-    planner.set_child(planner_body)
+    lists = {key: Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+             for key in ("arrays", "pools", "volumes", "devices")}
+
+    def scroll(content):
+        # Let short lists and notices keep their natural height.
+        page = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        page.set_child(content)
+        return page
+
+    def page_body():
+        return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                       margin_top=8, margin_bottom=12, margin_start=16, margin_end=16)
+
+    dashboard = page_body()
+    summary = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
+    dashboard.append(summary)
+    for key, title in (("arrays", "RAID arrays"), ("pools", "ZFS pools")):
+        dashboard.append(Gtk.Label(label=title, xalign=0, css_classes=["title-4"]))
+        dashboard.append(lists[key])
+    stack.add_titled(scroll(dashboard), "dashboard", "Dashboard")
+
+    creation = Gtk.Stack(vexpand=True)
+    creation_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    creation_page.append(Gtk.StackSwitcher(stack=creation, halign=Gtk.Align.CENTER, margin_top=4))
+    creation_page.append(creation)
+    planner_body = page_body()
+    creation.add_titled(scroll(planner_body), "raid", "RAID")
+    zfs_page = page_body()
+    zfs_page.append(Gtk.Label(label="ZFS pool creation is coming. Imported pools appear on the Dashboard.",
+                              xalign=0, wrap=True, css_classes=["dim-label"]))
+    creation.add_titled(scroll(zfs_page), "zfs", "ZFS")
+    stack.add_titled(creation_page, "creation", "Array Creation")
+
+    volume_page = page_body()
+    volume_page.append(lists["volumes"])
+    stack.add_titled(scroll(volume_page), "volumes", "Volume Management")
+
+    shares_page = page_body()
+    shares_page.append(Gtk.Label(label="Shared folder management is planned for a future release.",
+                                 xalign=0, wrap=True, css_classes=["dim-label"]))
+    stack.add_titled(scroll(shares_page), "shares", "Shared Folders")
+
+    devices_page = page_body()
+    show_all = Gtk.CheckButton(label="Show all block devices")
+    devices_page.append(show_all)
+    devices_page.append(lists["devices"])
+    stack.add_titled(scroll(devices_page), "devices", "Devices")
+
     latest = None
     creating = False
     live_scan = False
@@ -106,24 +145,6 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
     displayed_arrays = None
     creation_notice = ""
     window.connect("close-request", lambda _window: creating)
-    for key, title in (("devices", "Devices"), ("arrays", "mdraid"), ("volumes", "Volumes"), ("pools", "OpenZFS")):
-        rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, margin_top=6, margin_bottom=12,
-                           margin_start=16, margin_end=16, css_classes=["boxed-list"])
-        page = Gtk.ScrolledWindow(vexpand=True)
-        if key == "arrays":
-            arrays_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            arrays_page.append(rows)
-            arrays_page.append(planner)
-            page.set_child(arrays_page)
-        else:
-            page.set_child(rows)
-        if key == "devices":
-            devices_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            devices_page.append(show_all)
-            devices_page.append(page)
-            page = devices_page
-        stack.add_titled(page, key, title)
-        lists[key] = rows
 
     def row(key, title, detail="", indent=0, *, extra="", warning=""):
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin_top=8,
@@ -641,15 +662,25 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             button.connect("clicked", lambda _, current=snapshot, target=array: confirm_delete(current, target))
             card.append(button)
         if not snapshot.arrays:
-            row("arrays", "No kernel mdraid arrays detected")
+            card = row("arrays", "No RAID arrays detected")
+            plan = Gtk.Button(label="Open RAID planner", halign=Gtk.Align.START)
+
+            def open_planner(_button):
+                creation.set_visible_child_name("raid")
+                stack.set_visible_child_name("creation")
+
+            plan.connect("clicked", open_planner)
+            card.append(plan)
 
     def update_summary(snapshot, array_count):
         disks = device_view_roots(snapshot.devices)
         measured = sum(device.size_bytes for device in disks if device.size_bytes is not None)
         raw = capacity(measured) + (" measured" if any(device.size_bytes is None for device in disks) else "")
         disk_label = "disk" if len(disks) == 1 else "disks"
-        pool_count = "OpenZFS inventory unavailable" if snapshot.pool_message else f"{len(snapshot.pools)} imported ZFS pools"
-        summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {array_count} mdraid arrays · {pool_count}")
+        array_label = "RAID array" if array_count == 1 else "RAID arrays"
+        pool_label = "ZFS pool" if len(snapshot.pools) == 1 else "ZFS pools"
+        pool_count = "ZFS inventory unavailable" if snapshot.pool_message else f"{len(snapshot.pools)} {pool_label}"
+        summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {array_count} {array_label} · {pool_count}")
 
     def run_volume_action(operation, label):
         nonlocal creating
@@ -847,7 +878,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         live_scan = False
         if not window.get_mapped() or latest is not full_snapshot or full_scan or not refresh.get_sensitive():
             return False
-        if stack.get_visible_child_name() != "arrays":
+        if stack.get_visible_child_name() != "dashboard":
             return False
         if error:
             status.set_text(f"RAID refresh failed. Displayed data may be out of date. {error}")
@@ -881,7 +912,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
 
     def refresh_live_arrays():
         nonlocal live_scan
-        if (window.get_mapped() and latest is not None and stack.get_visible_child_name() == "arrays"
+        if (window.get_mapped() and latest is not None and stack.get_visible_child_name() == "dashboard"
                 and refresh.get_sensitive() and not live_scan):
             live_scan = True
             loader = (lambda: dashboard_scan(include_pools=False)) if load is dashboard_scan else load

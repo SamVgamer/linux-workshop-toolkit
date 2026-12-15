@@ -406,8 +406,14 @@ class StorageDashboardTests(unittest.TestCase):
                 yield from widgets(child)
                 child = child.get_next_sibling()
 
-        toggle = next(widget for widget in widgets(window) if isinstance(widget, Gtk.CheckButton))
-        rows = next(widget for widget in widgets(window) if isinstance(widget, Gtk.ListBox))
+        stack = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Stack))
+        self.assertEqual(stack.get_visible_child_name(), "dashboard")
+        pages = stack.get_pages()
+        self.assertEqual([pages.get_item(index).get_title() for index in range(pages.get_n_items())],
+                         ["Dashboard", "Array Creation", "Volume Management", "Shared Folders", "Devices"])
+        stack.set_visible_child_name("devices")
+        toggle = next(widget for widget in widgets(stack.get_visible_child()) if isinstance(widget, Gtk.CheckButton))
+        rows = next(widget for widget in widgets(stack.get_visible_child()) if isinstance(widget, Gtk.ListBox))
 
         def names():
             return [widget.get_text() for widget in widgets(rows)
@@ -429,22 +435,32 @@ class StorageDashboardTests(unittest.TestCase):
                                    "/dev/nvme0n1p2", "/dev/sda", "/dev/sdb"])
         toggle.set_active(False)
         self.assertEqual(names(), ["Boot NVMe", "/dev/sda", "/dev/sdb"])
-        stack = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Stack))
-        stack.set_visible_child_name("arrays")
-        array_labels = [widget.get_text() for widget in widgets(stack.get_visible_child())
+        stack.set_visible_child_name("dashboard")
+        dashboard = stack.get_visible_child()
+        array_rows = next(widget for widget in widgets(dashboard) if isinstance(widget, Gtk.ListBox))
+        array_labels = [widget.get_text() for widget in widgets(array_rows)
                         if isinstance(widget, Gtk.Label)]
         self.assertIn("Degraded · 1 member unavailable", array_labels)
         self.assertIn("RAID1 · Auto-read-only\nAttached drives · /dev/sdc, /dev/sdd", array_labels)
         self.assertIn("Drive health · 1 of 2 drives available · 2 attached", array_labels)
         self.assertIn("Filesystem · ext4 (Workshop-test) · Unmounted", array_labels)
-        md_widgets = list(widgets(stack.get_visible_child()))
+        self.assertIn("/dev/md127", array_labels)
+        md_widgets = list(widgets(array_rows))
         self.assertEqual([widget.get_tooltip_text() for widget in md_widgets if isinstance(widget, CapacityBar)],
                          ["Available drives 1 · Unavailable drives 1", "Rebuild pending · Spare attached"])
         self.assertTrue(any(isinstance(widget, Gtk.Button) and widget.get_label() == "Replace missing member…"
                             and not widget.get_sensitive() for widget in md_widgets))
-        planner = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Expander)
-                       and widget.get_label() == "Plan a RAID layout")
-        planner.set_expanded(True)
+        stack.set_visible_child_name("creation")
+        creation = next(widget for widget in widgets(stack.get_visible_child()) if isinstance(widget, Gtk.Stack))
+        modes = creation.get_pages()
+        self.assertEqual([modes.get_item(i).get_title() for i in range(modes.get_n_items())], ["RAID", "ZFS"])
+        self.assertEqual(creation.get_visible_child_name(), "raid")
+        creation.set_visible_child_name("zfs")
+        self.assertIn("ZFS pool creation is coming. Imported pools appear on the Dashboard.",
+                      [widget.get_text() for widget in widgets(creation.get_visible_child())
+                       if isinstance(widget, Gtk.Label)])
+        creation.set_visible_child_name("raid")
+        planner = creation.get_visible_child()
         checks = [widget for widget in widgets(planner) if isinstance(widget, Gtk.CheckButton)]
         self.assertEqual(len(checks), 2)
         excluded = next(widget for widget in widgets(planner) if isinstance(widget, Gtk.Expander))
@@ -486,7 +502,7 @@ class StorageDashboardTests(unittest.TestCase):
         while time.monotonic() < deadline:
             while context.iteration(False):
                 pass
-            adjustment = stack.get_visible_child().get_vadjustment()
+            adjustment = planner.get_vadjustment()
             adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
             patterns = rendered_bars()
             if expected_patterns <= patterns:
@@ -549,12 +565,13 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertFalse(any(isinstance(widget, CapacityBar) for widget in widgets(planner)))
         self.assertNotIn("RAID0 · stripe", [widget.get_text() for widget in widgets(planner)
                                           if isinstance(widget, Gtk.Label)])
+        stack.set_visible_child_name("dashboard")
         load.return_value = snapshot
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
             while context.iteration(False):
                 pass
-            md_widgets = list(widgets(stack.get_visible_child()))
+            md_widgets = list(widgets(array_rows))
             if any(isinstance(widget, Gtk.ProgressBar) and widget.get_fraction() == 0.5 for widget in md_widgets):
                 break
             time.sleep(0.01)
@@ -570,7 +587,7 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertIn("No supported filesystems or unformatted RAID arrays detected",
                       [widget.get_text() for widget in widgets(stack.get_visible_child())
                        if isinstance(widget, Gtk.Label)])
-        stack.set_visible_child_name("pools")
+        stack.set_visible_child_name("dashboard")
         pool_details = next(widget for widget in widgets(stack.get_visible_child())
                             if isinstance(widget, Gtk.Expander))
         pool_details.set_expanded(True)
@@ -646,7 +663,7 @@ class StorageDashboardTests(unittest.TestCase):
         wait_until(lambda: refresh.get_sensitive() and format_volume.called)
         format_volume.assert_called_once_with(array, "Test", "FORMAT /dev/md127")
 
-        dialog = open_dialog("arrays", "Replace missing member…", "Replace member of /dev/md127")
+        dialog = open_dialog("dashboard", "Replace missing member…", "Replace member of /dev/md127")
         accept = dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT)
         select = next(widget for widget in widgets(dialog) if isinstance(widget, Gtk.DropDown))
         phrase = next(widget for widget in widgets(dialog) if isinstance(widget, Gtk.Entry))

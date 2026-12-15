@@ -17,6 +17,10 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
+## Super Storage 0.4.4-alpha — Storage Development
+
+Dashboard-first navigation and separate workspaces for array creation, volumes, future shares and devices.
+
 ## Super Storage 0.4.3-alpha — Storage Development
 
 Clarify unmounted filesystems and remove app-managed boot mounts during array deletion.

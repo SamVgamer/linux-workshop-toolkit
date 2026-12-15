@@ -1,8 +1,8 @@
-# Super Storage 0.4.3-alpha
+# Super Storage 0.4.4-alpha
 
-GTK storage management for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
+GTK storage management for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. The **Dashboard** opens first and shows existing RAID arrays and imported ZFS pools together. **Array Creation** groups the RAID planner and the future ZFS pool workflow. **Volume Management** provides filesystem controls, **Shared Folders** is reserved for a future release, and **Devices** shows the hardware inventory.
 
-Under **mdraid → Plan a RAID layout**, select drives to compare mirrors, stripes, parity arrays and RAID10 with two near copies. The comparison shows estimated capacity and drive-failure tolerance for each layout. Expand **Excluded drives** to see why drives with observed boot roles, mounts, storage metadata or uncertain identities are unavailable. Estimates use equal-sized members based on the smallest selected drive and exclude array and filesystem overhead. See the creation steps below for supported layouts.
+Under **Array Creation → RAID**, select drives to compare mirrors, stripes, parity arrays and RAID10 with two near copies. The comparison shows estimated capacity and drive-failure tolerance for each layout. Expand **Excluded drives** to see why drives with observed boot roles, mounts, storage metadata or uncertain identities are unavailable. Estimates use equal-sized members based on the smallest selected drive and exclude array and filesystem overhead. See the creation steps below for supported layouts.
 
 Each bar represents the total raw capacity of the selected drives. **Usable** is estimated capacity for data, **Protection** is capacity used by mirroring or parity, and **Unused** is the extra capacity on larger drives under the equal-member estimate. Hover over a bar for the three amounts.
 
@@ -10,9 +10,9 @@ Click a layout row, then choose **Run preflight** for that layout. Super Storage
 
 ## Create a RAID0, RAID1 or RAID10 array
 
-The mdraid tab flags degraded arrays, shows the expected and available member counts, and lists the member devices still attached to the array.
+The Dashboard flags degraded arrays, shows the expected and available member counts, and lists the member devices still attached to the array.
 
-Each array card shows bars for member availability, filesystem usage and rebuild or sync progress. The mdraid tab refreshes every few seconds while open. Drive health shows the available and attached drive counts. The rebuild ETA uses the kernel’s measured sync speed and can change as the workload changes. Filesystem usage bars appear when mounted usage statistics are available. If there is no mounted filesystem, the card says so. An attached spare can be visible before mdraid reports a rebuild percentage.
+Each array card shows bars for member availability, filesystem usage and rebuild or sync progress. RAID cards refresh every few seconds while the Dashboard is open. Drive health shows the available and attached drive counts. The rebuild ETA uses the kernel’s measured sync speed and can change as the workload changes. Filesystem usage bars appear when mounted usage statistics are available. If there is no mounted filesystem, the card says so. An attached spare can be visible before mdraid reports a rebuild percentage.
 
 Selecting one of these layouts shows **Create array…**. The button is enabled after a successful preflight with the RAID helper installed.
 
@@ -30,13 +30,13 @@ For offline installation, the Debian package is available from [Storage CI](http
 
 ## Delete an mdraid array
 
-In **mdraid**, choose **Delete array…**, review the array and member devices, and type `I AGREE`. Update the RAID helper first. The operation stops the array and clears its native RAID 1.x member metadata. This makes the array's data inaccessible. The operation leaves unrelated disk signatures and other contents in place.
+On the **Dashboard**, choose **Delete array…**, review the array and member devices, and type `I AGREE`. Update the RAID helper first. The operation stops the array and clears its native RAID 1.x member metadata. This makes the array's data inaccessible. The operation leaves unrelated disk signatures and other contents in place.
 
 Deletion requires an idle array with every expected member present. Unmount its filesystems and deactivate stacked storage first. Deletion removes the boot mount created by Super Storage. Manually configured mounts for the array must be removed separately. Boot arrays are protected. If clearing a member fails after the array stops, the helper reports the members it cleared and the error.
 
 ## Volumes
 
-The mdraid card shows a detected filesystem's type and label when it is unmounted. **Volumes** lists supported filesystems with their label, type, device, mount locations and readable usage. Use **Mount** and **Unmount** on eligible volumes. Ubuntu's UDisks service performs these operations and may ask for authentication. Boot filesystems are protected.
+The mdraid card shows a detected filesystem's type and label when it is unmounted. **Volume Management** lists supported filesystems with their label, type, device, mount locations and readable usage. Use **Mount** and **Unmount** on eligible volumes. Ubuntu's UDisks service performs these operations and may ask for authentication. Boot filesystems are protected.
 
 For a healthy, idle mdraid array with no detected filesystem, choose **Create ext4 filesystem…** after updating the RAID helper. Check the array path, enter a label and type `I AGREE`. The helper checks the identity and scans for signatures again after authentication. Formatting can overwrite data on the selected array.
 
@@ -64,6 +64,6 @@ The dashboard runs without elevation. The installer can request authentication f
 
 ## Inspect OpenZFS pools
 
-Use **Storage Manager → OpenZFS tools → Install** if the distribution’s tools are missing. Open the **OpenZFS** tab in Super Storage and refresh. Imported pools show health and pool-level allocated and free capacity. Expand **Pool details** for the GUID, scrub or resilver status, vdev groups, member paths and error counts when available. Pool capacity describes allocation by ZFS. Dataset quotas and available space can differ. This first OpenZFS release inspects already imported pools.
+Use **Storage Manager → OpenZFS tools → Install** if the distribution’s tools are missing. Open the **Dashboard** in Super Storage and refresh. Imported pools show health and pool-level allocated and free capacity. Expand **Pool details** for the GUID, scrub or resilver status, vdev groups, member paths and error counts when available. Pool capacity describes allocation by ZFS. Dataset quotas and available space can differ. This first OpenZFS release inspects already imported pools.
 
 This milestone is read-only. Pool assembly, import, repair, storage creation and mount or permission changes are later milestones. See [the scope and roadmap](../handover/SUPER_STORAGE.md#provisional-roadmap).
