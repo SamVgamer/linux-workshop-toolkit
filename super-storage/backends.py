@@ -2,8 +2,11 @@
 
 from collections import defaultdict
 from dataclasses import dataclass, replace
+import json
+import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 
 from inventory import BlockDevice, discover
@@ -215,6 +218,8 @@ def imported_pools():
 
 def scan():
     devices = stable_links(discover())
+    devices = tuple(replace(device, disk_sequence=disk_sequence(device)) if device.kind == "disk"
+                    else device for device in devices)
     protected, root_observed = boot_protection(devices)
     messages = []
     if not root_observed:
@@ -228,3 +233,71 @@ def scan():
         pools = ()
         messages.append("OpenZFS pool inventory is unavailable for this user or system.")
     return Snapshot(devices, protected, root_observed, md_arrays(devices), pools, tuple(messages))
+
+
+def disk_sequence(device):
+    return number(sysfs_value(Path("/sys/dev/block") / device.major_minor / "diskseq"))
+
+
+def probe_signatures(device):
+    """List known signatures on the same block device without changing it."""
+    path = Path(device.path)
+    node = path.lstat()
+    if (path.parent != Path("/dev") or not stat.S_ISBLK(node.st_mode)
+            or f"{os.major(node.st_rdev)}:{os.minor(node.st_rdev)}" != device.major_minor
+            or disk_sequence(device) != device.disk_sequence):
+        raise ValueError("Block device changed before the signature check.")
+    result = subprocess.run(
+        ["/usr/sbin/wipefs", "--no-act", "--json", "--output", "TYPE", "--", str(path)],
+        env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
+        check=True, capture_output=True, text=True, timeout=5,
+    )
+    if disk_sequence(device) != device.disk_sequence:
+        raise ValueError("Block device changed during the signature check.")
+    signatures = json.loads(result.stdout)["signatures"]
+    if not isinstance(signatures, list):
+        raise ValueError("Unexpected signature report.")
+    return tuple(row["type"] for row in signatures)
+
+
+def raid1_preflight(selected, *, load=scan, probe=probe_signatures):
+    """Check a RAID1 selection against live inventory. Never authorise a write."""
+    selected = tuple(selected)
+    if len(selected) < 2 or len({disk.major_minor for disk in selected}) != len(selected):
+        raise ValueError("Select at least two distinct drives.")
+    fresh = {disk.major_minor: (disk, reason) for disk, reason in raid_candidates(load())}
+    findings = []
+    for planned in selected:
+        current, reason = fresh.get(planned.major_minor, (None, None))
+        if current is None:
+            reason = "Drive is missing or its device number changed."
+        elif reason is None:
+            original = (planned.path, planned.size_bytes, planned.wwn, planned.serial,
+                        planned.stable_paths, planned.disk_sequence)
+            now = (current.path, current.size_bytes, current.wwn, current.serial,
+                   current.stable_paths, current.disk_sequence)
+            if planned.disk_sequence is None or original != now:
+                reason = "Drive identity changed or could not be verified. Refresh and reselect."
+        findings.append((planned, current, reason))
+
+    if any(reason for _, _, reason in findings):
+        return tuple((planned.path, False, reason or "Signature check skipped because the selection changed or is in use.")
+                     for planned, _, reason in findings)
+
+    checks = []
+    for planned, current, _ in findings:
+        try:
+            signatures = probe(current)
+            if any(not isinstance(item, str) or not item for item in signatures):
+                raise ValueError("Invalid signature type.")
+        except (OSError, subprocess.CalledProcessError):
+            checks.append((planned.path, False, "Could not read signatures with current permissions or tools."))
+        except subprocess.TimeoutExpired:
+            checks.append((planned.path, False, "Signature check timed out."))
+        except (KeyError, TypeError, ValueError):
+            checks.append((planned.path, False, "Drive changed or its signature report could not be verified."))
+        else:
+            checks.append((planned.path, not signatures,
+                           f"Existing signatures: {', '.join(dict.fromkeys(signatures))}." if signatures
+                           else "Identity verified. No known signatures found."))
+    return tuple(checks)

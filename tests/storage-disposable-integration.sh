@@ -42,3 +42,16 @@ while time.monotonic() < deadline:
 else:
     raise SystemExit("Disposable RAID1 was not reported by unprivileged discovery.")
 PY
+array_uuid="$(sudo mdadm --detail --export "$array" | sed -n 's/^MD_UUID=//p')"
+[[ -n $array_uuid ]]
+dd if=/dev/urandom of="$fixture/payload" bs=4096 count=1 status=none
+sudo dd if="$fixture/payload" of="$array" bs=4096 count=1 conv=fsync status=none
+expected="$(sha256sum "$fixture/payload" | cut -d' ' -f1)"
+sudo mdadm --stop "$array"
+sudo udevadm settle
+sudo mdadm --assemble --readonly "$array" --uuid="$array_uuid" "${loops[@]}"
+sudo udevadm settle
+[[ "$(sudo blockdev --getro "$array")" == 1 ]]
+actual="$(sudo dd if="$array" bs=4096 count=1 status=none | sha256sum | cut -d' ' -f1)"
+[[ "$actual" == "$expected" ]]
+printf '%s\n' "Read-only reassembly of the disposable RAID1 preserved its payload checksum."

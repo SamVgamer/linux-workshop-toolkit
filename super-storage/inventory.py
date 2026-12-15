@@ -27,6 +27,7 @@ class BlockDevice:
     partition_uuid: str | None = None
     stable_paths: tuple[str, ...] = ()
     partition_table: str | None = None
+    disk_sequence: int | None = None
 
 
 def block_device(row):

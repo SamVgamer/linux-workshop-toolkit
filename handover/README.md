@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.2.4-alpha — RAID1 preflight and reassembly
+
+- Hands-on testing confirmed the capacity bar fix. The RAID planner now offers **Run RAID1 preflight** for two or more selected drives. It compares a fresh inventory and kernel disk sequence against the selection, blocks newly in-use or missing drives, and reports detected signatures or an incomplete probe. Signature listing runs unprivileged and never authorises a write.
+- Synthetic tests cover reuse of a device number, changed mounts, absent sequence, existing RAID signatures and read permission errors. The hosted disposable test creates a loop-backed mirror, writes a synthetic payload, stops and reassembles the array read-only, and compares SHA-256. GTK exercises the preflight controls with a synthetic report.
+- A narrow privileged write path, fresh-OS recovery and physical hardware validation remain pending before array creation can be added to the app.
+
 ## Super Storage 0.2.3-alpha — RAID capacity bar rendering
 
 - Hands-on feedback showed a legend and empty rows where the bars should appear in 0.2.2-alpha. Use a GTK picture backed by a memory texture. Keep the existing capacity estimates, legend, hover amounts and accessible text.

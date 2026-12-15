@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
-from backends import device_view_roots, raid_candidates, raid_layouts, scan
+from backends import device_view_roots, raid1_preflight, raid_candidates, raid_layouts, scan
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "support"))
@@ -45,7 +45,7 @@ class CapacityBar(Gtk.Picture):
         self.set_paintable(texture)
 
 
-def window_for(application, Gtk, Gdk, GLib, *, load=scan):
+def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid1_preflight):
     window = Gtk.ApplicationWindow(application=application, title="Super Storage")
     size_window(window, Gdk, (1080, 780))
     icons = Gtk.IconTheme.get_for_display(window.get_display())
@@ -180,13 +180,17 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
             target.append(content)
 
         hint = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
+        preflight = Gtk.Button(label="Run RAID1 preflight", halign=Gtk.Align.START)
+        report = Gtk.Label(xalign=0, wrap=True, selectable=True, visible=False)
         legend = Gtk.Label(xalign=0, wrap=True, use_markup=True, label="    ".join(
             f'<span foreground="{color}">■</span> {label}' for label, color in CAPACITY_SEGMENTS))
 
         def update(_button=None):
-            sizes = [size for check, size in options if check.get_active()]
+            sizes = [disk.size_bytes for check, disk in options if check.get_active()]
             selected.set_text(f"{len(sizes)} selected")
             layouts = raid_layouts(sizes)
+            preflight.set_sensitive(bool(layouts))
+            report.set_visible(False)
             estimates.set_visible(bool(layouts))
             legend.set_visible(bool(layouts))
             hint.set_visible(not layouts)
@@ -202,6 +206,32 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
                 comparison_row(estimates, layout.name, protection, capacity(layout.capacity_bytes),
                                bar=CapacityBar(layout))
 
+        def check_selection(_button):
+            planned = tuple(disk for check, disk in options if check.get_active())
+            preflight.set_sensitive(False)
+            available.set_sensitive(False)
+            refresh.set_sensitive(False)
+            report.set_text("Checking drive identities and signatures…")
+            report.set_visible(True)
+
+            def finish(message):
+                report.set_text(message)
+                preflight.set_sensitive(True)
+                available.set_sensitive(True)
+                refresh.set_sensitive(True)
+                return False
+
+            def worker():
+                try:
+                    checks = review(planned)
+                    summary = "Read-only preflight complete" if all(ok for _, ok, _ in checks) else "Preflight blocked"
+                    message = "\n".join([summary, *(f"{path} · {detail}" for path, _, detail in checks)])
+                except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+                    message = f"Preflight could not complete. {error}"
+                GLib.idle_add(finish, message)
+
+            threading.Thread(target=worker, name="super-storage-raid-preflight", daemon=True).start()
+
         excluded_count = 0
         for device, reason in raid_candidates(snapshot):
             name = f"{device.model} ({device.path})" if device.model else device.path
@@ -212,7 +242,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
                 check = Gtk.CheckButton(label=device.model or device.path)
                 check.set_tooltip_text(name)
                 check.connect("toggled", update)
-                options.append((check, device.size_bytes))
+                options.append((check, device))
                 comparison_row(available, "", device.path if device.model else "", capacity(device.size_bytes),
                                check=check)
         available.set_visible(bool(options))
@@ -226,6 +256,10 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
         planner_body.append(hint)
         planner_body.append(estimates)
         planner_body.append(legend)
+        if len(options) >= 2:
+            planner_body.append(preflight)
+            planner_body.append(report)
+            preflight.connect("clicked", check_selection)
         planner_body.append(Gtk.Label(
             label="Read-only estimates use the smallest selected drive and exclude metadata and filesystem overhead. "
                   "Drive contents are unverified.",

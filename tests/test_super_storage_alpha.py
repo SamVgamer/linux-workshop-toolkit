@@ -15,7 +15,10 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
-from backends import Array, Snapshot, boot_protection, device_view_roots, md_arrays, parse_pools, raid_candidates, raid_layouts, scan
+from backends import (
+    Array, Snapshot, boot_protection, device_view_roots, md_arrays, parse_pools,
+    raid1_preflight, raid_candidates, raid_layouts, scan,
+)
 from inventory import block_device
 from manager_core import Manager, version_key
 
@@ -25,6 +28,35 @@ def node(path, kind, major_minor, **data):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_raid1_preflight_blocks_reused_device_numbers_and_new_mounts(self):
+        first, second = (replace(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index}",
+                                                    size=1000, ro=False, wwn=letter)), disk_sequence=index + 1)
+                         for index, letter in enumerate("ab"))
+        probe = Mock()
+        for changed, explanation in ((replace(first, disk_sequence=10), "identity changed"),
+                                     (replace(first, mounts=("/mnt/data",)), "Mounted"),
+                                     (replace(first, disk_sequence=None), "identity changed")):
+            with self.subTest(explanation=explanation):
+                snap = Snapshot((changed, second), frozenset(), True, (), (), ())
+                results = raid1_preflight((first, second), load=lambda: snap, probe=probe)
+                self.assertFalse(any(ok for _, ok, _ in results))
+                self.assertIn(explanation, results[0][2])
+        probe.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "distinct drives"):
+            raid1_preflight((first, first), load=Mock(), probe=probe)
+
+    def test_raid1_preflight_reports_signatures_and_permission_failures(self):
+        drives = tuple(replace(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index}",
+                                                 size=1000, ro=False, wwn=letter)), disk_sequence=index + 1)
+                       for index, letter in enumerate("abc"))
+        snap = Snapshot(drives, frozenset(), True, (), (), ())
+        probe = Mock(side_effect=[(), ("linux_raid_member",), PermissionError()])
+        checks = raid1_preflight(drives, load=lambda: snap, probe=probe)
+        self.assertEqual(tuple(ok for _, ok, _ in checks), (True, False, False))
+        self.assertIn("No known signatures", checks[0][2])
+        self.assertIn("linux_raid_member", checks[1][2])
+        self.assertIn("permissions", checks[2][2])
+
     def test_raid_planner_excludes_in_use_and_ambiguous_drives(self):
         devices = tuple(block_device(node(f"/dev/sd{index}", "disk", f"8:{index}",
                                           **{"ro": False, "size": 1000, **values}))
@@ -125,7 +157,8 @@ class StorageDashboardTests(unittest.TestCase):
         load = Mock(return_value=snapshot)
         app = Gtk.Application()
         app.register()
-        window = window_for(app, Gtk, Gdk, GLib, load=load)
+        review = Mock(return_value=(("/dev/sda", False, "Drive identity changed."),))
+        window = window_for(app, Gtk, Gdk, GLib, load=load, review=review)
         self.addCleanup(window.destroy)
 
         def widgets(parent):
@@ -209,7 +242,19 @@ class StorageDashboardTests(unittest.TestCase):
             time.sleep(0.05)
         self.assertTrue(expected_patterns <= patterns,
                         f"Expected mirror and stripe pixels in the mapped window, found {patterns}")
+        preflight = next(widget for widget in widgets(planner)
+                         if isinstance(widget, Gtk.Button) and widget.get_label() == "Run RAID1 preflight")
+        self.assertTrue(preflight.get_sensitive())
+        preflight.emit("clicked")
+        deadline = time.monotonic() + 3
+        while not preflight.get_sensitive() and time.monotonic() < deadline:
+            if not context.iteration(False):
+                time.sleep(0.01)
+        review.assert_called_once_with(candidates)
+        self.assertTrue(any("Preflight blocked\n/dev/sda · Drive identity changed." == widget.get_text()
+                            for widget in widgets(planner) if isinstance(widget, Gtk.Label)))
         checks[0].set_active(False)
+        self.assertFalse(preflight.get_sensitive())
         self.assertFalse(any(isinstance(widget, CapacityBar) for widget in widgets(planner)))
         self.assertNotIn("RAID0 · stripe", [widget.get_text() for widget in widgets(planner)
                                           if isinstance(widget, Gtk.Label)])
