@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.2.5-alpha (Storage Development)
+
+- Select a layout in the RAID planner and run preflight for that layout.
+- Request exclusive read-only access through UDisks when direct reads require authentication.
+
 ## Super Storage 0.2.4-alpha (Storage Development)
 
 - Add read-only RAID1 preflight with fresh drive identity, eligibility and signature checks.

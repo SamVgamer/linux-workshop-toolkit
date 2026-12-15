@@ -1,8 +1,10 @@
 """Read-only backend observations and conservative boot topology."""
 
 from collections import defaultdict
+import ctypes as C
 from dataclasses import dataclass, replace
-import json
+import errno
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -239,32 +241,110 @@ def disk_sequence(device):
     return number(sysfs_value(Path("/sys/dev/block") / device.major_minor / "diskseq"))
 
 
-def probe_signatures(device):
-    """List known signatures on the same block device without changing it."""
-    path = Path(device.path)
-    node = path.lstat()
-    if (path.parent != Path("/dev") or not stat.S_ISBLK(node.st_mode)
-            or f"{os.major(node.st_rdev)}:{os.minor(node.st_rdev)}" != device.major_minor
-            or disk_sequence(device) != device.disk_sequence):
-        raise ValueError("Block device changed before the signature check.")
-    result = subprocess.run(
-        ["/usr/sbin/wipefs", "--no-act", "--json", "--output", "TYPE", "--", str(path)],
-        env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
-        check=True, capture_output=True, text=True, timeout=5,
+def open_udisks_readonly(device):
+    from gi.repository import Gio, GLib
+
+    service = "org.freedesktop.UDisks2"
+    block = service + ".Block"
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        (objects,) = bus.call_sync(
+            service, "/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager",
+            "GetManagedObjects", None, None, Gio.DBusCallFlags.NONE, 5_000, None,
+        ).unpack()
+        number = os.makedev(*map(int, device.major_minor.split(":")))
+        matches = [path for path, interfaces in objects.items()
+                   if (properties := interfaces.get(block, {})).get("DeviceNumber") == number
+                   and os.fsdecode(bytes(properties.get("Device", ())).rstrip(b"\0")) == device.path]
+        if len(matches) != 1 or disk_sequence(device) != device.disk_sequence:
+            raise ValueError("UDisks could not identify the same block device.")
+        result, descriptors = bus.call_with_unix_fd_list_sync(
+            service, matches[0], block, "OpenDevice",
+            GLib.Variant("(sa{sv})", ("r", {"flags": GLib.Variant("i", os.O_EXCL | os.O_CLOEXEC)})),
+            GLib.VariantType.new("(h)"), Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION,
+            120_000, None, None,
+        )
+        return descriptors.get(result.unpack()[0])
+    except GLib.Error as error:
+        name = Gio.DBusError.get_remote_error(error) or ""
+        if name.startswith(service + ".Error.NotAuthorized"):
+            raise PermissionError("Read-only authorization was cancelled, denied or unavailable.") from error
+        raise OSError("UDisks could not open the drive for read-only inspection.") from error
+
+
+def read_signatures(fd):
+    """Probe the open descriptor directly, without reopening its device path."""
+    library = C.CDLL("libblkid.so.1", use_errno=True)
+    functions = (
+        ("blkid_new_probe", [], C.c_void_p),
+        ("blkid_free_probe", [C.c_void_p], None),
+        ("blkid_probe_set_device", [C.c_void_p, C.c_int, C.c_int64, C.c_int64], C.c_int),
+        ("blkid_probe_enable_superblocks", [C.c_void_p, C.c_int], C.c_int),
+        ("blkid_probe_enable_partitions", [C.c_void_p, C.c_int], C.c_int),
+        ("blkid_do_safeprobe", [C.c_void_p], C.c_int),
+        ("blkid_probe_lookup_value", [C.c_void_p, C.c_char_p, C.POINTER(C.c_char_p),
+                                       C.POINTER(C.c_size_t)], C.c_int),
     )
-    if disk_sequence(device) != device.disk_sequence:
-        raise ValueError("Block device changed during the signature check.")
-    signatures = json.loads(result.stdout)["signatures"]
-    if not isinstance(signatures, list):
-        raise ValueError("Unexpected signature report.")
-    return tuple(row["type"] for row in signatures)
+    for name, arguments, result in functions:
+        function = getattr(library, name)
+        function.argtypes, function.restype = arguments, result
+    probe = library.blkid_new_probe()
+    if not probe:
+        raise OSError("Could not allocate the signature probe.")
+    try:
+        if (library.blkid_probe_set_device(probe, fd, 0, 0)
+                or library.blkid_probe_enable_superblocks(probe, 1)
+                or library.blkid_probe_enable_partitions(probe, 1)):
+            raise OSError("Could not initialise the signature probe.")
+        result = library.blkid_do_safeprobe(probe)
+        if result == 1:
+            return ()
+        if result == -2:
+            return ("ambiguous storage signatures",)
+        if result != 0:
+            raise OSError("The signature probe could not read the drive.")
+        signatures = []
+        for key in (b"TYPE", b"PTTYPE"):
+            value, length = C.c_char_p(), C.c_size_t()
+            if library.blkid_probe_lookup_value(probe, key, C.byref(value), C.byref(length)) == 0:
+                signatures.append(C.string_at(value, length.value).rstrip(b"\0").decode("ascii", "replace"))
+        return tuple(signatures) or ("unidentified storage signature",)
+    finally:
+        library.blkid_free_probe(probe)
 
 
-def raid1_preflight(selected, *, load=scan, probe=probe_signatures):
-    """Check a RAID1 selection against live inventory. Never authorise a write."""
+def probe_signatures(device, *, authorize=open_udisks_readonly, inspect=read_signatures):
+    path = Path(device.path)
+
+    def same_device(node):
+        return (stat.S_ISBLK(node.st_mode)
+                and f"{os.major(node.st_rdev)}:{os.minor(node.st_rdev)}" == device.major_minor
+                and device.disk_sequence is not None and disk_sequence(device) == device.disk_sequence)
+
+    if path.parent != Path("/dev") or not same_device(path.lstat()):
+        raise ValueError("Block device changed before the signature check.")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except PermissionError:
+        fd = authorize(device)
+    try:
+        if not same_device(os.fstat(fd)) or fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY:
+            raise ValueError("Read-only drive identity could not be verified.")
+        signatures = inspect(fd)
+        if not same_device(os.fstat(fd)):
+            raise ValueError("Block device changed during the signature check.")
+        return signatures
+    finally:
+        os.close(fd)
+
+
+def raid_preflight(selected, layout, *, load=scan, probe=probe_signatures):
+    """Check the selected layout and drives against live inventory."""
     selected = tuple(selected)
     if len(selected) < 2 or len({disk.major_minor for disk in selected}) != len(selected):
         raise ValueError("Select at least two distinct drives.")
+    if layout not in {item.name for item in raid_layouts(disk.size_bytes for disk in selected)}:
+        raise ValueError("The selected RAID layout needs a different set of drives.")
     fresh = {disk.major_minor: (disk, reason) for disk, reason in raid_candidates(load())}
     findings = []
     for planned in selected:
@@ -290,8 +370,12 @@ def raid1_preflight(selected, *, load=scan, probe=probe_signatures):
             signatures = probe(current)
             if any(not isinstance(item, str) or not item for item in signatures):
                 raise ValueError("Invalid signature type.")
-        except (OSError, subprocess.CalledProcessError):
-            checks.append((planned.path, False, "Could not read signatures with current permissions or tools."))
+        except PermissionError:
+            checks.append((planned.path, False, "Read-only authorization was cancelled, denied or unavailable."))
+        except OSError as error:
+            detail = ("Drive is busy and could not be opened exclusively." if error.errno == errno.EBUSY
+                      else error.strerror or str(error))
+            checks.append((planned.path, False, f"Signature check unavailable. {detail}"))
         except subprocess.TimeoutExpired:
             checks.append((planned.path, False, "Signature check timed out."))
         except (KeyError, TypeError, ValueError):

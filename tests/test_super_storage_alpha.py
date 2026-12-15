@@ -6,6 +6,7 @@ from itertools import groupby, islice
 from pathlib import Path
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -16,8 +17,8 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
 from backends import (
-    Array, Snapshot, boot_protection, device_view_roots, md_arrays, parse_pools,
-    raid1_preflight, raid_candidates, raid_layouts, scan,
+    Array, Snapshot, boot_protection, device_view_roots, md_arrays, open_udisks_readonly, parse_pools,
+    probe_signatures, raid_preflight, raid_candidates, raid_layouts, read_signatures, scan,
 )
 from inventory import block_device
 from manager_core import Manager, version_key
@@ -38,12 +39,14 @@ class DiscoveryTests(unittest.TestCase):
                                      (replace(first, disk_sequence=None), "identity changed")):
             with self.subTest(explanation=explanation):
                 snap = Snapshot((changed, second), frozenset(), True, (), (), ())
-                results = raid1_preflight((first, second), load=lambda: snap, probe=probe)
+                results = raid_preflight((first, second), "RAID1 · mirror", load=lambda: snap, probe=probe)
                 self.assertFalse(any(ok for _, ok, _ in results))
                 self.assertIn(explanation, results[0][2])
         probe.assert_not_called()
         with self.assertRaisesRegex(ValueError, "distinct drives"):
-            raid1_preflight((first, first), load=Mock(), probe=probe)
+            raid_preflight((first, first), "RAID1 · mirror", load=Mock(), probe=probe)
+        with self.assertRaisesRegex(ValueError, "different set of drives"):
+            raid_preflight((first, second), "RAID6 · dual parity", load=Mock(), probe=probe)
 
     def test_raid1_preflight_reports_signatures_and_permission_failures(self):
         drives = tuple(replace(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index}",
@@ -51,11 +54,37 @@ class DiscoveryTests(unittest.TestCase):
                        for index, letter in enumerate("abc"))
         snap = Snapshot(drives, frozenset(), True, (), (), ())
         probe = Mock(side_effect=[(), ("linux_raid_member",), PermissionError()])
-        checks = raid1_preflight(drives, load=lambda: snap, probe=probe)
+        checks = raid_preflight(drives, "RAID5 · single parity", load=lambda: snap, probe=probe)
         self.assertEqual(tuple(ok for _, ok, _ in checks), (True, False, False))
         self.assertIn("No known signatures", checks[0][2])
         self.assertIn("linux_raid_member", checks[1][2])
-        self.assertIn("permissions", checks[2][2])
+        self.assertIn("authorization", checks[2][2])
+
+    def test_signature_probe_uses_only_the_authorised_readonly_descriptor(self):
+        device = replace(block_device(node("/dev/sda", "disk", "8:0")), disk_sequence=7)
+        metadata = Mock(st_mode=stat.S_IFBLK, st_rdev=os.makedev(8, 0))
+        auth = Mock(return_value=51)
+        inspect = Mock(return_value=("ext4",))
+        with patch("backends.disk_sequence", return_value=7), patch.object(Path, "lstat", return_value=metadata), \
+             patch("backends.os.open", side_effect=PermissionError), patch("backends.os.fstat", return_value=metadata), \
+             patch("backends.fcntl.fcntl", return_value=os.O_RDONLY), patch("backends.os.close") as close:
+            self.assertEqual(probe_signatures(device, authorize=auth, inspect=inspect), ("ext4",))
+        auth.assert_called_once_with(device)
+        inspect.assert_called_once_with(51)
+        close.assert_called_once_with(51)
+
+    @unittest.skipUnless(shutil.which("mkfs.ext4"), "requires mkfs.ext4 for a disposable image")
+    def test_libblkid_reads_an_open_file_descriptor_without_modifying_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder) / "disposable.img"
+            with image.open("wb") as file:
+                file.truncate(8 * 1024 * 1024)
+            with image.open("rb") as file:
+                self.assertEqual(read_signatures(file.fileno()), ())
+            subprocess.run(["mkfs.ext4", "-q", "-F", str(image)], check=True)
+            with image.open("rb") as file:
+                image.unlink()
+                self.assertEqual(read_signatures(file.fileno()), ("ext4",))
 
     def test_raid_planner_excludes_in_use_and_ambiguous_drives(self):
         devices = tuple(block_device(node(f"/dev/sd{index}", "disk", f"8:{index}",
@@ -135,6 +164,28 @@ class DiscoveryTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("LWT_STORAGE_GTK_TEST"), "requires a GTK display")
 class StorageDashboardTests(unittest.TestCase):
+    def test_udisks_requests_exclusive_read_only_access_for_matched_device(self):
+        from gi.repository import Gio, GLib
+
+        device = replace(block_device(node("/dev/sda", "disk", "8:0")), disk_sequence=7)
+        path = "/org/freedesktop/UDisks2/block_devices/sda"
+        bus = Mock()
+        bus.call_sync.return_value.unpack.return_value = ({
+            path: {"org.freedesktop.UDisks2.Block": {
+                "Device": list(b"/dev/sda\0"), "DeviceNumber": os.makedev(8, 0),
+            }},
+        },)
+        descriptors = Mock()
+        descriptors.get.return_value = 51
+        bus.call_with_unix_fd_list_sync.return_value = (GLib.Variant("(h)", (0,)), descriptors)
+        with patch.object(Gio, "bus_get_sync", return_value=bus), patch("backends.disk_sequence", return_value=7):
+            self.assertEqual(open_udisks_readonly(device), 51)
+        arguments = bus.call_with_unix_fd_list_sync.call_args.args
+        self.assertEqual(arguments[1:4], (path, "org.freedesktop.UDisks2.Block", "OpenDevice"))
+        self.assertEqual(arguments[4].unpack(), ("r", {"flags": os.O_EXCL | os.O_CLOEXEC}))
+        self.assertEqual(arguments[6], Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION)
+        descriptors.get.assert_called_once_with(0)
+
     def test_devices_toggle_changes_rendered_rows(self):
         import gi
         gi.require_version("Gtk", "4.0")
@@ -243,15 +294,19 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertTrue(expected_patterns <= patterns,
                         f"Expected mirror and stripe pixels in the mapped window, found {patterns}")
         preflight = next(widget for widget in widgets(planner)
-                         if isinstance(widget, Gtk.Button) and widget.get_label() == "Run RAID1 preflight")
+                         if isinstance(widget, Gtk.Button) and widget.get_label() == "Run preflight")
+        self.assertFalse(preflight.get_sensitive())
+        comparison = bars[-1].get_ancestor(Gtk.ListBox)
+        comparison.select_row(comparison.get_row_at_index(2))
+        self.assertEqual(preflight.get_label(), "Run RAID0 preflight")
         self.assertTrue(preflight.get_sensitive())
         preflight.emit("clicked")
         deadline = time.monotonic() + 3
         while not preflight.get_sensitive() and time.monotonic() < deadline:
             if not context.iteration(False):
                 time.sleep(0.01)
-        review.assert_called_once_with(candidates)
-        self.assertTrue(any("Preflight blocked\n/dev/sda · Drive identity changed." == widget.get_text()
+        review.assert_called_once_with(candidates, "RAID0 · stripe")
+        self.assertTrue(any("RAID0 preflight blocked\n/dev/sda · Drive identity changed." == widget.get_text()
                             for widget in widgets(planner) if isinstance(widget, Gtk.Label)))
         checks[0].set_active(False)
         self.assertFalse(preflight.get_sensitive())

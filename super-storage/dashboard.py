@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
-from backends import device_view_roots, raid1_preflight, raid_candidates, raid_layouts, scan
+from backends import device_view_roots, raid_candidates, raid_layouts, raid_preflight, scan
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "support"))
@@ -45,7 +45,7 @@ class CapacityBar(Gtk.Picture):
         self.set_paintable(texture)
 
 
-def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid1_preflight):
+def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight):
     window = Gtk.ApplicationWindow(application=application, title="Super Storage")
     size_window(window, Gdk, (1080, 780))
     icons = Gtk.IconTheme.get_for_display(window.get_display())
@@ -158,7 +158,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid1_preflight
         planner_body.append(drive_header)
         available = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
         unavailable = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
-        estimates = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+        estimates = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["boxed-list"])
         planner_body.append(available)
         options = []
 
@@ -180,16 +180,26 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid1_preflight
             target.append(content)
 
         hint = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
-        preflight = Gtk.Button(label="Run RAID1 preflight", halign=Gtk.Align.START)
+        preflight = Gtk.Button(label="Run preflight", halign=Gtk.Align.START, sensitive=False)
         report = Gtk.Label(xalign=0, wrap=True, selectable=True, visible=False)
         legend = Gtk.Label(xalign=0, wrap=True, use_markup=True, label="    ".join(
             f'<span foreground="{color}">■</span> {label}' for label, color in CAPACITY_SEGMENTS))
 
+        layouts = ()
+
+        def layout_selected(_list, row):
+            preflight.set_sensitive(row is not None)
+            preflight.set_label(f"Run {layouts[row.get_index()].name.split()[0]} preflight"
+                                if row is not None else "Run preflight")
+            report.set_visible(False)
+
         def update(_button=None):
+            nonlocal layouts
+            old_row = estimates.get_selected_row()
+            previous = layouts[old_row.get_index()].name if old_row is not None else None
             sizes = [disk.size_bytes for check, disk in options if check.get_active()]
             selected.set_text(f"{len(sizes)} selected")
             layouts = raid_layouts(sizes)
-            preflight.set_sensitive(bool(layouts))
             report.set_visible(False)
             estimates.set_visible(bool(layouts))
             legend.set_visible(bool(layouts))
@@ -205,11 +215,20 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid1_preflight
                     protection = f"Survives any {failures} drive failures"
                 comparison_row(estimates, layout.name, protection, capacity(layout.capacity_bytes),
                                bar=CapacityBar(layout))
+            for index, layout in enumerate(layouts):
+                if layout.name == previous:
+                    estimates.select_row(estimates.get_row_at_index(index))
+                    break
 
         def check_selection(_button):
+            row = estimates.get_selected_row()
+            if row is None:
+                return
+            layout = layouts[row.get_index()].name
             planned = tuple(disk for check, disk in options if check.get_active())
             preflight.set_sensitive(False)
             available.set_sensitive(False)
+            estimates.set_sensitive(False)
             refresh.set_sensitive(False)
             report.set_text("Checking drive identities and signatures…")
             report.set_visible(True)
@@ -218,14 +237,16 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid1_preflight
                 report.set_text(message)
                 preflight.set_sensitive(True)
                 available.set_sensitive(True)
+                estimates.set_sensitive(True)
                 refresh.set_sensitive(True)
                 return False
 
             def worker():
                 try:
-                    checks = review(planned)
-                    summary = "Read-only preflight complete" if all(ok for _, ok, _ in checks) else "Preflight blocked"
-                    message = "\n".join([summary, *(f"{path} · {detail}" for path, _, detail in checks)])
+                    checks = review(planned, layout)
+                    summary = "read-only preflight complete" if all(ok for _, ok, _ in checks) else "preflight blocked"
+                    message = "\n".join([f"{layout.split()[0]} {summary}",
+                                         *(f"{path} · {detail}" for path, _, detail in checks)])
                 except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
                     message = f"Preflight could not complete. {error}"
                 GLib.idle_add(finish, message)
@@ -260,9 +281,10 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid1_preflight
             planner_body.append(preflight)
             planner_body.append(report)
             preflight.connect("clicked", check_selection)
+            estimates.connect("row-selected", layout_selected)
         planner_body.append(Gtk.Label(
             label="Read-only estimates use the smallest selected drive and exclude metadata and filesystem overhead. "
-                  "Drive contents are unverified.",
+                  "Select a layout to run preflight. The system may ask you to authenticate for read-only access.",
             wrap=True, xalign=0, css_classes=["dim-label"]))
         update()
 

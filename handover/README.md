@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.2.5-alpha — layout selection and read-only authorization
+
+- Hands-on testing found that normal desktop permissions blocked both signature reads and that layout estimates were not selectable. Layout rows now select the plan being reviewed. Preflight validates that layout against the drive count and rechecks the identities.
+- On permission denial, request an exclusive read-only descriptor through UDisks and check its identity and access mode before using libblkid directly on the descriptor. Report authorization cancellation or denial and busy-drive errors separately. There is no privileged Storage helper or write path.
+- Fixtures verify layout validation, the exact read-only UDisks request, descriptor closure and probing a disposable ext4 image through an open descriptor. The real desktop authorization prompt and physical-drive checks remain pending.
+
 ## Super Storage 0.2.4-alpha — RAID1 preflight and reassembly
 
 - Hands-on testing confirmed the capacity bar fix. The RAID planner now offers **Run RAID1 preflight** for two or more selected drives. It compares a fresh inventory and kernel disk sequence against the selection, blocks newly in-use or missing drives, and reports detected signatures or an incomplete probe. Signature listing runs unprivileged and never authorises a write.

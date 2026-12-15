@@ -1,4 +1,4 @@
-# Super Storage 0.2.4-alpha
+# Super Storage 0.2.5-alpha
 
 Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
@@ -6,7 +6,7 @@ Under **mdraid → Plan a RAID layout**, select drives to compare mirrors, strip
 
 Each bar represents the total raw capacity of the selected drives. **Usable** is estimated capacity for data, **Protection** is capacity used by mirroring or parity, and **Unused** is the extra capacity on larger drives under the equal-member estimate. Hover over a bar for the three amounts.
 
-Use **Run RAID1 preflight** to check that the selected drives still match their original identities and remain eligible. Super Storage reports any detectable existing signatures or an incomplete check if the current user cannot read the drives. The check runs without elevation and cannot confirm that a drive is empty or safe to overwrite.
+Click a layout row, then choose **Run preflight** for that layout. Super Storage checks that the drives still match the original selection and reports existing signatures. If direct access is denied, it asks the system’s UDisks service for exclusive read-only access and may show the system authentication prompt. The preflight cannot confirm that a drive is empty or safe to overwrite. Array creation is a separate future step.
 
 ## Install on Storage Development
 
