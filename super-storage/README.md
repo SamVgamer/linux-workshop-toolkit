@@ -1,8 +1,8 @@
-# Super Storage 0.3.2-alpha
+# Super Storage 0.3.3-alpha
 
 Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
-Under **mdraid → Plan a RAID layout**, select drives to compare mirrors, stripes, parity arrays and RAID10 with two near copies. The comparison shows estimated capacity and drive-failure tolerance for each layout. Expand **Excluded drives** to see why drives with observed boot roles, mounts, storage metadata or uncertain identities are unavailable. Estimates use equal-sized members based on the smallest selected drive and exclude array and filesystem overhead. Array creation and import are later steps.
+Under **mdraid → Plan a RAID layout**, select drives to compare mirrors, stripes, parity arrays and RAID10 with two near copies. The comparison shows estimated capacity and drive-failure tolerance for each layout. Expand **Excluded drives** to see why drives with observed boot roles, mounts, storage metadata or uncertain identities are unavailable. Estimates use equal-sized members based on the smallest selected drive and exclude array and filesystem overhead. See the creation steps below for supported layouts.
 
 Each bar represents the total raw capacity of the selected drives. **Usable** is estimated capacity for data, **Protection** is capacity used by mirroring or parity, and **Unused** is the extra capacity on larger drives under the equal-member estimate. Hover over a bar for the three amounts.
 
@@ -12,7 +12,7 @@ Click a layout row, then choose **Run preflight** for that layout. Super Storage
 
 The mdraid tab flags degraded arrays, shows the expected and available member counts, and lists the member devices still attached to the array.
 
-Array cards show capacity, used and available space for mounted filesystems, and kernel-reported rebuild or sync progress. Use **Refresh** to update the readings. Unmounted arrays show their capacity with filesystem usage marked unavailable.
+Each array card shows bars for member availability, filesystem usage and rebuild or sync progress. The mdraid tab refreshes every few seconds while open. A neutral bar means usage or progress is unavailable or inactive. Usage requires readable statistics from a mounted filesystem. An attached spare can be visible before mdraid reports a rebuild percentage.
 
 Selecting one of these layouts shows **Create array…**. The button is enabled after a successful preflight with the RAID helper installed.
 
@@ -20,7 +20,7 @@ After a successful preflight, choose **Create array…**, check the member drive
 
 ### Install the RAID helper
 
-Open **Storage Manager → RAID helper**, then choose **Install** or **Update** and approve system authentication. The Manager uses Super Storage’s installed release channel, or its own channel when Super Storage is absent. The helper is a system package. App updates, rollbacks and removal leave it in place. For terminal use, run `ToolkitStorageManager raid-helper`.
+Open **Storage Manager → RAID helper**, then choose **Install** or **Update** and approve system authentication. The Manager uses Super Storage’s installed release channel, or its own channel when Super Storage is absent. The helper is a system package. **Update All** in Storage Manager also updates an installed helper and checks for distribution updates to installed OpenZFS tools. Install either optional package from its own section. App rollback and removal leave system packages in place. For terminal use, run `ToolkitStorageManager raid-helper`.
 
 ### Replace a missing RAID1 member
 

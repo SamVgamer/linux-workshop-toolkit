@@ -706,8 +706,11 @@ class Manager:
     def manage_raid_helper(self):
         if self.stream != "storage":
             raise ValueError("Manage the RAID helper from Storage Manager.")
-        with self.locked(), tempfile.TemporaryDirectory(prefix="lwt-raid-package-") as directory:
-            state = self.state()
+        with self.locked():
+            return self._manage_raid_helper(self.state())
+
+    def _manage_raid_helper(self, state):
+        with tempfile.TemporaryDirectory(prefix="lwt-raid-package-") as directory:
             if "storage-manager" not in state["apps"]:
                 raise ValueError("Install Storage Manager before installing its RAID helper.")
             channel = state["apps"].get("super-storage", state["apps"]["storage-manager"])["channel"]
@@ -735,11 +738,62 @@ class Manager:
                 raise ValueError("Install Storage Manager first.")
             self.provision(("zfsutils-linux",), self.graphical)
 
+    def update_all(self, *, default=None, confirm=None):
+        with self.locked():
+            state = self.state()
+            storage = self.stream == "storage" and "storage-manager" in state["apps"]
+            raid = storage and helper_status()[0] == "installed"
+            zfs = storage and package_installed("zfsutils-linux")
+            tools = tuple(name for installed, name in ((raid, "RAID helper"), (zfs, "OpenZFS tools")) if installed)
+            approved = False
+
+            def approve(preview):
+                nonlocal approved
+                approved = confirm is None or confirm(preview, tools)
+                return approved
+
+            changes = self._change(None, state=state, default=default, apply=True,
+                                   confirm=approve, fetch_timeout=180)
+            if not approved:
+                return ""
+            messages = ["Application updates applied." if changes else "Applications are up to date."]
+            errors = []
+
+            def run_tool(name, operation):
+                try:
+                    messages.append(operation())
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    errors.append(f"{name} update failed. {error}")
+
+            if raid:
+                run_tool("RAID helper", lambda: self._manage_raid_helper(state)
+                         if helper_status()[0] == "installed" else "RAID helper is no longer installed.")
+            if zfs:
+                run_tool("OpenZFS tools", self._update_openzfs_tools)
+            if errors:
+                raise OSError("\n".join((*messages, *errors, *self.warnings)))
+            return "\n".join((*messages, *self.warnings))
+
+    def _update_openzfs_tools(self):
+        if not package_installed("zfsutils-linux"):
+            return "OpenZFS tools are no longer installed."
+        privilege = ["/usr/bin/pkexec", "--disable-internal-agent"] if self.graphical else ["/usr/bin/sudo", "--"]
+        for operation in (["update"], ["install", "-y", "--only-upgrade", "--no-remove", "zfsutils-linux"]):
+            result = subprocess.run([*privilege, "/usr/bin/apt-get", *operation],
+                                    cwd="/", capture_output=True, text=True)
+            if result.returncode:
+                raise OSError(result.stderr.strip() or "Package manager or authentication failed.")
+        return "OpenZFS tools are up to date."
+
     def change(self, requests, *, default=None, apply=True, confirm=None, fetch_timeout=180):
         # Read-only checks can keep using the captured view while an update
         # activates a newer one. They do not need to hold the mutation lock.
-        with (self.locked() if apply else nullcontext()), ExitStack() as stack:
-            state = self.state()
+        with self.locked() if apply else nullcontext():
+            return self._change(requests, state=self.state(), default=default, apply=apply,
+                                confirm=confirm, fetch_timeout=fetch_timeout)
+
+    def _change(self, requests, *, state, default, apply, confirm, fetch_timeout):
+        with ExitStack() as stack:
             if requests is None:
                 requests = {key: (default if default and APPLICATIONS[key].stream == self.stream else None)
                             for key in state["apps"]}

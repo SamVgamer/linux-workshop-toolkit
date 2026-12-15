@@ -81,8 +81,8 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
                 if preview:
                     GLib.idle_add(finished, update_message(result), result)
                 else:
-                    message = "\n".join(manager.warnings) if manager.warnings else (
-                        result if isinstance(result, str) else success)
+                    message = result if isinstance(result, str) else (
+                        "\n".join(manager.warnings) if manager.warnings else success)
                     GLib.idle_add(finished, message, {})
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 GLib.idle_add(finished, str(error))
@@ -283,9 +283,12 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
         lambda: manager.reconcile(refresh_desktop=True), "Refreshing app menu…",
         success="Toolkit shortcuts refreshed."))
     check.connect("clicked", lambda _button: submit(lambda: manager.change(None, apply=False), "Checking installed applications…", True))
-    update_all.connect("clicked", lambda _button: confirm("Update installed applications?",
-                       "Each application uses its saved release channel. Finish active jobs before updating.",
-                       lambda: manager.change(None), "Updating applications…"))
+    update_description = "Each application uses its saved release channel. Finish active jobs before updating."
+    if manager.stream == "storage":
+        update_description += (" Installed RAID helper and OpenZFS packages are included. "
+                               "System authentication may be required.")
+    update_all.connect("clicked", lambda _button: confirm("Update All?", update_description,
+                       manager.update_all, "Updating installed components…"))
     window.connect("close-request", close_requested)
     render()
     if check_on_open:

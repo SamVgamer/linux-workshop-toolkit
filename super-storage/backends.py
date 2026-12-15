@@ -91,6 +91,7 @@ class Array:
     disk_sequence: int | None = None
     uuid_alias: str | None = None
     filesystems: tuple[FilesystemUsage, ...] = ()
+    spares: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -202,7 +203,7 @@ def replace_raid_member(array, disk, confirmation):
         raise ValueError("Replacement confirmation does not match the selected drive.")
     submit_array_plan({"schema": 2, "array": repair_identity(array), "replacement": raid_member_identity(disk),
                        "confirmation": confirmation})
-    return f"Added {disk.path} to {array.device}. Check rebuild progress in mdraid."
+    return f"Added {disk.path} to {array.device}. mdraid will report when a rebuild starts."
 
 
 def raid_layouts(sizes):
@@ -315,11 +316,13 @@ def md_arrays(devices, sys_root=Path("/sys/dev/block")):
         if progress and (not progress[1] or progress[0] > progress[1]):
             progress = None
         uuid_alias = next((link for link in device.stable_paths if MD_UUID_ALIAS.fullmatch(link)), None)
+        spares = tuple(name for name in members
+                       if "spare" in (sysfs_value(md / f"dev-{name}" / "state") or "").split(","))
         arrays[device.major_minor] = Array(
             device.path, level, sysfs_value(md / "array_state"), expected, degraded, members,
             size=device.size_bytes, sync_action=sync_action, sync_progress=progress,
             device_number=device.major_minor, disk_sequence=number(sysfs_value(node / "diskseq")),
-            uuid_alias=uuid_alias)
+            uuid_alias=uuid_alias, spares=spares)
     return tuple(arrays.values())
 
 
@@ -350,8 +353,8 @@ def md_filesystem_usage(array, devices):
     return tuple(volumes.values())
 
 
-def dashboard_scan():
-    snapshot = scan()
+def dashboard_scan(*, include_pools=True):
+    snapshot = scan(include_pools=include_pools)
     return replace(snapshot, arrays=tuple(replace(array, filesystems=md_filesystem_usage(array, snapshot.devices))
                                          for array in snapshot.arrays))
 
@@ -455,7 +458,7 @@ def imported_pools():
     return tuple(replace(pool, status=status.get(pool.name)) for pool in pools)
 
 
-def scan():
+def scan(*, include_pools=True):
     devices = stable_links(discover())
     devices = tuple(replace(device, disk_sequence=disk_sequence(device)) if device.kind == "disk"
                     else device for device in devices)
@@ -464,8 +467,10 @@ def scan():
     if not root_observed:
         messages.append("Root backing devices could not be identified from this inventory.")
     pool_message = None
+    pools = ()
     try:
-        pools = imported_pools()
+        if include_pools:
+            pools = imported_pools()
     except FileNotFoundError:
         pools = ()
         pool_message = "OpenZFS tools are unavailable. Install them from Storage Manager to inspect imported pools."

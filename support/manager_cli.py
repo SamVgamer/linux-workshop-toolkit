@@ -98,6 +98,12 @@ def run(argv=None):
         report(plan)
         return bool(plan) and (args.yes or confirm("UPDATE"))
 
+    def approve_all(plan, tools):
+        report(plan)
+        for name in tools:
+            print(f"{name} will be checked for updates.")
+        return bool(plan or tools) and (args.yes or confirm("UPDATE"))
+
     try:
         if action == "bootstrap":
             if args.manager_only and args.apps:
@@ -119,7 +125,11 @@ def run(argv=None):
             auto_check(manager)
         elif action in ("install", "update"):
             manager.change({args.app: args.channel}, confirm=approve)
-        elif action in ("update-all", "legacy-update") and not getattr(args, "reinstall", False):
+        elif action == "update-all":
+            message = manager.update_all(default=args.channel, confirm=approve_all)
+            if message:
+                print(message)
+        elif action == "legacy-update" and not args.reinstall:
             manager.change(None, default=args.channel, confirm=approve)
         elif action in ("repair", "legacy-repair", "legacy-update", "rollback"):
             if args.yes or confirm("ROLLBACK" if action == "rollback" else "REPAIR"):
@@ -127,7 +137,7 @@ def run(argv=None):
         elif action in ("remove", "uninstall-all"):
             if args.yes or confirm("UNINSTALL"):
                 manager.remove(getattr(args, "app", None))
-        for warning in manager.warnings:
+        for warning in manager.warnings if action != "update-all" else ():
             print(warning, file=sys.stderr)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"Toolkit Manager: {error}", file=sys.stderr)

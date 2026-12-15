@@ -219,6 +219,10 @@ class DiscoveryTests(unittest.TestCase):
             (md / "level").write_text("raid0")
             (md / "degraded").unlink()
             (node_path / "slaves" / "loop1").mkdir()
+            (md / "dev-loop1").mkdir()
+            (md / "dev-loop1" / "state").write_text("spare,writemostly")
+            (pending,) = md_arrays([array], root)
+            self.assertEqual(pending.spares, ("loop1",))
             (stripe,) = md_arrays([array], root)
             self.assertEqual(stripe.degraded, 0)
 
@@ -327,7 +331,9 @@ class StorageDashboardTests(unittest.TestCase):
                          sync_action="recover", sync_progress=(1, 2),
                          filesystems=(FilesystemUsage("/mnt/test", 400, 500, 100),))
         snapshot = Snapshot(devices, protected, observed, (degraded,), (pool,), ())
-        load = Mock(return_value=snapshot)
+        pending = replace(degraded, filesystems=(), sync_action="idle", sync_progress=None,
+                          members=("sdc", "sdd"), spares=("sdd",))
+        load = Mock(return_value=replace(snapshot, arrays=(pending,)))
         app = Gtk.Application()
         app.register()
         verified = tuple((disk.path, True, "Drive identity verified.") for disk in candidates)
@@ -372,13 +378,12 @@ class StorageDashboardTests(unittest.TestCase):
         array_labels = [widget.get_text() for widget in widgets(stack.get_visible_child())
                         if isinstance(widget, Gtk.Label)]
         self.assertIn("Degraded · 1 member unavailable", array_labels)
-        self.assertIn("RAID1 · Auto-read-only · 1 of 2 members available\nDetected members · /dev/sdc",
+        self.assertIn("RAID1 · Auto-read-only · 1 of 2 members available\nDetected members · /dev/sdc, /dev/sdd",
                       array_labels)
         md_widgets = list(widgets(stack.get_visible_child()))
-        self.assertTrue(any(isinstance(widget, Gtk.ProgressBar) and widget.get_fraction() == 0.5
-                            for widget in md_widgets))
-        self.assertTrue(any(isinstance(widget, CapacityBar) and widget.parts == (400, 500, 100)
-                            for widget in md_widgets))
+        self.assertEqual([widget.get_tooltip_text() for widget in md_widgets if isinstance(widget, CapacityBar)],
+                         ["Available 1 · Unavailable 1", "Rebuild pending · Spare attached",
+                          "Filesystem usage unavailable"])
         self.assertTrue(any(isinstance(widget, Gtk.Button) and widget.get_label() == "Replace missing member…"
                             and not widget.get_sensitive() for widget in md_widgets))
         planner = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Expander)
@@ -425,6 +430,8 @@ class StorageDashboardTests(unittest.TestCase):
         while time.monotonic() < deadline:
             while context.iteration(False):
                 pass
+            adjustment = stack.get_visible_child().get_vadjustment()
+            adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
             patterns = rendered_bars()
             if expected_patterns <= patterns:
                 break
@@ -484,7 +491,21 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertFalse(any(isinstance(widget, CapacityBar) for widget in widgets(planner)))
         self.assertNotIn("RAID0 · stripe", [widget.get_text() for widget in widgets(planner)
                                           if isinstance(widget, Gtk.Label)])
-        load.assert_called_once_with()
+        load.return_value = snapshot
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            while context.iteration(False):
+                pass
+            md_widgets = list(widgets(stack.get_visible_child()))
+            if any(isinstance(widget, Gtk.ProgressBar) and widget.get_fraction() == 0.5 for widget in md_widgets):
+                break
+            time.sleep(0.01)
+        else:
+            self.fail("mdraid did not refresh the rebuild progress automatically")
+        self.assertTrue(any(isinstance(widget, CapacityBar) and widget.parts == (400, 500, 100)
+                            for widget in md_widgets))
+        self.assertEqual([widget.get_active() for widget in checks], [False, True])
+        self.assertIn(preflight, list(widgets(planner)))
         stack.set_visible_child_name("pools")
         pool_details = next(widget for widget in widgets(stack.get_visible_child())
                             if isinstance(widget, Gtk.Expander))
@@ -518,6 +539,39 @@ class StorageLifecycleTests(unittest.TestCase):
              patch("manager_core.install_package") as install:
             self.assertIn("is newer than", manager.manage_raid_helper())
             install.assert_not_called()
+
+    def test_update_all_checks_only_installed_system_tools_and_reports_partial_failure(self):
+        manager = Manager(stream="storage", graphical=True)
+        manager.locked = nullcontext
+        manager.state = Mock(return_value={"apps": {"storage-manager": {}}, "history": {}})
+        manager._manage_raid_helper = Mock(side_effect=OSError("fixture package error"))
+        manager._change = Mock(side_effect=lambda _request, **options: (
+            options["confirm"]({}) and {}))
+        approve = Mock(return_value=True)
+        with patch("manager_core.helper_status", return_value=("installed", "0.2.8~alpha")), \
+             patch("manager_core.package_installed", return_value=True), \
+             patch("manager_core.subprocess.run", return_value=Mock(returncode=0)) as run:
+            with self.assertRaisesRegex(OSError, "RAID helper update failed"):
+                manager.update_all(confirm=approve)
+            approve.assert_called_once_with({}, ("RAID helper", "OpenZFS tools"))
+            self.assertEqual([call.args[0] for call in run.call_args_list], [
+                ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/bin/apt-get", "update"],
+                ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/bin/apt-get", "install",
+                 "-y", "--only-upgrade", "--no-remove", "zfsutils-linux"],
+            ])
+            manager._manage_raid_helper.reset_mock()
+            run.reset_mock()
+            approve.return_value = False
+            self.assertEqual(manager.update_all(confirm=approve), "")
+            manager._manage_raid_helper.assert_not_called()
+            run.assert_not_called()
+
+        with patch("manager_core.helper_status", return_value=("", "")), \
+             patch("manager_core.package_installed", return_value=False), \
+             patch("manager_core.subprocess.run") as run:
+            self.assertEqual(manager.update_all(), "Applications are up to date.")
+            manager._manage_raid_helper.assert_not_called()
+            run.assert_not_called()
 
     def test_package_archive_cannot_be_changed_during_install_handoff(self):
         version = (ROOT / "super-storage/VERSION").read_text().strip()

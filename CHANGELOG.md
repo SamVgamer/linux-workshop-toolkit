@@ -1,5 +1,11 @@
 # Changelog
 
+## Super Storage 0.3.3-alpha (Storage Development)
+
+- Keep member health, filesystem usage and rebuild bars visible on mdraid cards, including when usage is unavailable or a spare is waiting for rebuild.
+- Refresh mdraid readings automatically while its tab is open.
+- Include the installed RAID helper and OpenZFS tools in Storage Manager’s **Update All**.
+
 ## Super Storage 0.3.2-alpha (Storage Development)
 
 - Show mounted-filesystem usage and current mdraid sync progress on array cards.

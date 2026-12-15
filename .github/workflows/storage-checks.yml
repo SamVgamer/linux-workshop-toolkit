@@ -88,9 +88,9 @@ jobs:
           manager.bootstrap(source)
 
           @contextmanager
-          def fixture_fetch(channel):
+          def fixture_fetch(channel, **_options):
               assert channel == "storage-development"
-              yield source, "release fixture"
+              yield source, "1" * 40
 
           manager.fetch = fixture_fetch
           assert helper_status() == ("", "")
@@ -102,7 +102,7 @@ jobs:
           (old_package,) = Path(sys.argv[1]).glob("*.deb")
           subprocess.run(["sudo", "/usr/bin/dpkg", "--install", str(old_package)], check=True)
           assert helper_status() == ("installed", "0.2.7~alpha")
-          assert manager.manage_raid_helper() == f"RAID helper {version} installed."
+          assert f"RAID helper {version} installed." in manager.update_all()
           assert helper_status() == ("installed", version)
           PY
           LWT_DISPOSABLE_STORAGE_VM=1 bash tests/storage-disposable-integration.sh

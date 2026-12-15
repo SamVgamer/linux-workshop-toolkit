@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.3.3-alpha — live RAID status and system tool updates
+
+- The hands-on 0.3.2-alpha screenshot showed a degraded mirror with two attached devices and no kernel rebuild percentage. Health, usage and rebuild each have a visible bar. A spare reported by mdraid shows as pending until the kernel reports active progress. A raw or unmounted array cannot supply filesystem usage.
+- The mdraid tab refreshes its array cards without rebuilding the planner or clearing selections. **Update All** in Storage Manager covers installed system tools. The helper follows the selected Storage release, and OpenZFS uses the distribution package manager.
+- Validation covers synthetic spare and rebuild states, GTK rendering and live refresh, package selection and partial failure, and the installed helper upgrade on a disposable runner. Physical follow-up is to observe the pending-to-rebuilding-to-healthy transition and mounted usage on disposable drives.
+
 ## Super Storage 0.3.2-alpha — RAID usage and member replacement
 
 - Pause further OpenZFS feature development while filling mdraid management gaps. The existing OpenZFS dashboard and optional tools remain available.

@@ -25,15 +25,17 @@ from suite_layout import STORAGE_ICON_NAME, size_window, version_footer
 APP_ID = STORAGE_ICON_NAME
 CAPACITY_SEGMENTS = (("Usable", "#249d83"), ("Protection", "#5086de"), ("Unused", "#858c98"))
 POOL_CAPACITY_SEGMENTS = (("Allocated", "#5086de"), ("Free", "#249d83"))
+MEMBER_SEGMENTS = (("Available", "#249d83"), ("Unavailable", "#c87741"))
 FILESYSTEM_SEGMENTS = (("Used", "#5086de"), ("Available", "#249d83"), ("Reserved", "#858c98"))
 
 
 class CapacityBar(Gtk.Picture):
-    def __init__(self, parts, segments=CAPACITY_SEGMENTS):
+    def __init__(self, parts, segments=CAPACITY_SEGMENTS, *, format_amount=GLib.format_size, description=None):
         super().__init__(height_request=12, hexpand=True, content_fit=Gtk.ContentFit.FILL)
         self.parts = parts
-        description = " · ".join(f"{label} {GLib.format_size(size)}"
-                                 for size, (label, _) in zip(parts, segments))
+        if description is None:
+            description = " · ".join(f"{label} {format_amount(size)}"
+                                     for size, (label, _) in zip(parts, segments))
         self.set_tooltip_text(description)
         self.set_alternative_text(description)
 
@@ -86,6 +88,9 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
     planner.set_child(planner_body)
     latest = None
     creating = False
+    live_scan = False
+    full_scan = False
+    displayed_arrays = None
     creation_notice = ""
     window.connect("close-request", lambda _window: creating)
     for key, title in (("devices", "Devices"), ("arrays", "mdraid"), ("pools", "OpenZFS")):
@@ -199,27 +204,53 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         dialog.connect("response", respond)
         dialog.present()
 
-    def display_array_usage(content, array):
-        if array.sync_action in {"recover", "resync", "check", "repair", "reshape"}:
-            action = {"recover": "Rebuilding", "resync": "Resynchronizing", "check": "Checking",
-                      "repair": "Repairing", "reshape": "Reshaping"}[array.sync_action]
+    def array_metric(content, label, bar=None):
+        content.append(Gtk.Label(label=label, xalign=0, wrap=True, margin_top=5))
+        if bar is None:
+            bar = CapacityBar((1,), (("", "#626873"),), description=label)
+        content.append(bar)
+
+    def display_array_usage(content, array, members):
+        member_bar = None
+        if array.expected and array.degraded is not None and 0 <= array.degraded <= array.expected:
+            member_bar = CapacityBar((array.expected - array.degraded, array.degraded),
+                                     MEMBER_SEGMENTS, format_amount=str)
+        array_metric(content, f"Member health · {members}", member_bar)
+
+        action = {"recover": "Rebuilding", "resync": "Resynchronizing", "check": "Checking",
+                  "repair": "Repairing", "reshape": "Reshaping"}.get(array.sync_action)
+        progress = None
+        if action:
             if array.sync_progress:
                 done, total = array.sync_progress
-                progress = Gtk.ProgressBar(fraction=done / total, show_text=True, text=f"{action} · {done / total:.1%}")
-                content.append(progress)
+                progress = Gtk.ProgressBar(fraction=done / total, hexpand=True)
+                rebuild = f"{action} · {done / total:.1%}"
             else:
-                content.append(Gtk.Label(label=f"{action} · Progress unavailable", xalign=0, wrap=True))
-        for volume in array.filesystems:
-            content.append(Gtk.Label(label=volume.mount, xalign=0, selectable=True, wrap=True,
-                                     css_classes=["heading"]))
-            if volume.used + volume.available + volume.reserved:
-                content.append(CapacityBar((volume.used, volume.available, volume.reserved), FILESYSTEM_SEGMENTS))
-            content.append(Gtk.Label(
-                label=f"{capacity(volume.used)} used · {capacity(volume.available)} available"
-                      + (f" · {capacity(volume.reserved)} reserved" if volume.reserved else ""),
-                xalign=0, wrap=True, css_classes=["dim-label"]))
+                rebuild = f"{action} · Waiting for kernel progress"
+        elif array.sync_action == "frozen":
+            rebuild = "Rebuild or sync paused by mdraid"
+        elif array.degraded and array.spares:
+            rebuild = "Rebuild pending · Spare attached"
+        elif array.degraded and array.expected and len(array.members) > array.expected - array.degraded:
+            rebuild = "Rebuild inactive · Extra member attached"
+        elif array.degraded:
+            rebuild = "Rebuild inactive · Member unavailable"
+        elif array.sync_action == "idle" or array.level == "raid0":
+            rebuild = "Rebuild idle"
+        else:
+            rebuild = "Rebuild status unavailable"
+        array_metric(content, rebuild, progress)
+
         if not array.filesystems:
-            content.append(Gtk.Label(label="Filesystem usage unavailable", xalign=0, css_classes=["dim-label"]))
+            array_metric(content, "Filesystem usage unavailable")
+        for volume in array.filesystems:
+            bar = None
+            if volume.used + volume.available + volume.reserved:
+                bar = CapacityBar((volume.used, volume.available, volume.reserved), FILESYSTEM_SEGMENTS)
+            label = f"{volume.mount} · {capacity(volume.used)} used · {capacity(volume.available)} available"
+            if volume.reserved:
+                label += f" · {capacity(volume.reserved)} reserved"
+            array_metric(content, label, bar)
 
     def display_pool(pool):
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=12, margin_bottom=12,
@@ -539,24 +570,12 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             wrap=True, xalign=0, css_classes=["dim-label"]))
         update()
 
-    def display(snapshot, error):
-        nonlocal latest, creation_notice
-        refresh.set_sensitive(True)
-        if error:
-            status.set_text(f"Inventory refresh failed. Displayed data may be out of date. {error}")
-            return False
-        latest = snapshot
-        refresh_devices()
-        for key in ("arrays", "pools"):
-            rows = lists[key]
-            while (child := rows.get_first_child()) is not None:
-                rows.remove(child)
-        disks = device_view_roots(snapshot.devices)
-        measured = sum(device.size_bytes for device in disks if device.size_bytes is not None)
-        raw = capacity(measured) + (" measured" if any(device.size_bytes is None for device in disks) else "")
-        disk_label = "disk" if len(disks) == 1 else "disks"
-        pool_count = "OpenZFS inventory unavailable" if snapshot.pool_message else f"{len(snapshot.pools)} imported ZFS pools"
-        summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {len(snapshot.arrays)} mdraid arrays · {pool_count}")
+    def display_arrays(snapshot):
+        nonlocal displayed_arrays
+        displayed_arrays = snapshot
+        rows = lists["arrays"]
+        while (child := rows.get_first_child()) is not None:
+            rows.remove(child)
         for array in snapshot.arrays:
             warning = ""
             if array.degraded:
@@ -575,7 +594,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             if array.size is not None:
                 details.append(f"{capacity(array.size)} array capacity")
             card = row("arrays", array.device, " · ".join(details) + devices, warning=warning)
-            display_array_usage(card, array)
+            display_array_usage(card, array, members)
             if array.level == "raid1" and array.degraded:
                 reason = repair_blocker(snapshot, array)
                 candidates = tuple(repair_candidates(snapshot, array)) if not reason else ()
@@ -590,6 +609,29 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
                     card.append(Gtk.Label(label=reason, xalign=0, wrap=True, css_classes=["dim-label"]))
         if not snapshot.arrays:
             row("arrays", "No kernel mdraid arrays detected")
+
+    def update_summary(snapshot, array_count):
+        disks = device_view_roots(snapshot.devices)
+        measured = sum(device.size_bytes for device in disks if device.size_bytes is not None)
+        raw = capacity(measured) + (" measured" if any(device.size_bytes is None for device in disks) else "")
+        disk_label = "disk" if len(disks) == 1 else "disks"
+        pool_count = "OpenZFS inventory unavailable" if snapshot.pool_message else f"{len(snapshot.pools)} imported ZFS pools"
+        summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {array_count} mdraid arrays · {pool_count}")
+
+    def display(snapshot, error):
+        nonlocal latest, creation_notice, full_scan
+        full_scan = False
+        refresh.set_sensitive(True)
+        if error:
+            status.set_text(f"Inventory refresh failed. Displayed data may be out of date. {error}")
+            return False
+        latest = snapshot
+        refresh_devices()
+        rows = lists["pools"]
+        while (child := rows.get_first_child()) is not None:
+            rows.remove(child)
+        update_summary(snapshot, len(snapshot.arrays))
+        display_arrays(snapshot)
         refresh_planner(snapshot)
         for pool in snapshot.pools:
             display_pool(pool)
@@ -599,20 +641,67 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         creation_notice = ""
         return False
 
-    def rescan(_button):
-        refresh.set_sensitive(False)
-        status.set_text("Reading storage inventory…")
+    def show_live_arrays(snapshot, error, full_snapshot):
+        nonlocal live_scan
+        live_scan = False
+        if not window.get_mapped() or latest is not full_snapshot or full_scan or not refresh.get_sensitive():
+            return False
+        if stack.get_visible_child_name() != "arrays":
+            return False
+        if error:
+            status.set_text(f"RAID refresh failed. Displayed data may be out of date. {error}")
+            return False
+        previous = displayed_arrays
+        if (snapshot.arrays, snapshot.devices, snapshot.boot_devices, snapshot.boot_observed) != (
+                previous.arrays, previous.devices, previous.boot_devices, previous.boot_observed):
+            display_arrays(snapshot)
+            update_summary(latest, len(snapshot.arrays))
+        if status.get_text().startswith("RAID refresh failed."):
+            status.set_text(" ".join(latest.messages))
+        return False
 
+    def scan_in_background(loader, callback):
         def worker():
             try:
-                result = load()
+                result = loader()
             except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
-                GLib.idle_add(display, None, str(error))
+                GLib.idle_add(callback, None, str(error))
             else:
-                GLib.idle_add(display, result, None)
+                GLib.idle_add(callback, result, None)
 
         threading.Thread(target=worker, name="super-storage-inventory", daemon=True).start()
 
+    def rescan(_button):
+        nonlocal full_scan
+        full_scan = True
+        refresh.set_sensitive(False)
+        status.set_text("Reading storage inventory…")
+        scan_in_background(load, display)
+
+    def refresh_live_arrays():
+        nonlocal live_scan
+        if (window.get_mapped() and latest is not None and stack.get_visible_child_name() == "arrays"
+                and refresh.get_sensitive() and not live_scan):
+            live_scan = True
+            loader = (lambda: dashboard_scan(include_pools=False)) if load is dashboard_scan else load
+            full_snapshot = latest
+            scan_in_background(loader, lambda snapshot, error: show_live_arrays(snapshot, error, full_snapshot))
+        return GLib.SOURCE_CONTINUE
+
+    timer = None
+
+    def start_live_refresh(_window):
+        nonlocal timer
+        timer = GLib.timeout_add_seconds(3, refresh_live_arrays)
+
+    def stop_live_refresh(_window):
+        nonlocal timer
+        if timer is not None:
+            GLib.source_remove(timer)
+            timer = None
+
+    window.connect("map", start_live_refresh)
+    window.connect("unmap", stop_live_refresh)
     refresh.connect("clicked", rescan)
     show_all.connect("toggled", refresh_devices)
     rescan(refresh)
