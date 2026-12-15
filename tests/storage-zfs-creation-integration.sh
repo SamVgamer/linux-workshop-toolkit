@@ -23,10 +23,13 @@ for configuration in 'Single disk:1' 'Stripe:2' 'Mirror:2' 'RAIDZ1:3' 'RAIDZ2:4'
     count=${configuration##*:}
     pool="lwt_${fixture##*.}_${layout%% *}"
     [[ ! -e "$rule" ]]
-    ! sudo zpool list -H -o name "$pool"
+    if sudo zpool list -H -o name "$pool" >/dev/null 2>&1; then
+        pool=""
+        exit 1
+    fi
     : > "$fixture/rules"
     for ((index=0; index<count; index++)); do
-        image="$fixture/member-$index.img"
+        image="$fixture/$pool-member-$index.img"
         truncate -s 192M "$image"
         loop="$(sudo losetup --partscan --find --show "$image")"
         loops+=("$loop")
@@ -55,7 +58,7 @@ for index, raw in enumerate(paths):
     path = Path(raw)
     assert path.parent == Path("/dev") and path.name.startswith("loop")
     backing = Path("/sys/block") / path.name / "loop/backing_file"
-    assert backing.read_text().strip() == str(Path(fixture) / f"member-{index}.img")
+    assert backing.read_text().strip() == str(Path(fixture) / f"{name}-member-{index}.img")
     assert (Path("/dev/disk/by-id") / f"{name}-{index}").resolve(strict=True) == path
 
 def fixture_scan(*, include_pools=True):
