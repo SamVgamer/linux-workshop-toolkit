@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.3.4-alpha (Storage Development)
+
+- Show an estimated rebuild time when mdraid reports a usable sync speed.
+- Label available and attached drive counts and explain absent filesystem usage without drawing a usage bar.
+
 ## Super Storage 0.3.3-alpha (Storage Development)
 
 - Keep member health, filesystem usage and rebuild bars visible on mdraid cards, including when usage is unavailable or a spare is waiting for rebuild.

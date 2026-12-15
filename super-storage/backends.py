@@ -92,6 +92,19 @@ class Array:
     uuid_alias: str | None = None
     filesystems: tuple[FilesystemUsage, ...] = ()
     spares: tuple[str, ...] = ()
+    sync_speed_kib: int | None = None
+    has_mounted_filesystem: bool | None = None
+
+    @property
+    def sync_eta_seconds(self):
+        if not self.sync_progress or not self.sync_speed_kib:
+            return None
+        done, total = self.sync_progress
+        if done >= total:
+            return None
+        # mdraid measures progress in 512-byte sectors and speed in KiB/s.
+        sectors_per_second = 2 * self.sync_speed_kib
+        return (total - done + sectors_per_second - 1) // sectors_per_second
 
 
 @dataclass(frozen=True)
@@ -315,6 +328,9 @@ def md_arrays(devices, sys_root=Path("/sys/dev/block")):
         progress = tuple(map(int, fraction.groups())) if fraction else None
         if progress and (not progress[1] or progress[0] > progress[1]):
             progress = None
+        sync_speed = number(sysfs_value(md / "sync_speed")) if progress else None
+        if progress and sysfs_value(md / "sync_action") != sync_action:
+            progress, sync_speed = None, None
         uuid_alias = next((link for link in device.stable_paths if MD_UUID_ALIAS.fullmatch(link)), None)
         spares = tuple(name for name in members
                        if "spare" in (sysfs_value(md / f"dev-{name}" / "state") or "").split(","))
@@ -322,7 +338,9 @@ def md_arrays(devices, sys_root=Path("/sys/dev/block")):
             device.path, level, sysfs_value(md / "array_state"), expected, degraded, members,
             size=device.size_bytes, sync_action=sync_action, sync_progress=progress,
             device_number=device.major_minor, disk_sequence=number(sysfs_value(node / "diskseq")),
-            uuid_alias=uuid_alias, spares=spares)
+            uuid_alias=uuid_alias, spares=spares, sync_speed_kib=sync_speed,
+            has_mounted_filesystem=any(mount.startswith("/") for volume in walk((device,))
+                                       for mount in volume.mounts))
     return tuple(arrays.values())
 
 
@@ -346,7 +364,7 @@ def md_filesystem_usage(array, devices):
                     os.close(fd)
             except OSError:
                 continue
-            if 0 <= stats.f_bavail <= stats.f_bfree <= stats.f_blocks and stats.f_blocks > 0:
+            if 0 <= stats.f_bavail <= stats.f_bfree <= stats.f_blocks and stats.f_blocks > 0 and stats.f_frsize > 0:
                 volumes[device.major_minor] = FilesystemUsage(
                     mount, (stats.f_blocks - stats.f_bfree) * stats.f_frsize,
                     stats.f_bavail * stats.f_frsize, (stats.f_bfree - stats.f_bavail) * stats.f_frsize)

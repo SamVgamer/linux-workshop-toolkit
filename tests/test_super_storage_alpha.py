@@ -208,14 +208,22 @@ class DiscoveryTests(unittest.TestCase):
             md.mkdir(parents=True)
             for key, value in (("level", "raid1"), ("array_state", "active"),
                                ("raid_disks", "2"), ("degraded", "1"),
-                               ("sync_action", "recover"), ("sync_completed", "10 / 20")):
+                               ("sync_action", "recover"), ("sync_completed", "200 / 681"), ("sync_speed", "2")):
                 (md / key).write_text(value)
             (node_path / "slaves" / "loop0").mkdir(parents=True)
-            array = block_device(node("/dev/md0", "raid1", "9:0"))
+            array = block_device(node("/dev/md0", "raid1", "9:0", children=[
+                node("/dev/md0p1", "part", "259:1", mountpoints=["/mnt/test"]),
+            ]))
             (actual,) = md_arrays([array, array], root)
             self.assertEqual((actual.level, actual.expected, actual.degraded), ("raid1", 2, 1))
             self.assertEqual(actual.members, ("loop0",))
-            self.assertEqual((actual.sync_action, actual.sync_progress), ("recover", (10, 20)))
+            self.assertEqual((actual.sync_action, actual.sync_progress), ("recover", (200, 681)))
+            self.assertEqual(actual.sync_eta_seconds, 121)
+            self.assertTrue(actual.has_mounted_filesystem)
+            for speed in ("0", "none"):
+                (md / "sync_speed").write_text(speed)
+                (unmeasured,) = md_arrays([array], root)
+                self.assertIsNone(unmeasured.sync_eta_seconds)
             (md / "level").write_text("raid0")
             (md / "degraded").unlink()
             (node_path / "slaves" / "loop1").mkdir()
@@ -328,10 +336,11 @@ class StorageDashboardTests(unittest.TestCase):
                                                 "\tarchive ONLINE 0 0 0\n\t  /dev/test ONLINE 0 0 0\n"
                                                 "errors: No known data errors\n")["archive"])
         degraded = Array("/dev/md127", "raid1", "read-auto", 2, 1, ("sdc",),
-                         sync_action="recover", sync_progress=(1, 2),
+                         sync_action="recover", sync_progress=(240, 480), sync_speed_kib=1,
                          filesystems=(FilesystemUsage("/mnt/test", 400, 500, 100),))
         snapshot = Snapshot(devices, protected, observed, (degraded,), (pool,), ())
-        pending = replace(degraded, filesystems=(), sync_action="idle", sync_progress=None,
+        pending = replace(degraded, filesystems=(), has_mounted_filesystem=False,
+                          sync_action="idle", sync_progress=None,
                           members=("sdc", "sdd"), spares=("sdd",))
         load = Mock(return_value=replace(snapshot, arrays=(pending,)))
         app = Gtk.Application()
@@ -378,12 +387,12 @@ class StorageDashboardTests(unittest.TestCase):
         array_labels = [widget.get_text() for widget in widgets(stack.get_visible_child())
                         if isinstance(widget, Gtk.Label)]
         self.assertIn("Degraded · 1 member unavailable", array_labels)
-        self.assertIn("RAID1 · Auto-read-only · 1 of 2 members available\nDetected members · /dev/sdc, /dev/sdd",
-                      array_labels)
+        self.assertIn("RAID1 · Auto-read-only\nAttached drives · /dev/sdc, /dev/sdd", array_labels)
+        self.assertIn("Drive health · 1 of 2 drives available · 2 attached", array_labels)
+        self.assertIn("Filesystem usage · No mounted filesystem on this array", array_labels)
         md_widgets = list(widgets(stack.get_visible_child()))
         self.assertEqual([widget.get_tooltip_text() for widget in md_widgets if isinstance(widget, CapacityBar)],
-                         ["Available 1 · Unavailable 1", "Rebuild pending · Spare attached",
-                          "Filesystem usage unavailable"])
+                         ["Available drives 1 · Unavailable drives 1", "Rebuild pending · Spare attached"])
         self.assertTrue(any(isinstance(widget, Gtk.Button) and widget.get_label() == "Replace missing member…"
                             and not widget.get_sensitive() for widget in md_widgets))
         planner = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Expander)
@@ -502,6 +511,8 @@ class StorageDashboardTests(unittest.TestCase):
             time.sleep(0.01)
         else:
             self.fail("mdraid did not refresh the rebuild progress automatically")
+        self.assertIn("Rebuilding · 50.0% · ETA 2 min",
+                      [widget.get_text() for widget in md_widgets if isinstance(widget, Gtk.Label)])
         self.assertTrue(any(isinstance(widget, CapacityBar) and widget.parts == (400, 500, 100)
                             for widget in md_widgets))
         self.assertEqual([widget.get_active() for widget in checks], [False, True])

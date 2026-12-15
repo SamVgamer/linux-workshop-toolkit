@@ -17,6 +17,10 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
+## Super Storage 0.3.4-alpha — Storage Development
+
+Read-only rebuild ETA, explicit drive counts and clearer filesystem usage states.
+
 ## Super Storage 0.3.3-alpha — Storage Development
 
 Live mdraid member, usage and rebuild bars with explicit idle and unavailable states. Storage Manager’s **Update All** includes installed RAID helper and OpenZFS system packages.

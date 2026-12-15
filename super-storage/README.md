@@ -1,4 +1,4 @@
-# Super Storage 0.3.3-alpha
+# Super Storage 0.3.4-alpha
 
 Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
@@ -12,7 +12,7 @@ Click a layout row, then choose **Run preflight** for that layout. Super Storage
 
 The mdraid tab flags degraded arrays, shows the expected and available member counts, and lists the member devices still attached to the array.
 
-Each array card shows bars for member availability, filesystem usage and rebuild or sync progress. The mdraid tab refreshes every few seconds while open. A neutral bar means usage or progress is unavailable or inactive. Usage requires readable statistics from a mounted filesystem. An attached spare can be visible before mdraid reports a rebuild percentage.
+Each array card shows bars for member availability, filesystem usage and rebuild or sync progress. The mdraid tab refreshes every few seconds while open. Drive health shows the available and attached drive counts. The rebuild ETA uses the kernel’s measured sync speed and can change as the workload changes. Filesystem usage bars appear when mounted usage statistics are available. If there is no mounted filesystem, the card says so. An attached spare can be visible before mdraid reports a rebuild percentage.
 
 Selecting one of these layouts shows **Create array…**. The button is enabled after a successful preflight with the RAID helper installed.
 

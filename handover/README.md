@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.3.4-alpha — rebuild ETA and drive counts
+
+- Calculate the rebuild ETA from mdraid progress and speed without starting or changing the operation. Display available and attached drive counts separately.
+- Display a usage bar only when the app can read usage from a mounted filesystem. The card distinguishes an unmounted array from an unreadable mounted filesystem.
+- Regression coverage uses synthetic progress and missing-speed fixtures plus a GTK test for the rendered ETA, drive counts and absence of a usage bar on an unmounted array.
+
 ## Super Storage 0.3.3-alpha — live RAID status and system tool updates
 
 - The hands-on 0.3.2-alpha screenshot showed a degraded mirror with two attached devices and no kernel rebuild percentage. Health, usage and rebuild each have a visible bar. A spare reported by mdraid shows as pending until the kernel reports active progress. A raw or unmounted array cannot supply filesystem usage.

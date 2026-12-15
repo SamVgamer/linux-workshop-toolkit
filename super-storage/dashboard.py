@@ -25,7 +25,7 @@ from suite_layout import STORAGE_ICON_NAME, size_window, version_footer
 APP_ID = STORAGE_ICON_NAME
 CAPACITY_SEGMENTS = (("Usable", "#249d83"), ("Protection", "#5086de"), ("Unused", "#858c98"))
 POOL_CAPACITY_SEGMENTS = (("Allocated", "#5086de"), ("Free", "#249d83"))
-MEMBER_SEGMENTS = (("Available", "#249d83"), ("Unavailable", "#c87741"))
+MEMBER_SEGMENTS = (("Available drives", "#249d83"), ("Unavailable drives", "#c87741"))
 FILESYSTEM_SEGMENTS = (("Used", "#5086de"), ("Available", "#249d83"), ("Reserved", "#858c98"))
 
 
@@ -51,6 +51,13 @@ class CapacityBar(Gtk.Picture):
         texture = Gdk.MemoryTexture.new(width, 1, Gdk.MemoryFormat.R8G8B8A8,
                                         GLib.Bytes.new(bytes(pixels)), width * 4)
         self.set_paintable(texture)
+
+
+def estimated_time(seconds):
+    if seconds < 60:
+        return "<1 min"
+    hours, minutes = divmod((seconds + 59) // 60, 60)
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
 def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_preflight,
@@ -215,7 +222,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         if array.expected and array.degraded is not None and 0 <= array.degraded <= array.expected:
             member_bar = CapacityBar((array.expected - array.degraded, array.degraded),
                                      MEMBER_SEGMENTS, format_amount=str)
-        array_metric(content, f"Member health · {members}", member_bar)
+        attached = f" · {len(array.members)} attached" if array.members else ""
+        array_metric(content, f"Drive health · {members}{attached}", member_bar)
 
         action = {"recover": "Rebuilding", "resync": "Resynchronizing", "check": "Checking",
                   "repair": "Repairing", "reshape": "Reshaping"}.get(array.sync_action)
@@ -224,7 +232,11 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             if array.sync_progress:
                 done, total = array.sync_progress
                 progress = Gtk.ProgressBar(fraction=done / total, hexpand=True)
+                remaining = array.sync_eta_seconds
+                eta = "ETA unavailable" if remaining is None else f"ETA {estimated_time(remaining)}"
                 rebuild = f"{action} · {done / total:.1%}"
+                if done < total:
+                    rebuild += f" · {eta}"
             else:
                 rebuild = f"{action} · Waiting for kernel progress"
         elif array.sync_action == "frozen":
@@ -242,11 +254,11 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         array_metric(content, rebuild, progress)
 
         if not array.filesystems:
-            array_metric(content, "Filesystem usage unavailable")
+            message = ("Filesystem usage · No mounted filesystem on this array" if array.has_mounted_filesystem is False
+                       else "Filesystem usage · Could not read mounted usage statistics")
+            content.append(Gtk.Label(label=message, xalign=0, wrap=True, margin_top=5, css_classes=["dim-label"]))
         for volume in array.filesystems:
-            bar = None
-            if volume.used + volume.available + volume.reserved:
-                bar = CapacityBar((volume.used, volume.available, volume.reserved), FILESYSTEM_SEGMENTS)
+            bar = CapacityBar((volume.used, volume.available, volume.reserved), FILESYSTEM_SEGMENTS)
             label = f"{volume.mount} · {capacity(volume.used)} used · {capacity(volume.available)} available"
             if volume.reserved:
                 label += f" · {capacity(volume.reserved)} reserved"
@@ -584,13 +596,13 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             state = {"read-auto": "Auto-read-only", "readonly": "Read-only"}.get(
                 array.state, array.state or "Unknown state")
             if array.expected is None:
-                members = "Expected member count unknown"
+                members = "Expected drive count unknown"
             elif array.degraded is None or array.degraded > array.expected:
-                members = f"{array.expected} expected · Availability unknown"
+                members = f"{array.expected} drives expected · Availability unknown"
             else:
-                members = f"{array.expected - array.degraded} of {array.expected} members available"
-            details = [array.level.upper() if array.level else "Unknown RAID level", state, members]
-            devices = "\nDetected members · " + ", ".join(f"/dev/{name}" for name in array.members) if array.members else ""
+                members = f"{array.expected - array.degraded} of {array.expected} drives available"
+            details = [array.level.upper() if array.level else "Unknown RAID level", state]
+            devices = "\nAttached drives · " + ", ".join(f"/dev/{name}" for name in array.members) if array.members else ""
             if array.size is not None:
                 details.append(f"{capacity(array.size)} array capacity")
             card = row("arrays", array.device, " · ".join(details) + devices, warning=warning)
