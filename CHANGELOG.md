@@ -1,5 +1,9 @@
 # Changelog
 
+## Super Storage 0.2.2-alpha (Storage Development)
+
+- Add stacked capacity bars to RAID estimates for usable space, protection and unused capacity.
+
 ## Super Storage 0.2.1-alpha (Storage Development)
 
 - Separate drive selection from layout estimates, align capacity figures and group exclusion reasons under **Excluded drives**.

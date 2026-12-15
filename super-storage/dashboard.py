@@ -6,6 +6,13 @@ import subprocess
 import sys
 import threading
 
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Graphene", "1.0")
+gi.require_version("Gsk", "4.0")
+from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk
+
 from backends import device_view_roots, raid_candidates, raid_layouts, scan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +21,34 @@ from suite_layout import STORAGE_ICON_NAME, size_window, version_footer
 
 
 APP_ID = STORAGE_ICON_NAME
+CAPACITY_SEGMENTS = (("Usable", "#249d83"), ("Protection", "#5086de"), ("Unused", "#858c98"))
+
+
+class CapacityBar(Gtk.Widget):
+    def __init__(self, layout):
+        super().__init__(height_request=12, hexpand=True)
+        self.parts = (layout.capacity_bytes, layout.protection_bytes, layout.unused_bytes)
+        description = " · ".join(f"{label} {GLib.format_size(size)}"
+                                 for size, (label, _) in zip(self.parts, CAPACITY_SEGMENTS))
+        self.set_tooltip_text(description)
+        self.update_property([Gtk.AccessibleProperty.LABEL], [description])
+
+    def do_snapshot(self, snapshot):
+        width, height = self.get_width(), self.get_height()
+        frame = Graphene.Rect().init(0, 0, width, height)
+        snapshot.push_rounded_clip(Gsk.RoundedRect().init_from_rect(frame, height / 2))
+        total = sum(self.parts)
+        start = 0
+        for size, (_, color) in zip(self.parts, CAPACITY_SEGMENTS):
+            if size:
+                end = start + size
+                left = width * start / total
+                right = width * end / total
+                rgba = Gdk.RGBA()
+                rgba.parse(color)
+                snapshot.append_color(rgba, Graphene.Rect().init(left, 0, right - left, height))
+                start = end
+        snapshot.pop()
 
 
 def window_for(application, Gtk, Gdk, GLib, *, load=scan):
@@ -133,8 +168,10 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
         planner_body.append(available)
         options = []
 
-        def comparison_row(target, title, detail, value, *, check=None):
-            outer = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
+        def comparison_row(target, title, detail, value, *, check=None, bar=None):
+            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
+                              margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
+            outer = Gtk.Box(spacing=12)
             text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, hexpand=True)
             text.append(check if check is not None else Gtk.Label(
                 label=title, xalign=0, wrap=True, css_classes=["heading"]))
@@ -143,15 +180,21 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
             outer.append(text)
             outer.append(Gtk.Label(label=value, xalign=1, valign=Gtk.Align.CENTER,
                                    css_classes=["numeric", "heading"]))
-            target.append(outer)
+            content.append(outer)
+            if bar is not None:
+                content.append(bar)
+            target.append(content)
 
         hint = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
+        legend = Gtk.Label(xalign=0, wrap=True, use_markup=True, label="    ".join(
+            f'<span foreground="{color}">■</span> {label}' for label, color in CAPACITY_SEGMENTS))
 
         def update(_button=None):
             sizes = [size for check, size in options if check.get_active()]
             selected.set_text(f"{len(sizes)} selected")
             layouts = raid_layouts(sizes)
             estimates.set_visible(bool(layouts))
+            legend.set_visible(bool(layouts))
             hint.set_visible(not layouts)
             while (child := estimates.get_first_child()) is not None:
                 estimates.remove(child)
@@ -162,7 +205,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
                     protection = "Survives any single drive failure"
                 elif failures > 1:
                     protection = f"Survives any {failures} drive failures"
-                comparison_row(estimates, layout.name, protection, capacity(layout.capacity_bytes))
+                comparison_row(estimates, layout.name, protection, capacity(layout.capacity_bytes),
+                               bar=CapacityBar(layout))
 
         excluded_count = 0
         for device, reason in raid_candidates(snapshot):
@@ -187,6 +231,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
                       else "No drives available for planning.")
         planner_body.append(hint)
         planner_body.append(estimates)
+        planner_body.append(legend)
         planner_body.append(Gtk.Label(
             label="Read-only estimates use the smallest selected drive and exclude metadata and filesystem overhead. "
                   "Drive contents are unverified.",
@@ -251,11 +296,6 @@ def main():
     if os.geteuid() == 0:
         print("Run Super Storage as your normal user.", file=sys.stderr)
         return 1
-    import gi
-    gi.require_version("Gtk", "4.0")
-    gi.require_version("Gdk", "4.0")
-    from gi.repository import Gdk, GLib, Gtk
-
     app = Gtk.Application(application_id=APP_ID)
 
     def activate(application):

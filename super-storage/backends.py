@@ -47,6 +47,8 @@ class RaidLayout:
     name: str
     capacity_bytes: int
     failures_tolerated: int
+    protection_bytes: int
+    unused_bytes: int
 
 
 def raid_candidates(snapshot):
@@ -87,14 +89,17 @@ def raid_layouts(sizes):
         return ()
     count = len(sizes)
     smallest = min(sizes)
-    layouts = [RaidLayout("RAID1 · mirror", smallest, count - 1)]
+    layouts = [("RAID1 · mirror", smallest, count - 1)]
     if count >= 3:
-        layouts.append(RaidLayout("RAID5 · single parity", smallest * (count - 1), 1))
+        layouts.append(("RAID5 · single parity", smallest * (count - 1), 1))
     if count >= 4:
-        layouts.append(RaidLayout("RAID6 · dual parity", smallest * (count - 2), 2))
-    layouts.append(RaidLayout("RAID10 · two near copies", smallest * count // 2, 1))
-    layouts.append(RaidLayout("RAID0 · stripe", smallest * count, 0))
-    return tuple(layouts)
+        layouts.append(("RAID6 · dual parity", smallest * (count - 2), 2))
+    member_bytes = smallest * count
+    unused_bytes = sum(sizes) - member_bytes
+    layouts.append(("RAID10 · two near copies", member_bytes // 2, 1))
+    layouts.append(("RAID0 · stripe", member_bytes, 0))
+    return tuple(RaidLayout(name, usable, failures, member_bytes - usable, unused_bytes)
+                 for name, usable, failures in layouts)
 
 
 def walk(devices):

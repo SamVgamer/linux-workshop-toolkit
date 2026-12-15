@@ -8,6 +8,11 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.2.2-alpha — RAID capacity bars
+
+- RAID layout estimates now use an equal-width bar per layout, scaled to the total raw capacity of the selected drives. Segments distinguish usable data capacity, protection and unused capacity from unequal drive sizes. Exact rounded amounts are available on hover and via the accessible label. Metadata and filesystem overhead remain outside the estimates.
+- Automated fixtures cover mixed sizes, RAID6 with equal members, RAID0 with no protection and the GTK rendering path. The next functional checkpoint remains isolated identity revalidation and write-path work.
+
 ## Super Storage 0.2.1-alpha — RAID planner presentation
 
 - Hands-on testing of 0.2.0-alpha confirmed layout planning with two drives and the boot-drive exclusion. The updated GTK planner separates selectable drives, exclusion reasons, and layout estimates. Capacities are right-aligned beside the drive or layout they describe.

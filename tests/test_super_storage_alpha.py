@@ -43,13 +43,15 @@ class DiscoveryTests(unittest.TestCase):
     def test_raid_estimates_for_unequal_sizes_and_odd_near_layout(self):
         self.assertEqual(raid_layouts((1000,)), ())
         self.assertEqual(raid_layouts((1000, 0)), ())
-        layouts = {layout.name.split()[0]: (layout.capacity_bytes, layout.failures_tolerated)
+        layouts = {layout.name.split()[0]: (layout.capacity_bytes, layout.failures_tolerated,
+                                            layout.protection_bytes, layout.unused_bytes)
                    for layout in raid_layouts((1000, 1500, 2000))}
-        self.assertEqual(layouts, {"RAID1": (1000, 2), "RAID5": (2000, 1),
-                                   "RAID10": (1500, 1), "RAID0": (3000, 0)})
+        self.assertEqual(layouts, {"RAID1": (1000, 2, 2000, 1500), "RAID5": (2000, 1, 1000, 1500),
+                                   "RAID10": (1500, 1, 1500, 1500), "RAID0": (3000, 0, 0, 1500)})
         raid6 = next(layout for layout in raid_layouts((1000, 1000, 1000, 1000))
                      if layout.name.startswith("RAID6"))
-        self.assertEqual((raid6.capacity_bytes, raid6.failures_tolerated), (2000, 2))
+        self.assertEqual((raid6.capacity_bytes, raid6.failures_tolerated,
+                          raid6.protection_bytes, raid6.unused_bytes), (2000, 2, 2000, 0))
 
     def test_drives_are_shown_by_default_and_full_topology_is_available(self):
         loop = block_device(node("/dev/loop0", "loop", "7:0", mountpoints=["/snap/core/1"]))
@@ -105,15 +107,16 @@ class StorageDashboardTests(unittest.TestCase):
         gi.require_version("Gtk", "4.0")
         gi.require_version("Gdk", "4.0")
         from gi.repository import Gdk, GLib, Gtk
-        from dashboard import window_for
+        from dashboard import CapacityBar, window_for
 
         disk = block_device(node("/dev/nvme0n1", "disk", "259:0", model="Boot NVMe", serial="TEST-SERIAL", children=[
             node("/dev/nvme0n1p1", "part", "259:1", mountpoints=["/boot/efi"]),
             node("/dev/nvme0n1p2", "part", "259:2", mountpoints=["/"]),
         ]))
         loop = block_device(node("/dev/loop0", "loop", "7:0", mountpoints=["/snap/core/1"]))
-        candidates = tuple(block_device(node(path, "disk", number, ro=False, size=10**12, wwn=number))
-                           for path, number in (("/dev/sda", "8:0"), ("/dev/sdb", "8:16")))
+        candidates = tuple(block_device(node(path, "disk", number, ro=False, size=size, wwn=number))
+                           for path, number, size in (("/dev/sda", "8:0", 10**12),
+                                                      ("/dev/sdb", "8:16", 2 * 10**12)))
         devices = (loop, disk, *candidates)
         protected, observed = boot_protection(devices)
         snapshot = Snapshot(devices, protected, observed, (), (), ())
@@ -173,7 +176,15 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertIn("RAID1 · mirror", result)
         self.assertIn("RAID0 · stripe", result)
         self.assertIn("No redundancy", result)
+        bars = [widget for widget in widgets(planner) if isinstance(widget, CapacityBar)]
+        self.assertEqual([bar.parts for bar in bars],
+                         [(10**12, 10**12, 10**12), (10**12, 10**12, 10**12), (2 * 10**12, 0, 10**12)])
+        for bar in bars:
+            bar.allocate(300, 12, -1, None)
+            bar.do_snapshot(Gtk.Snapshot())
+            self.assertIn("Unused", bar.get_tooltip_text())
         checks[0].set_active(False)
+        self.assertFalse(any(isinstance(widget, CapacityBar) for widget in widgets(planner)))
         self.assertNotIn("RAID0 · stripe", [widget.get_text() for widget in widgets(planner)
                                           if isinstance(widget, Gtk.Label)])
         load.assert_called_once_with()
