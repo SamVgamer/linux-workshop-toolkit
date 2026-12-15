@@ -188,22 +188,34 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
 
         hint = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
         preflight = Gtk.Button(label="Run preflight", halign=Gtk.Align.START, sensitive=False)
-        create_button = Gtk.Button(label="Create array…", halign=Gtk.Align.START, visible=False)
-        create_hint = Gtk.Label(label="Install the Super Storage RAID helper to enable array creation.",
-                                xalign=0, wrap=True, visible=False, css_classes=["dim-label"])
+        create_button = Gtk.Button(label="Create array…", halign=Gtk.Align.START, visible=False, sensitive=False)
+        create_hint = Gtk.Label(xalign=0, wrap=True, visible=False, css_classes=["dim-label"])
+        helper_link = Gtk.LinkButton(
+            uri="https://github.com/SamVgamer/linux-workshop-toolkit/blob/storage-alpha/super-storage/README.md#install-the-raid-helper",
+            label="RAID helper installation", halign=Gtk.Align.START, visible=False,
+        )
         report = Gtk.Label(xalign=0, wrap=True, selectable=True, visible=False)
         legend = Gtk.Label(xalign=0, wrap=True, use_markup=True, label="    ".join(
             f'<span foreground="{color}">■</span> {label}' for label, color in CAPACITY_SEGMENTS))
 
         layouts = ()
 
+        def creation_status(layout, *, ready=False, checking=False):
+            supported = layout in CREATE_LEVELS
+            helper_ready = supported and can_create()
+            create_button.set_visible(supported)
+            create_button.set_sensitive(helper_ready and ready)
+            helper_link.set_visible(supported and not helper_ready)
+            create_hint.set_visible(supported and (not helper_ready or not (ready or checking)))
+            create_hint.set_text("The RAID helper package is required for array creation." if not helper_ready
+                                 else "Complete a successful preflight to enable array creation.")
+
         def layout_selected(_list, row):
+            layout = layouts[row.get_index()].name if row is not None else None
             preflight.set_sensitive(row is not None)
-            preflight.set_label(f"Run {layouts[row.get_index()].name.split()[0]} preflight"
-                                if row is not None else "Run preflight")
+            preflight.set_label(f"Run {layout.split()[0]} preflight" if layout else "Run preflight")
             report.set_visible(False)
-            create_button.set_visible(False)
-            create_hint.set_visible(False)
+            creation_status(layout)
 
         def update(_button=None):
             nonlocal layouts
@@ -239,8 +251,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
             layout = layouts[row.get_index()].name
             planned = tuple(disk for check, disk in options if check.get_active())
             preflight.set_sensitive(False)
-            create_button.set_visible(False)
-            create_hint.set_visible(False)
+            creation_status(layout, checking=True)
             available.set_sensitive(False)
             estimates.set_sensitive(False)
             refresh.set_sensitive(False)
@@ -253,10 +264,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
                 available.set_sensitive(True)
                 estimates.set_sensitive(True)
                 refresh.set_sensitive(True)
-                supported = ready and layout in CREATE_LEVELS
-                helper_ready = supported and can_create()
-                create_button.set_visible(helper_ready)
-                create_hint.set_visible(supported and not helper_ready)
+                creation_status(layout, ready=ready)
                 return False
 
             def worker():
@@ -274,7 +282,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
             threading.Thread(target=worker, name="super-storage-raid-preflight", daemon=True).start()
 
         def confirm_creation(_button):
-            if not create_button.get_visible() or creating:
+            if not create_button.get_sensitive() or creating:
                 return
             layout = layouts[estimates.get_selected_row().get_index()].name
             planned = tuple(disk for check, disk in options if check.get_active())
@@ -312,7 +320,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
                 if not confirmed:
                     return
                 creating = True
-                create_button.set_visible(False)
+                creation_status(layout, checking=True)
                 available.set_sensitive(False)
                 estimates.set_sensitive(False)
                 preflight.set_sensitive(False)
@@ -328,6 +336,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
                         rescan(refresh)
                     else:
                         report.set_text(message)
+                        creation_status(layout)
                         available.set_sensitive(True)
                         estimates.set_sensitive(True)
                         preflight.set_sensitive(True)
@@ -376,6 +385,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
             planner_body.append(report)
             planner_body.append(create_button)
             planner_body.append(create_hint)
+            planner_body.append(helper_link)
             preflight.connect("clicked", check_selection)
             create_button.connect("clicked", confirm_creation)
             estimates.connect("row-selected", layout_selected)

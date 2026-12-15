@@ -1,5 +1,9 @@
 # Changelog
 
+## Super Storage 0.2.7-alpha (Storage Development)
+
+- Keep **Create array…** visible for supported layouts and explain when preflight or the separate RAID helper is required.
+
 ## Super Storage 0.2.6-alpha (Storage Development)
 
 - Add confirmed RAID0, RAID1 and near-two-copy RAID10 creation through the optional system-installed RAID helper.

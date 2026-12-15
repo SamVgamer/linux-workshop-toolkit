@@ -236,10 +236,11 @@ class StorageDashboardTests(unittest.TestCase):
         load = Mock(return_value=snapshot)
         app = Gtk.Application()
         app.register()
-        review = Mock(side_effect=[(("/dev/sda", False, "Drive identity changed."),),
-                                   tuple((disk.path, True, "Drive identity verified.") for disk in candidates)])
+        verified = tuple((disk.path, True, "Drive identity verified.") for disk in candidates)
+        review = Mock(side_effect=[(("/dev/sda", False, "Drive identity changed."),), verified, verified])
         create = Mock(return_value="Created /dev/md/test_array.")
-        window = window_for(app, Gtk, Gdk, GLib, load=load, review=review, create=create, can_create=lambda: True)
+        can_create = Mock(return_value=False)
+        window = window_for(app, Gtk, Gdk, GLib, load=load, review=review, create=create, can_create=can_create)
         self.addCleanup(window.destroy)
 
         def widgets(parent):
@@ -325,28 +326,41 @@ class StorageDashboardTests(unittest.TestCase):
                         f"Expected mirror and stripe pixels in the mapped window, found {patterns}")
         preflight = next(widget for widget in widgets(planner)
                          if isinstance(widget, Gtk.Button) and widget.get_label() == "Run preflight")
+        create_button = next(widget for widget in widgets(planner)
+                             if isinstance(widget, Gtk.Button) and widget.get_label() == "Create array…")
+        helper_link = next(widget for widget in widgets(planner) if isinstance(widget, Gtk.LinkButton))
         self.assertFalse(preflight.get_sensitive())
+        self.assertFalse(create_button.get_visible())
         comparison = bars[-1].get_ancestor(Gtk.ListBox)
         comparison.select_row(comparison.get_row_at_index(2))
         self.assertEqual(preflight.get_label(), "Run RAID0 preflight")
         self.assertTrue(preflight.get_sensitive())
-        preflight.emit("clicked")
-        deadline = time.monotonic() + 3
-        while not preflight.get_sensitive() and time.monotonic() < deadline:
-            if not context.iteration(False):
-                time.sleep(0.01)
+        self.assertTrue(create_button.get_visible())
+        self.assertFalse(create_button.get_sensitive())
+        self.assertTrue(helper_link.get_visible())
+
+        def run_preflight():
+            preflight.emit("clicked")
+            deadline = time.monotonic() + 3
+            while not preflight.get_sensitive() and time.monotonic() < deadline:
+                if not context.iteration(False):
+                    time.sleep(0.01)
+            self.assertTrue(preflight.get_sensitive())
+
+        run_preflight()
         review.assert_called_once_with(candidates, "RAID0 · stripe")
         self.assertTrue(any("RAID0 preflight blocked\n/dev/sda · Drive identity changed." == widget.get_text()
                             for widget in widgets(planner) if isinstance(widget, Gtk.Label)))
-        create_button = next(widget for widget in widgets(planner)
-                             if isinstance(widget, Gtk.Button) and widget.get_label() == "Create array…")
-        self.assertFalse(create_button.get_visible())
-        preflight.emit("clicked")
-        deadline = time.monotonic() + 3
-        while not create_button.get_visible() and time.monotonic() < deadline:
-            if not context.iteration(False):
-                time.sleep(0.01)
-        self.assertTrue(create_button.get_visible())
+        run_preflight()
+        self.assertFalse(create_button.get_sensitive())
+        self.assertTrue(helper_link.get_visible())
+        can_create.return_value = True
+        comparison.unselect_all()
+        comparison.select_row(comparison.get_row_at_index(2))
+        self.assertFalse(create_button.get_sensitive())
+        self.assertFalse(helper_link.get_visible())
+        run_preflight()
+        self.assertTrue(create_button.get_sensitive())
         create_button.emit("clicked")
         dialog = next(widget for widget in Gtk.Window.list_toplevels()
                       if isinstance(widget, Gtk.Dialog) and widget.get_title() == "Create RAID0 array")

@@ -8,6 +8,11 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.2.7-alpha — Create array availability
+
+- Show **Create array…** as soon as RAID0, RAID1 or RAID10 is selected. Keep it disabled until preflight passes and the RAID helper is installed. Show the missing-helper explanation and link before preflight. The 0.2.6 helper remains compatible.
+- GTK regression covers a missing helper, blocked preflight, a successful preflight and typed confirmation. The privileged write path is unchanged.
+
 ## Super Storage 0.2.6-alpha — RAID0, RAID1 and RAID10 creation
 
 - Hands-on preflight was confirmed for two SATA drives. After a clean preflight for RAID0, RAID1 or near-two-copy RAID10, the GUI can show a typed confirmation with the named member drives and request administrator authorization through the separately installed helper package.
