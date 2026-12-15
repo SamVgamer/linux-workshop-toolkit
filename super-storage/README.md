@@ -1,6 +1,6 @@
 # Super Storage 0.4.0-alpha
 
-Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
+GTK storage management for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
 Under **mdraid → Plan a RAID layout**, select drives to compare mirrors, stripes, parity arrays and RAID10 with two near copies. The comparison shows estimated capacity and drive-failure tolerance for each layout. Expand **Excluded drives** to see why drives with observed boot roles, mounts, storage metadata or uncertain identities are unavailable. Estimates use equal-sized members based on the smallest selected drive and exclude array and filesystem overhead. See the creation steps below for supported layouts.
 
@@ -34,7 +34,7 @@ For offline installation, the Debian package is available from [Storage CI](http
 
 For a healthy, idle mdraid array with no detected filesystem, choose **Create ext4 filesystem…** after updating the RAID helper. Enter a label and type the confirmation with the exact array path. The helper checks the identity and scans for signatures again after authentication. Formatting can overwrite data on the selected array.
 
-For ext4 directly on an mdraid array, **Mount at boot…** can register a system mount at `/mnt/super-storage-<filesystem UUID>`. The operating system must be able to assemble the array at startup. Boot can continue if the array is missing. The dialog can remove a mount entry created by Super Storage while preserving the filesystem and its contents.
+For ext4 directly on an mdraid array, **Mount at boot…** can register a system mount at `/srv/super-storage-<filesystem UUID>`. The operating system must be able to assemble the array at startup. Boot can continue if the array is missing. The dialog can remove a mount entry created by Super Storage while preserving the filesystem and its contents.
 
 ## Install on Storage Development
 

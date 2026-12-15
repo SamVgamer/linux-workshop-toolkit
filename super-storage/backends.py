@@ -624,7 +624,7 @@ def boot_mount_path(device):
     if (device.filesystem != "ext4" or not re.fullmatch(r"/dev/md[0-9]+", device.path)
             or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", device.uuid or "")):
         return None
-    return Path("/mnt") / f"super-storage-{device.uuid}"
+    return Path("/srv") / f"super-storage-{device.uuid}"
 
 
 def filesystem_action(volume, *, unmount=False, boot_mount=None):

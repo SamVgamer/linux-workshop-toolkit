@@ -202,7 +202,7 @@ PYTEST
         sudo udevadm settle
         sudo systemctl start udisks2
         observed_uuid="$(sudo blkid -s UUID -o value "$array")"
-        mountpoint="/mnt/super-storage-$observed_uuid"
+        mountpoint="/srv/super-storage-$observed_uuid"
         sudo /usr/bin/python3 -I - "$PWD/super-storage" "$array" <<'PYTEST'
 from pathlib import Path
 import sys
