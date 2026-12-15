@@ -12,10 +12,10 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from backends import (
-    CREATE_LEVELS, ZFS_LEVELS, create_array, create_filesystem, create_zfs_pool, creation_available, dashboard_scan,
+    CREATE_LEVELS, PARITY_HELPER_VERSION, PARITY_LEVELS, ZFS_LEVELS, create_array, create_filesystem, create_zfs_pool, creation_available, dashboard_scan,
     delete_array,
     deletion_blocker, deletion_members, device_view_roots,
-    boot_mount_path, filesystem_action, filesystem_creation_blocker, helper_at_least, mount_blocker, raid_candidates,
+    boot_mount_path, filesystem_action, filesystem_creation_blocker, filesystem_helper_version, helper_at_least, mount_blocker, raid_candidates,
     raid_layouts, raid_preflight, repair_blocker, repair_candidates, replace_raid_member,
     replacement_available, valid_array_name, valid_filesystem_label, valid_pool_name, volumes, walk,
     zfs_candidates, zfs_creation_available, zfs_layouts, zfs_preflight,
@@ -428,13 +428,17 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
 
         def creation_status(layout, *, ready=False, checking=False):
             supported = layout in levels
-            available_tools = supported and helper_ready()
+            needs_parity_helper = not zfs and levels.get(layout) in PARITY_LEVELS
+            available_tools = supported and (helper_at_least(PARITY_HELPER_VERSION) if needs_parity_helper
+                                             else helper_ready())
             create_button.set_visible(supported)
             create_button.set_sensitive(available_tools and ready)
             helper_link.set_visible(supported and not available_tools)
             create_hint.set_visible(supported and (not available_tools or not (ready or checking)))
             missing = ("Install OpenZFS tools and update the RAID helper in Storage Manager." if zfs
                        else "The RAID helper package is required for array creation.")
+            if needs_parity_helper:
+                missing = "Update the RAID helper in Storage Manager to create RAID5 or RAID6."
             create_hint.set_text(missing if not available_tools
                                  else f"Complete a successful preflight to enable {noun} creation.")
 
@@ -838,16 +842,17 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
 
         raw = {device.major_minor for device in walk(snapshot.devices)
                if not (device.filesystem or device.uuid or device.partition_table or device.children)}
-        needs_helper = None
+        helper_versions = {}
         for array in snapshot.arrays:
             if array.device_number not in raw or array.device_number in snapshot.boot_devices:
                 continue
             card = row("volumes", array.device, f"{capacity(array.size)} · No filesystem detected")
             reason = filesystem_creation_blocker(snapshot, array)
             if not reason:
-                if needs_helper is None:
-                    needs_helper = not helper_at_least("0.4.0~alpha")
-                if needs_helper:
+                minimum = filesystem_helper_version(array)
+                if minimum not in helper_versions:
+                    helper_versions[minimum] = helper_at_least(minimum)
+                if not helper_versions[minimum]:
                     reason = "Update the RAID helper in Storage Manager to create ext4 filesystems."
             button = Gtk.Button(label="Create ext4 filesystem…", halign=Gtk.Align.START, sensitive=not reason)
             button.connect("clicked", lambda _, item=array: confirm_format(item))

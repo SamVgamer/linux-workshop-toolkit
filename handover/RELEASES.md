@@ -17,6 +17,10 @@ The user approved promoting v1.4.5-alpha at `b880e599962807f48af6916153beaea25a1
 
 The alpha implements the Manager using per-app revisions, a single activation pointer and integrity-checked local packages. The approved v1.4 scope does not include Super Storage implementation.
 
+## Super Storage 0.5.1-alpha — Storage Development
+
+Guarded RAID5 and RAID6 creation through the RAID planner.
+
 ## Super Storage 0.5.0-alpha — Storage Development
 
 OpenZFS layout planning and guarded creation for single disks, stripes, mirrors and RAIDZ.

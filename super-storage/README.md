@@ -1,4 +1,4 @@
-# Super Storage 0.5.0-alpha
+# Super Storage 0.5.1-alpha
 
 GTK storage management for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. The **Dashboard** opens first and shows existing RAID arrays and imported ZFS pools together. **Array Creation** groups the RAID and ZFS planners. **Volume Management** provides filesystem controls, **Shared Folders** is reserved for a future release, and **Devices** shows the hardware inventory.
 
@@ -8,13 +8,13 @@ Each bar represents the total raw capacity of the selected drives. **Usable** is
 
 Click a layout row, then choose **Run preflight** for that layout. Super Storage checks that the drives still match the original selection and reports existing signatures. If direct access is denied, it asks the system’s UDisks service for exclusive read-only access and may show the system authentication prompt. The preflight cannot confirm that a drive is empty or safe to overwrite.
 
-## Create a RAID0, RAID1 or RAID10 array
+## Create a RAID0, RAID1, RAID5, RAID6 or RAID10 array
 
 The Dashboard flags degraded arrays, shows the expected and available member counts, and lists the member devices still attached to the array.
 
 Each array card shows bars for member availability, filesystem usage and rebuild or sync progress. RAID cards refresh every few seconds while the Dashboard is open. Drive health shows the available and attached drive counts. The rebuild ETA uses the kernel’s measured sync speed and can change as the workload changes. Filesystem usage bars appear when mounted usage statistics are available. If there is no mounted filesystem, the card says so. An attached spare can be visible before mdraid reports a rebuild percentage.
 
-Selecting one of these layouts shows **Create array…**. The button is enabled after a successful preflight with the RAID helper installed.
+Selecting one of these layouts shows **Create array…**. The button is enabled after a successful preflight with the RAID helper installed. RAID5 requires at least three eligible drives and RAID6 requires at least four. Update the RAID helper to enable parity creation.
 
 After a successful preflight, choose **Create array…**, check the member drives, enter a name of up to 24 letters, digits, underscores or hyphens beginning with a letter or digit, and type `I AGREE`. Creation can overwrite data on the selected drives. After authorization, the helper independently checks device identity, boot ancestry, current use and signatures. RAID10 uses two near copies. The helper does not format the resulting array, mount it, or remove arrays. Array creation remains a separate installation from the general Toolkit update stream.
 

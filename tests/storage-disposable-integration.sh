@@ -19,20 +19,20 @@ cleanup() {
     rm -rf -- "$fixture"
 }
 verify_discovery() {
-    PYTHONPATH=super-storage python3 - "$array" "$level" "$@" <<'PY'
+    PYTHONPATH=super-storage python3 - "$array" "$level" "$member_count" "$@" <<'PY'
 from pathlib import Path
 import sys
 import time
 from backends import scan
 
-array, level, missing, *members = sys.argv[1:]
+array, level, member_count, missing, *members = sys.argv[1:]
 expected = {Path(member).name for member in members}
 deadline = time.monotonic() + 15
 while time.monotonic() < deadline:
     snapshot = scan()
     observed = next((row for row in snapshot.arrays if Path(row.device).resolve() == Path(array).resolve()), None)
     if observed is not None and observed.level == level and observed.degraded == int(missing):
-        assert observed.expected == 2
+        assert observed.expected == int(member_count)
         assert set(observed.members) == expected
         break
     time.sleep(.25)
@@ -43,10 +43,15 @@ PY
 trap cleanup EXIT
 dd if=/dev/urandom of="$fixture/payload" bs=4096 count=1 status=none
 expected="$(sha256sum "$fixture/payload" | cut -d' ' -f1)"
-for level in raid0 raid1 raid10; do
+for level in raid0 raid1 raid5 raid6 raid10; do
+    case "$level" in
+        raid5) member_count=3 ;;
+        raid6) member_count=4 ;;
+        *) member_count=2 ;;
+    esac
     name="lwt-${fixture##*.}-$level"
     array="/dev/md/$name"
-    for index in 1 2; do
+    for ((index=1; index<=member_count; index++)); do
         image="$fixture/$level-$index.img"
         truncate -s 128M "$image"
         loops+=("$(sudo losetup --find --show "$image")")
@@ -99,6 +104,9 @@ finally:
         link.unlink(missing_ok=True)
 PY
     sudo udevadm settle
+    if [[ "$level" == raid5 || "$level" == raid6 ]]; then
+        sudo mdadm --wait "$array" || true
+    fi
     verify_discovery 0 "${loops[@]}"
     array_uuid="$(sudo mdadm --detail --export "$array" | sed -n 's/^MD_UUID=//p')"
     [[ -n $array_uuid ]]
@@ -112,6 +120,23 @@ PY
     actual="$(sudo dd if="$array" bs=4096 count=1 status=none | sha256sum | cut -d' ' -f1)"
     [[ "$actual" == "$expected" ]]
     printf 'Read-only reassembly of disposable %s preserved its payload checksum.\n' "$level"
+    if [[ "$level" == raid5 || "$level" == raid6 ]]; then
+        # Leave only the two required members available to this assembly.
+        missing=$((member_count - 2))
+        sudo mdadm --stop "$array"
+        sudo udevadm settle
+        sudo mdadm --assemble --readonly --run "$array" --uuid="$array_uuid" "${loops[@]:0:2}"
+        sudo udevadm settle
+        verify_discovery "$missing" "${loops[@]:0:2}"
+        actual="$(sudo dd if="$array" bs=4096 count=1 status=none | sha256sum | cut -d' ' -f1)"
+        [[ "$actual" == "$expected" ]]
+        printf 'Degraded %s with %s unavailable members preserved its payload checksum.\n' "$level" "$missing"
+        sudo mdadm --stop "$array"
+        sudo udevadm settle
+        sudo mdadm --assemble --readonly "$array" --uuid="$array_uuid" "${loops[@]}"
+        sudo udevadm settle
+        verify_discovery 0 "${loops[@]}"
+    fi
     if [[ "$level" == raid1 ]]; then
         sudo mdadm --stop "$array"
         sudo losetup -d "${loops[1]}"

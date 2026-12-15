@@ -1,5 +1,9 @@
 # Changelog
 
+## Super Storage 0.5.1-alpha (Storage Development)
+
+- Enable mdraid RAID5 and RAID6 creation with an updated helper and the existing drive checks.
+
 ## Super Storage 0.5.0-alpha (Storage Development)
 
 - Compare and create single-disk, striped, mirrored and RAIDZ pools in the ZFS planner.

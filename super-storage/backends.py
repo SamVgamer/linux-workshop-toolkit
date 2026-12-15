@@ -16,7 +16,11 @@ from inventory import BlockDevice, discover
 
 
 BOOT_MOUNTS = frozenset(("/", "/boot", "/boot/efi", "/efi", "/usr"))
-CREATE_LEVELS = {"RAID0 · stripe": "raid0", "RAID1 · mirror": "raid1", "RAID10 · two near copies": "raid10"}
+CREATE_LEVELS = {"RAID0 · stripe": "raid0", "RAID1 · mirror": "raid1",
+                 "RAID5 · single parity": "raid5", "RAID6 · dual parity": "raid6",
+                 "RAID10 · two near copies": "raid10"}
+PARITY_LEVELS = frozenset(("raid5", "raid6"))
+PARITY_HELPER_VERSION = "0.5.1~alpha"
 ZFS_LEVELS = {"Single disk": None, "Stripe": None, "Mirror": "mirror",
               "RAIDZ1": "raidz1", "RAIDZ2": "raidz2", "RAIDZ3": "raidz3"}
 ZPOOL = Path("/usr/sbin/zpool")
@@ -76,6 +80,8 @@ def submit_array_plan(plan):
 def create_array(selected, layout, name, confirmation):
     if not valid_array_name(name) or confirmation != f"CREATE {name}" or layout not in CREATE_LEVELS:
         raise ValueError("Array name, layout or confirmation is invalid.")
+    if CREATE_LEVELS[layout] in PARITY_LEVELS and not helper_at_least(PARITY_HELPER_VERSION):
+        raise ValueError("Update the RAID helper in Storage Manager to create RAID5 or RAID6.")
     submit_array_plan({"schema": 1, "layout": layout, "name": name, "confirmation": confirmation,
                        "members": [raid_member_identity(device) for device in selected]})
     return f"Created /dev/md/{name}. Refresh the array list to review its state."
@@ -339,10 +345,14 @@ def valid_filesystem_label(label):
     return isinstance(label, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,15}", label) is not None
 
 
+def filesystem_helper_version(array):
+    return PARITY_HELPER_VERSION if array.level in PARITY_LEVELS else "0.4.0~alpha"
+
+
 def create_filesystem(array, label, confirmation):
     if not valid_filesystem_label(label) or confirmation != f"FORMAT {array.device}":
         raise ValueError("The ext4 label or confirmation is invalid.")
-    if not helper_at_least("0.4.0~alpha"):
+    if not helper_at_least(filesystem_helper_version(array)):
         raise ValueError("Update the RAID helper in Storage Manager to create filesystems.")
     submit_array_plan({"schema": 3, "array": repair_identity(array), "label": label, "confirmation": confirmation})
     return f"Created ext4 filesystem {label} on {array.device}."

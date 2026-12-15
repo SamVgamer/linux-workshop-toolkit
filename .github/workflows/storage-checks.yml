@@ -61,13 +61,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the RAID helper package
         run: bash super-storage/build-raid-helper.sh "$RUNNER_TEMP/storage-package"
-      - name: Create and reassemble all three layouts on disposable loop images
+      - name: Create and reassemble five mdraid layouts on disposable loop images
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y mdadm e2fsprogs udisks2 python3-gi
           sudo modprobe loop
           sudo modprobe raid0
           sudo modprobe raid1
+          sudo modprobe raid456
           sudo modprobe raid10
           git fetch --depth 1 origin e9210020761b0bb51195199aeb64aca22256825c
           mkdir "$RUNNER_TEMP/storage-old-source"

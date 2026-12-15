@@ -8,6 +8,11 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.5.1-alpha — mdraid parity creation
+
+- Enable RAID5 with at least three drives and RAID6 with at least four. Both use the existing read-only preflight, confirmation and helper safety checks.
+- Disposable CI creates and reassembles both layouts, verifies checksums at their intended degraded levels, then deletes the arrays. Physical-disk testing remains a follow-up.
+
 ## Super Storage 0.5.0-alpha — ZFS pool creation
 
 - ZFS uses the shared planner for drive eligibility, capacity estimates, read-only preflight and explicit confirmation. The root helper uses stable by-id links, repeats boot and signature checks and runs the OpenZFS dry run before creating the pool.

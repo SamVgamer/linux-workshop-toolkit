@@ -132,11 +132,29 @@ class DiscoveryTests(unittest.TestCase):
             resolve(plan, replace(snapshot, devices=(replace(members[0], disk_sequence=100), members[1])))
         with self.assertRaisesRegex(ValueError, "configuration|confirmation"):
             resolve({**plan, "confirmation": "CREATE other"}, snapshot)
-        for level in ("raid0", "raid1", "raid10"):
+        for level in ("raid0", "raid1", "raid5", "raid6", "raid10"):
             args = helper["mdadm_command"]("example", level, ["/dev/disk/by-diskseq/1", "/dev/disk/by-diskseq/2"])
             self.assertIn(f"--level={level}", args)
             self.assertEqual("--layout=n2" in args, level == "raid10")
             self.assertFalse({"--force", "--run", "--assume-clean"}.intersection(args))
+
+    def test_parity_creation_enforces_minimum_drive_counts(self):
+        helper = runpy.run_path(str(ROOT / "super-storage/raid-create"))
+        disks = tuple(replace(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index * 16}",
+                                                size=10**9, ro=False, wwn=letter)), disk_sequence=index)
+                      for index, letter in enumerate("abcd", 1))
+        for level, label, minimum in (("raid5", "RAID5 · single parity", 3),
+                                      ("raid6", "RAID6 · dual parity", 4)):
+            for count in (minimum - 1, minimum):
+                selected = disks[:count]
+                snapshot = Snapshot(selected, frozenset(), True, (), (), ())
+                plan = dict(schema=1, name=level, layout=label, confirmation=f"CREATE {level}",
+                            members=[raid_member_identity(disk) for disk in selected])
+                if count < minimum:
+                    with self.assertRaisesRegex(ValueError, "drive count"):
+                        helper["resolve_members"](plan, snapshot)
+                else:
+                    self.assertEqual(helper["resolve_members"](plan, snapshot), selected)
 
     def test_zfs_pool_plans_require_stable_blank_non_boot_disks(self):
         helper = runpy.run_path(str(ROOT / "super-storage/raid-create"))
