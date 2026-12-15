@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 
-from backends import device_view_roots, scan
+from backends import device_view_roots, raid_candidates, raid_layouts, scan
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "support"))
@@ -43,11 +43,22 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
 
     lists = {}
     show_all = Gtk.CheckButton(label="Show all block devices", margin_start=16)
+    planner = Gtk.Expander(label="Plan a RAID layout",
+                           margin_start=16, margin_end=16, margin_top=6, margin_bottom=12)
+    planner_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=8)
+    planner.set_child(planner_body)
     latest = None
     for key, title in (("devices", "Devices"), ("arrays", "mdraid"), ("pools", "OpenZFS")):
         rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, margin_top=6, margin_bottom=12,
                            margin_start=16, margin_end=16, css_classes=["boxed-list"])
-        page = Gtk.ScrolledWindow(child=rows, vexpand=True)
+        page = Gtk.ScrolledWindow(vexpand=True)
+        if key == "arrays":
+            arrays_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            arrays_page.append(rows)
+            arrays_page.append(planner)
+            page.set_child(arrays_page)
+        else:
+            page.set_child(rows)
         if key == "devices":
             devices_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             devices_page.append(show_all)
@@ -56,7 +67,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
         stack.add_titled(page, key, title)
         lists[key] = rows
 
-    def row(key, title, detail="", indent=0):
+    def row(key, title, detail="", indent=0, *, extra=""):
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin_top=8,
                           margin_bottom=8, margin_start=12 + min(indent, 12) * 18, margin_end=12)
         heading = Gtk.Label(label=title, xalign=0, wrap=True, selectable=True, css_classes=["heading"])
@@ -64,29 +75,33 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
         if detail:
             content.append(Gtk.Label(label=detail, xalign=0, wrap=True, selectable=True,
                                      css_classes=["dim-label"]))
+        if extra:
+            details = Gtk.Expander(label="Device details")
+            details.set_child(Gtk.Label(label=extra, xalign=0, wrap=True, selectable=True))
+            content.append(details)
         lists[key].append(content)
 
     def capacity(size):
         return GLib.format_size(size) if size is not None else "Unknown size"
 
     def display_device(device, protected, *, show_children, depth=0):
-        info = [device.kind, capacity(device.size_bytes)]
+        info = [capacity(device.size_bytes)]
         if device.major_minor in protected:
             info.append("Boot or root filesystem backing")
         if device.mounts:
-            info.extend(("Mounted", *device.mounts))
+            info.append("In use")
         if device.read_only:
             info.append("Kernel read-only")
-        info.extend(value for value in (device.filesystem, device.label, device.transport) if value)
+        if device.transport:
+            info.append(device.transport.upper())
         identities = [f"{label} {value}" for label, value in (
             ("Serial", device.serial), ("WWN", device.wwn), ("UUID", device.uuid),
             ("PARTUUID", device.partition_uuid)) if value]
-        lines = [" · ".join(info)]
-        if identities:
-            lines.append(" · ".join(identities))
-        lines.extend(device.stable_paths)
-        title = f"{device.path}  {device.model}" if device.model else device.path
-        row("devices", title, "\n".join(lines), depth)
+        metadata = (device.kind, device.filesystem, device.label, *device.mounts)
+        lines = [device.path if device.model else "", " · ".join(value for value in metadata if value),
+                 *identities, *device.stable_paths]
+        row("devices", device.model or device.path, " · ".join(info), depth,
+            extra="\n".join(filter(None, lines)))
         if show_children:
             for child in device.children:
                 display_device(child, protected, show_children=True, depth=depth + 1)
@@ -103,6 +118,42 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
             display_device(device, latest.boot_devices, show_children=full_inventory)
         if not roots:
             row("devices", "No block devices reported" if full_inventory else "No drives reported")
+
+    def refresh_planner(snapshot):
+        while (child := planner_body.get_first_child()) is not None:
+            planner_body.remove(child)
+        planner_body.append(Gtk.Label(
+            label="Estimates use the smallest selected drive and exclude metadata and filesystem overhead. "
+                  "Planning does not write to drives or verify that they are empty.",
+            wrap=True, xalign=0, css_classes=["dim-label"]))
+        options = []
+        result = Gtk.Label(xalign=0, wrap=True, selectable=True)
+
+        def update(_button=None):
+            layouts = raid_layouts(size for check, size in options if check.get_active())
+            result.set_text("\n".join(
+                f"{layout.name} · {capacity(layout.capacity_bytes)} · " + (
+                    f"Survives any {layout.failures_tolerated} drive "
+                    + ("failure" if layout.failures_tolerated == 1 else "failures")
+                    if layout.failures_tolerated else "No redundancy")
+                for layout in layouts
+            ) if layouts else "Select at least two drives to compare layouts.")
+
+        for device, reason in raid_candidates(snapshot):
+            name = f"{device.model} ({device.path})" if device.model else device.path
+            label = f"{name} · {capacity(device.size_bytes)}"
+            if reason:
+                planner_body.append(Gtk.Label(label=f"{label} · {reason}", wrap=True, xalign=0))
+            else:
+                check = Gtk.CheckButton(label=label)
+                check.connect("toggled", update)
+                options.append((check, device.size_bytes))
+                planner_body.append(check)
+        planner_body.append(result)
+        if options:
+            update()
+        else:
+            result.set_text("No drives available in this inventory for layout planning.")
 
     def display(snapshot, error):
         nonlocal latest
@@ -128,6 +179,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan):
             row("arrays", array.device, " · ".join(details) + ("\n" + ", ".join(array.members) if array.members else ""))
         if not snapshot.arrays:
             row("arrays", "No kernel mdraid arrays detected")
+        refresh_planner(snapshot)
         for pool in snapshot.pools:
             row("pools", pool.name,
                 f"{pool.health} · GUID {pool.guid}\n{capacity(pool.size)} pool capacity · "

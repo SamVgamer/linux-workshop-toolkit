@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.2.0-alpha (Storage Development)
+
+- Keep essential drive information visible and move hardware identifiers and paths into **Device details**.
+- Compare common mdraid layouts, capacity and redundancy using eligible drives in a read-only planner.
+
 ## Super Storage 0.1.2-alpha (Storage Development)
 
 - Show only drives in the default Devices list. Partitions and other block devices are available in the full inventory.

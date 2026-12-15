@@ -26,6 +26,7 @@ class BlockDevice:
     transport: str | None = None
     partition_uuid: str | None = None
     stable_paths: tuple[str, ...] = ()
+    partition_table: str | None = None
 
 
 def block_device(row):
@@ -62,7 +63,7 @@ def block_device(row):
         wwn=row.get("wwn"),
         transport=row.get("tran"),
         partition_uuid=row.get("partuuid"),
-
+        partition_table=row.get("pttype"),
     )
 
 
@@ -70,7 +71,7 @@ def discover():
     result = subprocess.run(
         ["/usr/bin/lsblk", "--json", "--bytes", "--paths", "--tree",
          "--output", "NAME,KNAME,PATH,TYPE,MAJ:MIN,SIZE,RO,FSTYPE,LABEL,UUID,MOUNTPOINTS,"
-         "MODEL,SERIAL,WWN,TRAN,PARTUUID"],
+         "MODEL,SERIAL,WWN,TRAN,PARTUUID,PTTYPE"],
         check=True, capture_output=True, text=True, timeout=10,
     )
     rows = json.loads(result.stdout)["blockdevices"]

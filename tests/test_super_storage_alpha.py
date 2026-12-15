@@ -1,6 +1,7 @@
 """Synthetic backend fixtures and an isolated Storage package lifecycle."""
 
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 import os
 import shutil
@@ -13,7 +14,7 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "super-storage"), str(ROOT / "support")]
-from backends import Snapshot, boot_protection, device_view_roots, md_arrays, parse_pools, scan
+from backends import Array, Snapshot, boot_protection, device_view_roots, md_arrays, parse_pools, raid_candidates, raid_layouts, scan
 from inventory import block_device
 from manager_core import Manager, version_key
 
@@ -23,6 +24,33 @@ def node(path, kind, major_minor, **data):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_raid_planner_excludes_in_use_and_ambiguous_drives(self):
+        devices = tuple(block_device(node(f"/dev/sd{index}", "disk", f"8:{index}",
+                                          **{"ro": False, "size": 1000, **values}))
+                        for index, values in enumerate((
+                            {"mountpoints": ["/"], "wwn": "boot"}, {"wwn": "ready"},
+                            {"wwn": "mounted", "mountpoints": ["/mnt/data"]}, {"wwn": "member"},
+                            {"wwn": "partitioned", "pttype": "gpt"}, {"wwn": "signed", "fstype": "zfs_member"},
+                            {"wwn": "shared"}, {"wwn": "shared"}, {}, {"wwn": "locked", "ro": True},
+                        )))
+        protected, observed = boot_protection(devices)
+        array = Array("/dev/md0", "raid1", "active", 2, 0, ("sd3",))
+        snapshot = Snapshot(devices, protected, observed, (array,), (), ())
+        eligible = [device for device, reason in raid_candidates(snapshot) if reason is None]
+        self.assertEqual(eligible, [devices[1]])
+        self.assertTrue(all(reason for _, reason in raid_candidates(replace(snapshot, boot_observed=False))))
+
+    def test_raid_estimates_for_unequal_sizes_and_odd_near_layout(self):
+        self.assertEqual(raid_layouts((1000,)), ())
+        self.assertEqual(raid_layouts((1000, 0)), ())
+        layouts = {layout.name.split()[0]: (layout.capacity_bytes, layout.failures_tolerated)
+                   for layout in raid_layouts((1000, 1500, 2000))}
+        self.assertEqual(layouts, {"RAID1": (1000, 2), "RAID5": (2000, 1),
+                                   "RAID10": (1500, 1), "RAID0": (3000, 0)})
+        raid6 = next(layout for layout in raid_layouts((1000, 1000, 1000, 1000))
+                     if layout.name.startswith("RAID6"))
+        self.assertEqual((raid6.capacity_bytes, raid6.failures_tolerated), (2000, 2))
+
     def test_drives_are_shown_by_default_and_full_topology_is_available(self):
         loop = block_device(node("/dev/loop0", "loop", "7:0", mountpoints=["/snap/core/1"]))
         disk = block_device(node("/dev/nvme0n1", "disk", "259:0", children=[
@@ -79,12 +107,14 @@ class StorageDashboardTests(unittest.TestCase):
         from gi.repository import Gdk, GLib, Gtk
         from dashboard import window_for
 
-        disk = block_device(node("/dev/nvme0n1", "disk", "259:0", children=[
+        disk = block_device(node("/dev/nvme0n1", "disk", "259:0", model="Boot NVMe", serial="TEST-SERIAL", children=[
             node("/dev/nvme0n1p1", "part", "259:1", mountpoints=["/boot/efi"]),
             node("/dev/nvme0n1p2", "part", "259:2", mountpoints=["/"]),
         ]))
         loop = block_device(node("/dev/loop0", "loop", "7:0", mountpoints=["/snap/core/1"]))
-        devices = (loop, disk)
+        candidates = tuple(block_device(node(path, "disk", number, ro=False, size=10**12, wwn=number))
+                           for path, number in (("/dev/sda", "8:0"), ("/dev/sdb", "8:16")))
+        devices = (loop, disk, *candidates)
         protected, observed = boot_protection(devices)
         snapshot = Snapshot(devices, protected, observed, (), (), ())
         load = Mock(return_value=snapshot)
@@ -112,13 +142,28 @@ class StorageDashboardTests(unittest.TestCase):
         while not names() and time.monotonic() < deadline:
             if not context.iteration(False):
                 time.sleep(0.01)
-        self.assertEqual(names(), ["/dev/nvme0n1"])
+        self.assertEqual(names(), ["Boot NVMe", "/dev/sda", "/dev/sdb"])
         self.assertTrue(any("Boot or root filesystem backing" in widget.get_text()
                             for widget in widgets(rows) if isinstance(widget, Gtk.Label)))
+        details = next(widget for widget in widgets(rows) if isinstance(widget, Gtk.Expander))
+        self.assertFalse(details.get_expanded())
+        self.assertIn("TEST-SERIAL", details.get_child().get_text())
         toggle.set_active(True)
-        self.assertEqual(names(), ["/dev/loop0", "/dev/nvme0n1", "/dev/nvme0n1p1", "/dev/nvme0n1p2"])
+        self.assertEqual(names(), ["/dev/loop0", "Boot NVMe", "/dev/nvme0n1p1",
+                                   "/dev/nvme0n1p2", "/dev/sda", "/dev/sdb"])
         toggle.set_active(False)
-        self.assertEqual(names(), ["/dev/nvme0n1"])
+        self.assertEqual(names(), ["Boot NVMe", "/dev/sda", "/dev/sdb"])
+        stack = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Stack))
+        stack.set_visible_child_name("arrays")
+        planner = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Expander)
+                       and widget.get_label() == "Plan a RAID layout")
+        planner.set_expanded(True)
+        checks = [widget for widget in widgets(planner) if isinstance(widget, Gtk.CheckButton)]
+        self.assertEqual(len(checks), 2)
+        for check in checks:
+            check.set_active(True)
+        result = [widget.get_text() for widget in widgets(planner) if isinstance(widget, Gtk.Label)]
+        self.assertTrue(any("RAID1 · mirror" in label and "RAID0 · stripe" in label for label in result))
         load.assert_called_once_with()
 
 

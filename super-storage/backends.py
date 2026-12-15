@@ -42,6 +42,61 @@ class Snapshot:
     messages: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class RaidLayout:
+    name: str
+    capacity_bytes: int
+    failures_tolerated: int
+
+
+def raid_candidates(snapshot):
+    """Identify drives for capacity planning using observed inventory only."""
+    disks = device_view_roots(snapshot.devices)
+    identities = defaultdict(set)
+    for device in disks:
+        for identity in (device.wwn, *device.stable_paths):
+            if identity:
+                identities[identity].add(device.major_minor)
+    members = {member for array in snapshot.arrays for member in array.members}
+
+    for device in disks:
+        stable_ids = tuple(value for value in (device.wwn, *device.stable_paths) if value)
+        if not snapshot.boot_observed:
+            reason = "Boot storage could not be identified"
+        elif device.major_minor in snapshot.boot_devices:
+            reason = "Boot or root filesystem backing"
+        elif device.mounts:
+            reason = "Mounted or in use"
+        elif Path(device.kernel_name or device.path).name in members:
+            reason = "Existing mdraid member"
+        elif device.partition_table or device.children or device.filesystem or device.uuid:
+            reason = "Existing partitions, filesystem or storage metadata"
+        elif device.read_only is not False or not device.size_bytes:
+            reason = "Writable status or capacity unavailable, or drive is read-only"
+        elif not stable_ids or any(len(identities[value]) > 1 for value in stable_ids):
+            reason = "Stable drive identity missing or ambiguous"
+        else:
+            reason = None
+        yield device, reason
+
+
+def raid_layouts(sizes):
+    """Estimate standard mdraid layouts using equal member sizes."""
+    sizes = tuple(sizes)
+    if len(sizes) < 2 or any(type(size) is not int or size <= 0 for size in sizes):
+        return ()
+    count = len(sizes)
+    smallest = min(sizes)
+    layouts = [RaidLayout("RAID1 · mirror", smallest, count - 1)]
+    if count >= 3:
+        layouts.append(RaidLayout("RAID5 · single parity", smallest * (count - 1), 1))
+    if count >= 4:
+        layouts.append(RaidLayout("RAID6 · dual parity", smallest * (count - 2), 2))
+    layouts.append(RaidLayout("RAID10 · two near copies", smallest * count // 2, 1))
+    layouts.append(RaidLayout("RAID0 · stripe", smallest * count, 0))
+    return tuple(layouts)
+
+
 def walk(devices):
     for device in devices:
         yield device

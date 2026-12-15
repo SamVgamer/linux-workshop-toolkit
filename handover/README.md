@@ -8,6 +8,13 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.2.0-alpha — first mdraid planning checkpoint
+
+- Device rows show model and essential status. **Device details** contains paths and identifiers.
+- **mdraid → Plan a RAID layout** compares RAID0, RAID1, RAID5, RAID6 and RAID10 near-two-copy layouts. Estimates use the smallest selected member, omit overhead and explain excluded drives. The planner only uses existing unprivileged inventory.
+- Synthetic eligibility and layout fixtures cover boot ancestry, mounts, metadata, member disks, ambiguous identity and unequal capacities. The hosted GTK checks exercise device details and layout selection, alongside kit regressions and existing disposable mdraid discovery. Physical hardware and clean-OS recovery remain pending.
+- Next checkpoint is disposable-disk identity revalidation and a scoped privilege boundary, followed by checksum and fresh-OS recovery acceptance before adding write actions.
+
 ## Super Storage 0.1.2-alpha — drive-only Devices view
 
 - Hands-on feedback confirmed the new Super Storage icon and found that the default list still showed EFI and root partitions as separate rows. The default view now shows one row per drive, with boot backing status. **Show all block devices** includes partitions and their topology. The hosted GTK test exercises the checkbox against a synthetic boot disk and Snap loop mount.
