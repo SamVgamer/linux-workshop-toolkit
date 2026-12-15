@@ -9,6 +9,7 @@ import time
 
 from manager_catalog import APPLICATIONS, CHANNELS, DEFAULT_APPS
 from manager_core import Manager, write_atomic
+from manager_raid_helper import helper_status
 
 
 def confirm(word):
@@ -37,6 +38,9 @@ def show(manager):
         else:
             status = "Available to install" if app.available else "Unavailable"
         print(f"{key:16} {status}")
+    if manager.stream == "storage":
+        status, version = helper_status()
+        print(f"{'raid-helper':16} {version if status == 'installed' else 'Not installed'}")
 
 
 def auto_check(manager):
@@ -67,6 +71,8 @@ def run(argv=None):
     actions.add_parser("list")
     actions.add_parser("version")
     actions.add_parser("refresh-shortcuts")
+    helper = actions.add_parser("raid-helper", help="install or update the system RAID helper")
+    helper.add_argument("--yes", action="store_true")
     for action in ("install", "update", "remove", "repair", "rollback", "check"):
         command = actions.add_parser(action)
         command.add_argument("app", choices=APPLICATIONS)
@@ -104,6 +110,9 @@ def run(argv=None):
             manager.reconcile(refresh_desktop=True)
             if not manager.warnings:
                 print("Toolkit shortcuts refreshed.")
+        elif action == "raid-helper":
+            if args.yes or confirm("INSTALL"):
+                print(manager.manage_raid_helper())
         elif action in ("check", "check-all"):
             report(manager.change({args.app: args.channel} if action == "check" else None, apply=False))
         elif action == "legacy-update" and args.auto_check:

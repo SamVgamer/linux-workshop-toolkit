@@ -8,6 +8,12 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.2.8-alpha — RAID helper management
+
+- Storage Manager lists the RAID helper’s installed system package version and handles installation or update after explicit authorization. It follows the installed Super Storage channel, falling back to the Storage Manager channel. The terminal command is `ToolkitStorageManager raid-helper`.
+- A fixed unprivileged recipe packages the approved helper files without executing a remote build script. Dpkg receives a sealed archive and refuses downgrades. App rollback and uninstall remain independent of the system package.
+- Tests cover Storage-only Manager controls, version comparison, package sealing and real installation through Manager on the disposable Ubuntu RAID runner. Interactive desktop administrator authorization remains to be checked on physical hardware.
+
 ## Super Storage 0.2.7-alpha — Create array availability
 
 - Show **Create array…** as soon as RAID0, RAID1 or RAID10 is selected. Keep it disabled until preflight passes and the RAID helper is installed. Show the missing-helper explanation and link before preflight. The 0.2.6 helper remains compatible.

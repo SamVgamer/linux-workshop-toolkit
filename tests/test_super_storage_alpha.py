@@ -1,6 +1,6 @@
 """Synthetic backend fixtures and an isolated Storage package lifecycle."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from itertools import groupby, islice
 from pathlib import Path
@@ -23,6 +23,7 @@ from backends import (
 )
 from inventory import block_device
 from manager_core import Manager, version_key
+from manager_raid_helper import build_package, sealed_package
 
 
 def node(path, kind, major_minor, **data):
@@ -381,6 +382,41 @@ class StorageDashboardTests(unittest.TestCase):
 
 
 class StorageLifecycleTests(unittest.TestCase):
+    def test_helper_updates_independently_and_refuses_downgrades(self):
+        manager = Manager(stream="storage", provision=Mock())
+        manager.locked = nullcontext
+        version = (ROOT / "super-storage/VERSION").read_text().strip()
+        manager.state = Mock(return_value={
+            "apps": {"storage-manager": {"channel": "storage-development", "version": version}}, "history": {},
+        })
+        @contextmanager
+        def fetch(channel):
+            self.assertEqual(channel, "storage-development")
+            yield ROOT, "fixture"
+        manager.fetch = fetch
+        expected = version.replace("-", "~")
+        with patch("manager_core.helper_status", side_effect=[("installed", "0.2.7~alpha"), ("installed", expected)]), \
+             patch("manager_core.install_package") as install:
+            self.assertEqual(manager.manage_raid_helper(), f"RAID helper {expected} installed.")
+            install.assert_called_once()
+        with patch("manager_core.helper_status", return_value=("installed", "99.0.0")), \
+             patch("manager_core.install_package") as install:
+            self.assertIn("is newer than", manager.manage_raid_helper())
+            install.assert_not_called()
+
+    def test_package_archive_cannot_be_changed_during_install_handoff(self):
+        version = (ROOT / "super-storage/VERSION").read_text().strip()
+        with tempfile.TemporaryDirectory() as output:
+            archive = build_package(ROOT, version, Path(output))
+            with sealed_package(archive) as descriptor:
+                self.assertEqual(subprocess.check_output(
+                    ["/usr/bin/dpkg-deb", "--field", descriptor, "Package", "Version"], text=True).splitlines(),
+                    ["Package: super-storage-raid-helper", f"Version: {version.replace('-', '~')}"])
+                with self.assertRaises(PermissionError):
+                    with open(descriptor, "r+b") as stream:
+                        stream.write(b"tampered")
+                        stream.flush()
+
     def test_install_update_rollback_and_remove_storage_without_touching_general(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
             "HOME": directory, "XDG_DATA_HOME": directory + "/data",

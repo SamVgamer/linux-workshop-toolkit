@@ -18,6 +18,8 @@ from manager_catalog import (
     APPLICATIONS, CHANNELS, CONTEXT_APPS, DEFAULT_APPS, channel_for,
     validate_release, version_key,
 )
+from manager_raid_helper import DEPENDENCIES as RAID_HELPER_DEPENDENCIES
+from manager_raid_helper import build_package, compare_versions, debian_version, helper_status, install_package
 from suite_layout import STORAGE_ICON, STORAGE_ICON_NAME
 
 REPOSITORY = "https://github.com/SamVgamer/linux-workshop-toolkit.git"
@@ -699,6 +701,30 @@ class Manager:
                 return None
             write_atomic(attempt, b"1\n")
         return self.change(None, apply=False, fetch_timeout=15)
+
+    def manage_raid_helper(self):
+        if self.stream != "storage":
+            raise ValueError("Manage the RAID helper from Storage Manager.")
+        with self.locked(), tempfile.TemporaryDirectory(prefix="lwt-raid-package-") as directory:
+            state = self.state()
+            if "storage-manager" not in state["apps"]:
+                raise ValueError("Install Storage Manager before installing its RAID helper.")
+            channel = state["apps"].get("super-storage", state["apps"]["storage-manager"])["channel"]
+            with self.fetch(channel) as (source, _):
+                version = debian_version(release(source, "storage-manager", channel))
+                if compare_versions(version, "lt", "0.2.6~alpha"):
+                    raise ValueError("The selected Storage release does not provide a RAID helper.")
+                status, installed = helper_status()
+                if installed and compare_versions(installed, "gt", version):
+                    return f"Installed RAID helper {installed} is newer than {version}."
+                if status == "installed" and installed == version:
+                    return f"RAID helper {installed} is already installed."
+                package = build_package(source, release_version(source, "storage-manager"), Path(directory))
+                self.provision(RAID_HELPER_DEPENDENCIES, self.graphical)
+                install_package(package, self.graphical)
+                if helper_status() != ("installed", version):
+                    raise OSError("The RAID helper package did not finish installing. Check the system package status.")
+                return f"RAID helper {version} installed."
 
     def change(self, requests, *, default=None, apply=True, confirm=None, fetch_timeout=180):
         # Read-only checks can keep using the captured view while an update

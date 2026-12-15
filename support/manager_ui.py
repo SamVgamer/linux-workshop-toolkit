@@ -11,6 +11,7 @@ from dataclasses import replace
 
 from manager_catalog import APPLICATIONS, CHANNELS
 from manager_core import ENTRY_IDS, Manager, SYMBOLIC_ICONS
+from manager_raid_helper import helper_status
 from suite_layout import size_window
 
 
@@ -80,7 +81,8 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
                 if preview:
                     GLib.idle_add(finished, update_message(result), result)
                 else:
-                    message = "\n".join(manager.warnings) if manager.warnings else success
+                    message = "\n".join(manager.warnings) if manager.warnings else (
+                        result if isinstance(result, str) else success)
                     GLib.idle_add(finished, message, {})
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 GLib.idle_add(finished, str(error))
@@ -196,6 +198,30 @@ def window_for(application, Gtk, Gdk, GLib, manager, *, check_on_open=False):
                         button(controls, "Remove", lambda key=key, app=app: confirm(
                             f"Remove {app.name}?", "Settings, logs and recovery files are kept.",
                             lambda: manager.remove(key), "Removing application…"))
+            rows.append(row)
+        if manager.stream == "storage" and manager.manager_key in state["apps"]:
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, margin_top=12,
+                          margin_bottom=12, margin_start=12, margin_end=12)
+            row.append(Gtk.Label(label="RAID helper", xalign=0, css_classes=["heading"]))
+            try:
+                package_status, version = helper_status()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                row.append(Gtk.Label(label="System package status is unavailable.", xalign=0, wrap=True))
+                rows.append(row)
+                return
+            installed = package_status == "installed"
+            summary = f"Installed {version.replace('~', '-')} · System package" if installed else "Not installed"
+            if version and not installed and package_status != "config-files":
+                summary = f"Installation incomplete · {version.replace('~', '-')}"
+            row.append(Gtk.Label(label=summary, xalign=0, css_classes=["dim-label"]))
+            row.append(Gtk.Label(label="Required for RAID0, RAID1 and RAID10 creation.", xalign=0, wrap=True))
+            controls = Gtk.Box(spacing=6)
+            row.append(controls)
+            verb = "Update" if installed else "Install"
+            button(controls, verb, lambda: confirm(
+                f"{verb} RAID helper?",
+                "Use the Storage release channel. System package installation requires administrator authentication.",
+                manager.manage_raid_helper, f"{verb} RAID helper…"))
             rows.append(row)
 
     def check_startup_updates():

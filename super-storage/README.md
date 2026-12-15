@@ -1,4 +1,4 @@
-# Super Storage 0.2.7-alpha
+# Super Storage 0.2.8-alpha
 
 Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
@@ -16,7 +16,9 @@ After a successful preflight, choose **Create array…**, check the member drive
 
 ### Install the RAID helper
 
-Install the optional `super-storage-raid-helper` Debian package with your system package manager. The package is a separate download from [Storage CI](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/storage-checks.yml?query=branch%3Adevelopment%2Fsuper-storage). Extract the artifact ZIP, open a terminal in the extracted folder, and run `sudo apt install ./super-storage-raid-helper_*.deb`. The helper from 0.2.6-alpha also works with 0.2.7-alpha. To build it yourself from a verified checkout, run `bash super-storage/build-raid-helper.sh` as your normal user.
+Open **Storage Manager → RAID helper**, then choose **Install** or **Update** and approve system authentication. The Manager uses Super Storage’s installed release channel, or its own channel when Super Storage is absent. The helper is a system package. App updates, rollbacks and removal leave it in place. For terminal use, run `ToolkitStorageManager raid-helper`.
+
+For offline installation, the Debian package is available from [Storage CI](https://github.com/SamVgamer/linux-workshop-toolkit/actions/workflows/storage-checks.yml?query=branch%3Adevelopment%2Fsuper-storage). To build it yourself from a verified checkout, run `bash super-storage/build-raid-helper.sh` as your normal user.
 
 ## Install on Storage Development
 

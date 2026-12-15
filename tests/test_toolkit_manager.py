@@ -396,6 +396,41 @@ class InstalledWorkshopGtkTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("LWT_GUI_INTEGRATION") == "1", "requires a GTK display")
 class ManagerGtkTests(unittest.TestCase):
+    def test_storage_manager_shows_raid_helper_package(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk, GLib, Gtk
+        from manager_ui import window_for
+
+        manager = Mock(stream="storage", manager_key="storage-manager", warnings=[])
+        manager.applications = {key: app for key, app in APPLICATIONS.items() if app.stream == "storage"}
+        manager.state.return_value = {
+            "apps": {"storage-manager": {"version": "0.2.8-alpha", "channel": "storage-development"}},
+            "history": {}, "default": "storage-development",
+        }
+        application = Gtk.Application()
+        application.register(None)
+
+        def inspect(widget):
+            yield widget
+            child = widget.get_first_child()
+            while child is not None:
+                yield from inspect(child)
+                child = child.get_next_sibling()
+
+        for state, detail, action in ((("", ""), "Not installed", "Install"),
+                                      (("installed", "0.2.7~alpha"), "Installed 0.2.7-alpha · System package", "Update")):
+            with self.subTest(state=state), patch("manager_ui.helper_status", return_value=state):
+                window = window_for(application, Gtk, Gdk, GLib, manager)
+                heading = next(widget for widget in inspect(window)
+                               if isinstance(widget, Gtk.Label) and widget.get_text() == "RAID helper")
+                labels = [widget.get_label() for widget in inspect(heading.get_parent())
+                          if isinstance(widget, (Gtk.Button, Gtk.Label))]
+                self.assertIn(detail, labels)
+                self.assertIn(action, labels)
+                window.destroy()
+
     def test_manager_exposes_review_controls_and_unpublished_storage(self):
         import gi
         gi.require_version("Gtk", "4.0")
@@ -436,6 +471,7 @@ class ManagerGtkTests(unittest.TestCase):
         self.assertIn("Unavailable · Storage Development / Storage Beta", labels)
         buttons = [widget.get_label() for widget in inspect(window) if isinstance(widget, Gtk.Button)]
         self.assertEqual(buttons.count("Install"), 5)
+        self.assertNotIn("RAID helper", labels)
         window.destroy()
 
 

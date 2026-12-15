@@ -45,6 +45,7 @@ jobs:
           dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 GSK_RENDERER=cairo LWT_NO_UPDATE_CHECK=1 \
             bash -ec '
                 LWT_STORAGE_GTK_TEST=1 /usr/bin/python3 tests/test_super_storage_alpha.py StorageDashboardTests
+                LWT_GUI_INTEGRATION=1 /usr/bin/python3 tests/test_toolkit_manager.py ManagerGtkTests.test_storage_manager_shows_raid_helper_package
                 "$HOME/.local/bin/ToolkitStorageManager" > "$HOME/manager.log" 2>&1 &
                 manager=$!
                 "$HOME/.local/bin/SuperStorage" > "$HOME/dashboard.log" 2>&1 &
@@ -68,7 +69,42 @@ jobs:
           sudo modprobe raid0
           sudo modprobe raid1
           sudo modprobe raid10
-          sudo dpkg -i "$RUNNER_TEMP"/storage-package/*.deb
+          git fetch --depth 1 origin e9210020761b0bb51195199aeb64aca22256825c
+          mkdir "$RUNNER_TEMP/storage-old-source"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/storage-old-source"
+          bash "$RUNNER_TEMP/storage-old-source/super-storage/build-raid-helper.sh" "$RUNNER_TEMP/storage-old-package"
+          export HOME="$(mktemp -d)"
+          export XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config" XDG_STATE_HOME="$HOME/state"
+          PYTHONPATH=support python3 - "$RUNNER_TEMP/storage-old-package" <<'PY'
+          from contextlib import contextmanager
+          from pathlib import Path
+          import subprocess
+          import sys
+          from manager_core import Manager
+          from manager_raid_helper import helper_status
+
+          source = Path.cwd()
+          manager = Manager(stream="storage", provision=lambda packages, graphical: None)
+          manager.bootstrap(source)
+
+          @contextmanager
+          def fixture_fetch(channel):
+              assert channel == "storage-development"
+              yield source, "release fixture"
+
+          manager.fetch = fixture_fetch
+          assert helper_status() == ("", "")
+          version = (source / "super-storage/VERSION").read_text().strip().replace("-", "~")
+          assert manager.manage_raid_helper() == f"RAID helper {version} installed."
+          assert helper_status() == ("installed", version)
+          assert manager.manage_raid_helper() == f"RAID helper {version} is already installed."
+          subprocess.run(["sudo", "/usr/bin/dpkg", "--remove", "super-storage-raid-helper"], check=True)
+          (old_package,) = Path(sys.argv[1]).glob("*.deb")
+          subprocess.run(["sudo", "/usr/bin/dpkg", "--install", str(old_package)], check=True)
+          assert helper_status() == ("installed", "0.2.7~alpha")
+          assert manager.manage_raid_helper() == f"RAID helper {version} installed."
+          assert helper_status() == ("installed", version)
+          PY
           LWT_DISPOSABLE_STORAGE_VM=1 bash tests/storage-disposable-integration.sh
       - uses: actions/upload-artifact@v4
         with:

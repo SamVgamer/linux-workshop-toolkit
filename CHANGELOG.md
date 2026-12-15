@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.2.8-alpha (Storage Development)
+
+- Add a RAID helper section in Storage Manager with installed version and separate Install and Update actions.
+- Hand the Debian package to the system package manager as a sealed archive after explicit approval.
+
 ## Super Storage 0.2.7-alpha (Storage Development)
 
 - Keep **Create array…** visible for supported layouts and explain when preflight or the separate RAID helper is required.
