@@ -47,6 +47,15 @@ def compare_versions(left, operator, right):
     return result.returncode == 0
 
 
+def package_dependencies(version):
+    dependencies = DEPENDENCIES
+    if compare_versions(version, "ge", "0.4.0~alpha"):
+        dependencies += ("e2fsprogs",)
+    if compare_versions(version, "ge", "0.4.3~alpha"):
+        dependencies += ("python3-gi", "udisks2")
+    return dependencies
+
+
 def build_package(source, version, destination):
     from manager_core import checked_file
 
@@ -68,7 +77,7 @@ def build_package(source, version, destination):
             shutil.copyfile(checked_file(source, f"super-storage/{original}"), target)
             target.chmod(mode)
         metadata = control / "control"
-        dependencies = (*DEPENDENCIES, "e2fsprogs") if compare_versions(package_version, "ge", "0.4.0~alpha") else DEPENDENCIES
+        dependencies = package_dependencies(package_version)
         metadata.write_text(
             f"Package: {PACKAGE}\nVersion: {package_version}\nArchitecture: all\n"
             "Maintainer: Linux Workshop Toolkit contributors\n"

@@ -263,8 +263,11 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         array_metric(content, rebuild, progress)
 
         if not array.filesystems:
-            message = ("Filesystem usage · No mounted filesystem on this array" if array.has_mounted_filesystem is False
-                       else "Filesystem usage · Could not read mounted usage statistics")
+            if array.has_mounted_filesystem is False:
+                detected = ", ".join(array.detected_filesystems)
+                message = f"Filesystem · {detected} · Unmounted" if detected else "Filesystem · None detected"
+            else:
+                message = "Filesystem usage · Could not read mounted usage statistics"
             content.append(Gtk.Label(label=message, xalign=0, wrap=True, margin_top=5, css_classes=["dim-label"]))
         for volume in array.filesystems:
             bar = CapacityBar((volume.used, volume.available, volume.reserved), FILESYSTEM_SEGMENTS)
@@ -630,7 +633,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
                 if reason:
                     card.append(Gtk.Label(label=reason, xalign=0, wrap=True, css_classes=["dim-label"]))
             reason = deletion_blocker(snapshot, array)
-            if not reason and not helper_at_least("0.4.2~alpha"):
+            if not reason and not helper_at_least("0.4.3~alpha"):
                 reason = "Update the RAID helper in Storage Manager to delete arrays."
             button = Gtk.Button(label="Delete array…", halign=Gtk.Align.START, sensitive=not reason)
             if reason:
@@ -687,7 +690,8 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             getattr(body, f"set_margin_{edge}")(12)
         devices = ", ".join(member[0] for member in members)
         body.append(Gtk.Label(
-            label=f"Deleting {array.device} removes RAID metadata from {devices} and makes the array's data inaccessible.",
+            label=(f"Deleting {array.device} removes RAID metadata from {devices} and makes the array's data inaccessible. "
+                   "Any boot mount created by Super Storage for this array will also be removed."),
             xalign=0, wrap=True))
         phrase = Gtk.Entry(placeholder_text="Type I AGREE to confirm")
         body.append(phrase)

@@ -104,6 +104,7 @@ class Array:
     spares: tuple[str, ...] = ()
     sync_speed_kib: int | None = None
     has_mounted_filesystem: bool | None = None
+    detected_filesystems: tuple[str, ...] = ()
 
     @property
     def sync_eta_seconds(self):
@@ -266,13 +267,13 @@ def deletion_members(snapshot, array):
 
 
 def delete_array(snapshot, array):
-    if not helper_at_least("0.4.2~alpha"):
+    if not helper_at_least("0.4.3~alpha"):
         raise ValueError("Update the RAID helper in Storage Manager to delete arrays.")
     reason = deletion_blocker(snapshot, array)
     if reason:
         raise ValueError(reason)
     plan = {"schema": 4, "array": repair_identity(array), "members": deletion_members(snapshot, array),
-            "confirmation": f"DELETE {array.device}"}
+            "confirmation": f"DELETE {array.device}", "remove_boot_mount": True}
     submit_array_plan(plan)
     return f"Deleted {array.device} and cleared its RAID member metadata."
 
@@ -423,13 +424,17 @@ def md_arrays(devices, sys_root=Path("/sys/dev/block")):
         uuid_alias = next((link for link in device.stable_paths if MD_UUID_ALIAS.fullmatch(link)), None)
         spares = tuple(name for name in members
                        if "spare" in (sysfs_value(md / f"dev-{name}" / "state") or "").split(","))
+        array_volumes = tuple(walk((device,)))
         arrays[device.major_minor] = Array(
             device.path, level, sysfs_value(md / "array_state"), expected, degraded, members,
             size=device.size_bytes, sync_action=sync_action, sync_progress=progress,
             device_number=device.major_minor, disk_sequence=number(sysfs_value(node / "diskseq")),
             uuid_alias=uuid_alias, spares=spares, sync_speed_kib=sync_speed,
-            has_mounted_filesystem=any(mount.startswith("/") for volume in walk((device,))
-                                       for mount in volume.mounts))
+            has_mounted_filesystem=any(mount.startswith("/") for volume in array_volumes
+                                       for mount in volume.mounts),
+            detected_filesystems=tuple(dict.fromkeys(
+                f"{volume.filesystem} ({volume.label})" if volume.label else volume.filesystem
+                for volume in array_volumes if volume.filesystem in FILESYSTEMS)))
     return tuple(arrays.values())
 
 

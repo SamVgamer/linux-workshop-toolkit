@@ -1,4 +1,4 @@
-# Super Storage 0.4.2-alpha
+# Super Storage 0.4.3-alpha
 
 GTK storage management for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
@@ -32,11 +32,11 @@ For offline installation, the Debian package is available from [Storage CI](http
 
 In **mdraid**, choose **Delete array…**, review the array and member devices, and type `I AGREE`. Update the RAID helper first. The operation stops the array and clears its native RAID 1.x member metadata. This makes the array's data inaccessible. The operation leaves unrelated disk signatures and other contents in place.
 
-Deletion requires an idle array with every expected member present. Unmount its filesystems, deactivate stacked storage, and remove any persistent mount entries first. Boot arrays are protected. If clearing a member fails after the array stops, the helper reports the members it cleared and the error.
+Deletion requires an idle array with every expected member present. Unmount its filesystems and deactivate stacked storage first. Deletion removes the boot mount created by Super Storage. Manually configured mounts for the array must be removed separately. Boot arrays are protected. If clearing a member fails after the array stops, the helper reports the members it cleared and the error.
 
 ## Volumes
 
-**Volumes** lists supported filesystems with their label, type, device, mount locations and readable usage. Use **Mount** and **Unmount** on eligible volumes. Ubuntu's UDisks service performs these operations and may ask for authentication. Boot filesystems are protected.
+The mdraid card shows a detected filesystem's type and label when it is unmounted. **Volumes** lists supported filesystems with their label, type, device, mount locations and readable usage. Use **Mount** and **Unmount** on eligible volumes. Ubuntu's UDisks service performs these operations and may ask for authentication. Boot filesystems are protected.
 
 For a healthy, idle mdraid array with no detected filesystem, choose **Create ext4 filesystem…** after updating the RAID helper. Check the array path, enter a label and type `I AGREE`. The helper checks the identity and scans for signatures again after authentication. Formatting can overwrite data on the selected array.
 

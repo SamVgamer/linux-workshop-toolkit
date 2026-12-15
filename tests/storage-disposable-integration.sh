@@ -255,39 +255,40 @@ print("The mounted disposable mirror reported allocated and available filesystem
 PY
         sudo systemctl stop "$unit"
         sudo /usr/bin/python3 -I - "$array" <<'PYTEST'
+import errno
 from pathlib import Path
 import runpy
+import subprocess
 import sys
+from unittest.mock import patch
 
 helper = runpy.run_path("/usr/lib/super-storage/create-array")
-from backends import deletion_members, repair_identity, scan
+from backends import boot_mount_path, deletion_members, repair_identity, scan, volumes
 
 path = str(Path(sys.argv[1]).resolve(strict=True))
 snapshot = scan(include_pools=False)
 array = next(row for row in snapshot.arrays if row.device == path)
+volume = next(volume for volume in volumes(snapshot) if volume.device.path == path)
+target = boot_mount_path(volume.device)
 plan = dict(schema=4, array=repair_identity(array), members=deletion_members(snapshot, array),
-            confirmation=f"DELETE {path}")
-try:
-    helper["delete"](plan)
-except ValueError as error:
-    assert "persistent mount" in str(error), error
-else:
-    raise AssertionError("Deletion was allowed while a boot mount was configured.")
-PYTEST
-        sudo /usr/bin/python3 -I - "$PWD/super-storage" "$array" <<'PYTEST'
-from pathlib import Path
-import sys
-sys.path.insert(0, sys.argv[1])
-from backends import filesystem_action, scan, volumes
+            confirmation=f"DELETE {path}", remove_boot_mount=True)
+ioctl = helper["fcntl"].ioctl
 
-path = str(Path(sys.argv[2]).resolve())
-volume = next(item for item in volumes(scan(include_pools=False)) if item.device.path == path)
-assert filesystem_action(volume, boot_mount=False).startswith("Boot mount removed ")
+def busy_on_stop(fd, command, *args):
+    if command == helper["STOP_ARRAY"]:
+        raise OSError(errno.EBUSY, "disposable busy fixture")
+    return ioctl(fd, command, *args)
+
+with patch.object(helper["fcntl"], "ioctl", busy_on_stop):
+    try:
+        helper["delete"](plan)
+    except OSError as error:
+        assert "could not be stopped" in str(error) and "could not be restored" not in str(error), error
+    else:
+        raise AssertionError("Deletion unexpectedly succeeded while the array was busy.")
+subprocess.run(["findmnt", "--fstab", "--mountpoint", str(target)], check=True)
+assert next(row for row in scan(include_pools=False).arrays if row.device == path)
 PYTEST
-        ! findmnt --fstab --mountpoint "$mountpoint"
-        sudo systemctl daemon-reload
-        sudo rmdir "$mountpoint"
-        mountpoint=""
     fi
     sudo /usr/bin/python3 -I - "$array" "${loops[@]}" <<'PYTEST'
 from pathlib import Path
@@ -302,9 +303,16 @@ snapshot = scan(include_pools=False)
 array = next(row for row in snapshot.arrays if row.device == path)
 members = deletion_members(snapshot, array)
 assert {member[0] for member in members} == set(sys.argv[2:])
-plan = dict(schema=4, array=repair_identity(array), members=members, confirmation=f"DELETE {path}")
+plan = dict(schema=4, array=repair_identity(array), members=members, confirmation=f"DELETE {path}",
+            remove_boot_mount=True)
 helper["delete"](plan)
 PYTEST
+    if [[ "$level" == raid1 ]]; then
+        ! findmnt --fstab --mountpoint "$mountpoint"
+        sudo systemctl daemon-reload
+        sudo rmdir "$mountpoint"
+        mountpoint=""
+    fi
     sudo udevadm settle
     for member in "${loops[@]}"; do
         if sudo mdadm --examine "$member"; then

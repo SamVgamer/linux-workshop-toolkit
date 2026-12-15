@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.4.3-alpha (Storage Development)
+
+- Show a detected filesystem as unmounted with its type and label.
+- Remove Super Storage’s boot-mount entry when deleting an array. Restore the entry if the array cannot be stopped.
+
 ## Super Storage 0.4.2-alpha (Storage Development)
 
 - Delete eligible mdraid arrays by stopping the array and clearing RAID metadata on its verified members.

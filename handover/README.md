@@ -8,6 +8,11 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.4.3-alpha — filesystem status and boot-mount cleanup
+
+- mdraid cards distinguish a detected filesystem that is unmounted from the absence of a detected filesystem.
+- Deletion removes the verified app-managed UUID mount through UDisks. It rejects manually configured mounts for the array and restores an app-managed entry when a stop fails. Disposable RAID1 checks the cleanup and forced stop failure.
+
 ## Super Storage 0.4.2-alpha — delete mdraid arrays
 
 - Deletion requires a verified, idle array with all expected members and native 1.x metadata. The helper checks persistent mounts, active consumers, boot protection, kernel identities and member RAID UUIDs.

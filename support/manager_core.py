@@ -18,8 +18,9 @@ from manager_catalog import (
     APPLICATIONS, CHANNELS, CONTEXT_APPS, DEFAULT_APPS, channel_for,
     validate_release, version_key,
 )
-from manager_raid_helper import DEPENDENCIES as RAID_HELPER_DEPENDENCIES
-from manager_raid_helper import build_package, compare_versions, debian_version, helper_status, install_package
+from manager_raid_helper import (
+    build_package, compare_versions, debian_version, helper_status, install_package, package_dependencies,
+)
 from suite_layout import STORAGE_ICON, STORAGE_ICON_NAME
 
 REPOSITORY = "https://github.com/SamVgamer/linux-workshop-toolkit.git"
@@ -721,9 +722,7 @@ class Manager:
                 status, installed = helper_status()
                 if installed and compare_versions(installed, "gt", version):
                     return f"Installed RAID helper {installed} is newer than {version}."
-                dependencies = (*RAID_HELPER_DEPENDENCIES, "e2fsprogs") if compare_versions(
-                    version, "ge", "0.4.0~alpha") else RAID_HELPER_DEPENDENCIES
-                self.provision(dependencies, self.graphical)
+                self.provision(package_dependencies(version), self.graphical)
                 if status == "installed" and installed == version:
                     return f"RAID helper {installed} is already installed."
                 package = build_package(source, release_version(source, "storage-manager"), Path(directory))

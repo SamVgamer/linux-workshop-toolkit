@@ -16,9 +16,9 @@ import sys
 sys.path.insert(0, "/usr/lib/super-storage")
 from backends import (
     CREATE_LEVELS, deletion_blocker, deletion_members, disk_sequence, filesystem_creation_blocker,
-    raid_candidates, raid_layouts, raid_member_identity,
+    boot_mount_path, filesystem_action, raid_candidates, raid_layouts, raid_member_identity,
     read_signatures, repair_blocker, repair_candidates, repair_identity, scan, valid_array_name,
-    sysfs_value, valid_filesystem_label, walk,
+    sysfs_value, valid_filesystem_label, volumes, walk,
 )
 
 DEVICE_FLAGS = os.O_RDONLY | os.O_CLOEXEC
@@ -240,24 +240,34 @@ def member_uuid(fd, metadata):
     return values[0].replace(":", "").lower()
 
 
-def check_array_mount_configuration(snapshot, array):
+def array_boot_mount(snapshot, array):
     roots = [device for device in walk(snapshot.devices) if device.major_minor == array.device_number]
     volume_paths = {str(Path(device.path).resolve()) for device in walk(roots)}
     result = subprocess.run(["/usr/bin/findmnt", "--fstab", "--evaluate", "--raw",
-                             "--noheadings", "--output", "SOURCE"], capture_output=True, text=True, timeout=10)
+                             "--noheadings", "--output", "SOURCE,TARGET"], capture_output=True, text=True, timeout=10)
     if result.returncode not in (0, 1) or result.stderr:
         raise ValueError("The system mount configuration could not be checked.")
-    sources = {str(Path(line.split("[", 1)[0]).resolve()) for line in result.stdout.splitlines()
-               if line.startswith("/dev/")}
-    if volume_paths & sources:
-        raise ValueError("Remove this array's persistent mount configuration before deleting it.")
+    mounts = []
+    for line in result.stdout.splitlines():
+        source, target = line.split(maxsplit=1)
+        if source.startswith("/dev/") and str(Path(source.split("[", 1)[0]).resolve()) in volume_paths:
+            mounts.append(target)
+
+    if not mounts:
+        return None
+    volume = next((volume for volume in volumes(snapshot) if volume.device.major_minor == array.device_number), None)
+    target = boot_mount_path(volume.device) if volume is not None else None
+    if target is None or mounts != [str(target)]:
+        raise ValueError("Remove the manually configured persistent mounts for this array before deleting it.")
+    return volume
 
 
 def delete(plan):
     with ExitStack() as stack:
         lock_operation(stack)
         snapshot, array, members = resolve_delete(plan)
-        check_array_mount_configuration(snapshot, array)
+        if array_boot_mount(snapshot, array) is not None and plan.get("remove_boot_mount") is not True:
+            raise ValueError("Update Super Storage to remove the boot mount as part of deletion.")
         metadata = sysfs_value(Path("/sys/dev/block") / array.device_number / "md/metadata_version")
         if metadata not in {"1.0", "1.1", "1.2"}:
             raise ValueError("Deletion supports native mdraid 1.x metadata.")
@@ -273,16 +283,28 @@ def delete(plan):
             opened.append((fd, path, number, sequence))
 
         snapshot, _, _ = resolve_delete(plan)
-        check_array_mount_configuration(snapshot, array)
+        boot_mount = array_boot_mount(snapshot, array)
+        if boot_mount is not None and plan.get("remove_boot_mount") is not True:
+            raise ValueError("Update Super Storage to remove the boot mount as part of deletion.")
         target = Path(array.uuid_alias).resolve(strict=True)
         if target != Path(array.device):
             raise ValueError("The RAID UUID no longer resolves to the selected array.")
         with os.fdopen(os.open(target, DEVICE_FLAGS | os.O_NOFOLLOW), "rb", buffering=0) as node:
             verify_block(node.fileno(), array.device_number, array.disk_sequence, array.device)
+            if boot_mount is not None:
+                filesystem_action(boot_mount, boot_mount=False)
             try:
+                if array_boot_mount(snapshot, array) is not None:
+                    raise ValueError("A persistent mount is still configured for the array.")
                 fcntl.ioctl(node.fileno(), STOP_ARRAY)
-            except OSError as error:
-                raise OSError(f"The array could not be stopped. {error.strerror}") from error
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                if boot_mount is not None:
+                    try:
+                        filesystem_action(boot_mount, boot_mount=True)
+                    except (OSError, ValueError, subprocess.SubprocessError) as restore_error:
+                        raise OSError(f"The array could not be stopped. {error} "
+                                      f"The boot mount could not be restored: {restore_error}") from error
+                raise OSError(f"The array could not be stopped. {error}") from error
 
         cleared = []
         try:

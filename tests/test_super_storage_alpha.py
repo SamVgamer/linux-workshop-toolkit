@@ -100,6 +100,22 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn(raid.uuid, str(boot_mount_path(ready.device)))
         self.assertIsNone(boot_mount_path(protected.device))
 
+    def test_array_deletion_refuses_manually_configured_mount(self):
+        helper = runpy.run_path(str(ROOT / "super-storage/raid-create"))
+        array_boot_mount = helper["array_boot_mount"]
+        disk = block_device(node("/dev/md127", "raid1", "9:127", fstype="ext4",
+                                 uuid="9c38e4e4-08da-4bb0-af9c-ded2023d93df"))
+        array = Array(disk.path, "raid1", "clean", 2, 0, ("sda", "sdb"), device_number=disk.major_minor)
+        snapshot = Snapshot((disk,), frozenset(), True, (array,), (), ())
+        managed = f"{disk.path} {boot_mount_path(disk)}\n"
+        with patch.object(subprocess, "run", return_value=Mock(
+                returncode=0, stderr="", stdout=managed + f"{disk.path} /data/manual\n")):
+            with self.assertRaisesRegex(ValueError, "manually configured"):
+                array_boot_mount(snapshot, array)
+        with patch.object(subprocess, "run", return_value=Mock(
+                returncode=0, stderr="", stdout=managed + "/dev/unrelated /data/other\n")):
+            self.assertEqual(array_boot_mount(snapshot, array).device.uuid, disk.uuid)
+
     def test_create_helper_rejects_boot_or_replaced_drives_and_whitelists_layouts(self):
         helper = runpy.run_path(str(ROOT / "super-storage/raid-create"))
         members = tuple(replace(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index}",
@@ -241,7 +257,7 @@ class DiscoveryTests(unittest.TestCase):
                 (md / key).write_text(value)
             (node_path / "slaves" / "loop0").mkdir(parents=True)
             array = block_device(node("/dev/md0", "raid1", "9:0", children=[
-                node("/dev/md0p1", "part", "259:1", mountpoints=["/mnt/test"]),
+                node("/dev/md0p1", "part", "259:1", mountpoints=["/mnt/test"], fstype="ext4", label="Fixture"),
             ]))
             (actual,) = md_arrays([array, array], root)
             self.assertEqual((actual.level, actual.expected, actual.degraded), ("raid1", 2, 1))
@@ -249,6 +265,7 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual((actual.sync_action, actual.sync_progress), ("recover", (200, 681)))
             self.assertEqual(actual.sync_eta_seconds, 121)
             self.assertTrue(actual.has_mounted_filesystem)
+            self.assertEqual(actual.detected_filesystems, ("ext4 (Fixture)",))
             for speed in ("0", "none"):
                 (md / "sync_speed").write_text(speed)
                 (unmeasured,) = md_arrays([array], root)
@@ -369,6 +386,7 @@ class StorageDashboardTests(unittest.TestCase):
                          filesystems=(FilesystemUsage("/mnt/test", 400, 500, 100),))
         snapshot = Snapshot(devices, protected, observed, (degraded,), (pool,), ())
         pending = replace(degraded, filesystems=(), has_mounted_filesystem=False,
+                          detected_filesystems=("ext4 (Workshop-test)",),
                           sync_action="idle", sync_progress=None,
                           members=("sdc", "sdd"), spares=("sdd",))
         load = Mock(return_value=replace(snapshot, arrays=(pending,)))
@@ -418,7 +436,7 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertIn("Degraded · 1 member unavailable", array_labels)
         self.assertIn("RAID1 · Auto-read-only\nAttached drives · /dev/sdc, /dev/sdd", array_labels)
         self.assertIn("Drive health · 1 of 2 drives available · 2 attached", array_labels)
-        self.assertIn("Filesystem usage · No mounted filesystem on this array", array_labels)
+        self.assertIn("Filesystem · ext4 (Workshop-test) · Unmounted", array_labels)
         md_widgets = list(widgets(stack.get_visible_child()))
         self.assertEqual([widget.get_tooltip_text() for widget in md_widgets if isinstance(widget, CapacityBar)],
                          ["Available drives 1 · Unavailable drives 1", "Rebuild pending · Spare attached"])
