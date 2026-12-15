@@ -1,5 +1,9 @@
 # Changelog
 
+## Super Storage 0.4.1-alpha (Storage Development)
+
+- Use a single `I AGREE` prompt for RAID creation, replacement and ext4 formatting.
+
 ## Super Storage 0.4.0-alpha (Storage Development)
 
 - Add a Volumes tab with filesystem inventory, usage and UDisks mount and unmount actions.

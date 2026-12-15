@@ -1,4 +1,4 @@
-"""Native read-only Super Storage dashboard."""
+"""Native Super Storage dashboard."""
 
 import os
 from pathlib import Path
@@ -59,6 +59,10 @@ def estimated_time(seconds):
         return "<1 min"
     hours, minutes = divmod((seconds + 59) // 60, 60)
     return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+
+
+def agreed(entry):
+    return entry.get_text().strip().casefold() == "i agree"
 
 
 def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_preflight,
@@ -148,6 +152,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         dialog.set_default_size(470, -1)
         dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
         accept = dialog.add_button("Add replacement", Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
         accept.add_css_class("destructive-action")
         content = dialog.get_content_area()
         content.set_spacing(8)
@@ -160,28 +165,30 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
         ])
         select.set_selected(Gtk.INVALID_LIST_POSITION)
         content.append(select)
-        phrase = Gtk.Entry(placeholder_text="Select a replacement drive")
+        phrase = Gtk.Entry(placeholder_text="Type I AGREE to confirm", sensitive=False)
         content.append(phrase)
         accept.set_sensitive(False)
 
-        def check_phrase(*_args):
-            index = select.get_selected()
-            valid = index < len(candidates)
-            phrase.set_placeholder_text(f"Type REPLACE {candidates[index].path}" if valid else "Select a replacement drive")
-            accept.set_sensitive(valid and phrase.get_text() == f"REPLACE {candidates[index].path}")
+        def check_phrase(_entry):
+            accept.set_sensitive(select.get_selected() < len(candidates) and agreed(phrase))
 
-        select.connect("notify::selected", check_phrase)
+        def selection_changed(_select, _property):
+            phrase.set_text("")
+            phrase.set_sensitive(select.get_selected() < len(candidates))
+            check_phrase(phrase)
+
+        select.connect("notify::selected", selection_changed)
         phrase.connect("changed", check_phrase)
 
         def respond(_dialog, response):
             nonlocal creating
             index = select.get_selected()
             confirmed = response == Gtk.ResponseType.ACCEPT and accept.get_sensitive() and not creating
-            confirmation = phrase.get_text()
             dialog.destroy()
             if not confirmed:
                 return
             disk = candidates[index]
+            confirmation = f"REPLACE {disk.path}"
             creating = True
             refresh.set_sensitive(False)
             stack.set_sensitive(False)
@@ -478,6 +485,7 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             dialog.set_default_size(500, -1)
             dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
             accept = dialog.add_button("Create array", Gtk.ResponseType.ACCEPT)
+            dialog.set_default_response(Gtk.ResponseType.CANCEL)
             accept.add_css_class("destructive-action")
             accept.set_sensitive(False)
             content = dialog.get_content_area()
@@ -489,20 +497,20 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
             content.append(Gtk.Label(label=f"Creating {layout} can overwrite data on these drives.\n\n{drives}",
                                      wrap=True, xalign=0))
             name = Gtk.Entry(placeholder_text="Array name", max_length=24)
-            phrase = Gtk.Entry(placeholder_text="Type CREATE followed by the array name")
+            phrase = Gtk.Entry(placeholder_text="Type I AGREE to confirm")
             content.append(name)
             content.append(phrase)
 
             def check_phrase(_entry):
-                accept.set_sensitive(valid_array_name(name.get_text())
-                                     and phrase.get_text() == f"CREATE {name.get_text()}")
+                accept.set_sensitive(valid_array_name(name.get_text()) and agreed(phrase))
 
             name.connect("changed", check_phrase)
             phrase.connect("changed", check_phrase)
 
             def respond(_dialog, response):
                 nonlocal creating
-                array_name, confirmation = name.get_text(), phrase.get_text()
+                array_name = name.get_text()
+                confirmation = f"CREATE {array_name}"
                 confirmed = response == Gtk.ResponseType.ACCEPT and accept.get_sensitive()
                 dialog.destroy()
                 if not confirmed:
@@ -665,15 +673,15 @@ def window_for(application, Gtk, Gdk, GLib, *, load=dashboard_scan, review=raid_
                               xalign=0, wrap=True))
         label = Gtk.Entry(placeholder_text="Filesystem label", max_length=16)
         body.append(label)
-        phrase = Gtk.Entry(placeholder_text=f"Type FORMAT {array.device}")
+        phrase = Gtk.Entry(placeholder_text="Type I AGREE to confirm")
         body.append(phrase)
 
         def changed(_entry):
-            accept.set_sensitive(valid_filesystem_label(label.get_text())
-                                 and phrase.get_text() == f"FORMAT {array.device}")
+            accept.set_sensitive(valid_filesystem_label(label.get_text()) and agreed(phrase))
 
         def reply(_dialog, response):
-            name, confirmation = label.get_text(), phrase.get_text()
+            name = label.get_text()
+            confirmation = f"FORMAT {array.device}"
             confirmed = response == Gtk.ResponseType.ACCEPT and accept.get_sensitive()
             dialog.destroy()
             if confirmed:

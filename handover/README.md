@@ -8,6 +8,10 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.4.1-alpha — shorter confirmations
+
+- The UI accepts `I AGREE` for RAID creation, drive replacement and ext4 creation. Changing the selected replacement clears the entry. The helper still verifies the original operation-specific confirmation and device identity.
+
 ## Super Storage 0.4.0-alpha — filesystems on mdraid
 
 - The Volumes page lists filesystem type, label, mount paths and usage. UDisks handles mounting, unmounting and UUID-based fstab entries. Boot volumes and duplicate filesystem identities are protected.

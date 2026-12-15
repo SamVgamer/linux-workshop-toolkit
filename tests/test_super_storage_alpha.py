@@ -516,6 +516,8 @@ class StorageDashboardTests(unittest.TestCase):
         entries[0].set_text("test_array")
         self.assertFalse(accept.get_sensitive())
         entries[1].set_text("CREATE test_array")
+        self.assertFalse(accept.get_sensitive())
+        entries[1].set_text("i agree")
         self.assertTrue(accept.get_sensitive())
         dialog.response(Gtk.ResponseType.CANCEL)
         create.assert_not_called()
@@ -554,6 +556,89 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertTrue(any(widget.get_text().startswith("/dev/test · ONLINE")
                             for widget in pool_page if isinstance(widget, Gtk.Label)))
         self.assertTrue(any(widget.parts == (321, 679) for widget in pool_page if isinstance(widget, CapacityBar)))
+
+
+    def test_format_and_replacement_accept_agreement_for_the_selected_device(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk, GLib, Gtk
+        from dashboard import window_for
+
+        array_node = block_device(node("/dev/md127", "raid1", "9:127", ro=False))
+        array = Array(array_node.path, "raid1", "clean", 2, 1, ("sda",),
+                      device_number=array_node.major_minor, sync_action="idle")
+        drives = tuple(block_device(node(f"/dev/sd{letter}", "disk", f"8:{index}", size=10**9))
+                       for letter, index in (("b", 16), ("c", 32)))
+        snapshot = Snapshot((array_node, *drives), frozenset(), True, (array,), (), ())
+        format_volume = Mock(return_value="Formatted")
+        repair = Mock(return_value="Replaced")
+        self.enterContext(patch("dashboard.create_filesystem", format_volume))
+        self.enterContext(patch("dashboard.filesystem_creation_blocker", return_value=None))
+        self.enterContext(patch("dashboard.helper_at_least", return_value=True))
+        self.enterContext(patch("dashboard.repair_blocker", return_value=None))
+        self.enterContext(patch("dashboard.repair_candidates", return_value=drives))
+        app = Gtk.Application()
+        app.register()
+        window = window_for(app, Gtk, Gdk, GLib, load=lambda: snapshot, repair=repair, can_repair=lambda: True)
+        self.addCleanup(window.destroy)
+
+        def widgets(parent):
+            child = parent.get_first_child()
+            while child is not None:
+                yield child
+                yield from widgets(child)
+                child = child.get_next_sibling()
+
+        def wait_until(condition):
+            context = GLib.MainContext.default()
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                while context.iteration(False):
+                    pass
+                if condition():
+                    return
+                time.sleep(0.01)
+            self.fail("The dashboard did not finish the requested operation.")
+
+        def buttons(parent, label):
+            return [widget for widget in widgets(parent)
+                    if isinstance(widget, Gtk.Button) and widget.get_label() == label]
+
+        def open_dialog(page, label, title):
+            stack.set_visible_child_name(page)
+            wait_until(lambda: buttons(stack.get_visible_child(), label))
+            buttons(stack.get_visible_child(), label)[0].emit("clicked")
+            return next(dialog for dialog in Gtk.Window.list_toplevels() if dialog.get_title() == title)
+
+        stack = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Stack))
+        dialog = open_dialog("volumes", "Create ext4 filesystem…", "Create ext4 filesystem")
+        accept = dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT)
+        label, phrase = (widget for widget in widgets(dialog) if isinstance(widget, Gtk.Entry))
+        phrase.set_text("I AGREE")
+        self.assertFalse(accept.get_sensitive())
+        label.set_text("Test")
+        self.assertTrue(accept.get_sensitive())
+        dialog.response(Gtk.ResponseType.ACCEPT)
+        refresh = buttons(window, "Refresh")[0]
+        wait_until(lambda: refresh.get_sensitive() and format_volume.called)
+        format_volume.assert_called_once_with(array, "Test", "FORMAT /dev/md127")
+
+        dialog = open_dialog("arrays", "Replace missing member…", "Replace member of /dev/md127")
+        accept = dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT)
+        select = next(widget for widget in widgets(dialog) if isinstance(widget, Gtk.DropDown))
+        phrase = next(widget for widget in widgets(dialog) if isinstance(widget, Gtk.Entry))
+        self.assertFalse(phrase.get_sensitive())
+        select.set_selected(0)
+        phrase.set_text("I AGREE")
+        self.assertTrue(accept.get_sensitive())
+        select.set_selected(1)
+        self.assertEqual(phrase.get_text(), "")
+        self.assertFalse(accept.get_sensitive())
+        phrase.set_text("I AGREE")
+        dialog.response(Gtk.ResponseType.ACCEPT)
+        wait_until(lambda: refresh.get_sensitive() and repair.called)
+        repair.assert_called_once_with(array, drives[1], "REPLACE /dev/sdc")
 
 
 class StorageLifecycleTests(unittest.TestCase):
