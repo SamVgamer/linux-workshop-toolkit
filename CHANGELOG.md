@@ -1,5 +1,10 @@
 # Changelog
 
+## Super Storage 0.3.1-alpha (Storage Development)
+
+- Make degraded mdraid arrays conspicuous and show how many RAID members are unavailable.
+- Exercise discovery and checksum verification of a disposable RAID1 with one member absent.
+
 ## Super Storage 0.3.0-alpha (Storage Development)
 
 - Add an OpenZFS dashboard for imported pool capacity, health, scrub or resilver status and member topology.

@@ -1,4 +1,4 @@
-# Super Storage 0.3.0-alpha
+# Super Storage 0.3.1-alpha
 
 Read-only GTK storage inventory for Ubuntu 24.04 and newer. Devices shows the drive model, capacity, interface and boot or in-use status when known. Expand **Device details** for identifiers, mount paths and other metadata. **Show all block devices** includes partitions, mapped devices, Snap loop mounts and RAM-backed disks. mdraid arrays and imported OpenZFS pools have their own tabs.
 
@@ -9,6 +9,8 @@ Each bar represents the total raw capacity of the selected drives. **Usable** is
 Click a layout row, then choose **Run preflight** for that layout. Super Storage checks that the drives still match the original selection and reports existing signatures. If direct access is denied, it asks the system’s UDisks service for exclusive read-only access and may show the system authentication prompt. The preflight cannot confirm that a drive is empty or safe to overwrite.
 
 ## Create a RAID0, RAID1 or RAID10 array
+
+The mdraid tab flags degraded arrays, shows the expected and available member counts, and lists the member devices still attached to the array.
 
 Selecting one of these layouts shows **Create array…**. The button is enabled after a successful preflight with the RAID helper installed.
 

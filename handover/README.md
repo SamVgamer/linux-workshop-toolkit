@@ -8,6 +8,11 @@ Updated: 2026-12-15 (AWST)
 - Ask only about genuinely unresolved design choices. Do not redo implemented work.
 - Update this handover after every meaningful development session with completed changes, tests, outstanding issues, next steps and exact refs.
 
+## Super Storage 0.3.1-alpha — degraded RAID1 reporting
+
+- Hands-on feedback showed a degraded RAID1 with two expected members and one detected. The mdraid view now displays a prominent Degraded status, available member count and separate detected-member list.
+- The disposable mirror integration reassembles read-only with one loop member detached. It verifies the same kernel degradation state and checks the payload checksum. The GTK test covers the badge and member summary. The release adds display and testing only.
+
 ## Super Storage 0.3.0-alpha — OpenZFS inventory
 
 - Hands-on testing confirmed RAID1 creation via the Manager-installed helper. GNOME Disks showed the resulting raw array. Filesystem creation is separate.

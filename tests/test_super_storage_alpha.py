@@ -282,7 +282,8 @@ class StorageDashboardTests(unittest.TestCase):
                        status=parse_pool_status("  pool: archive\n  scan: none requested\nconfig:\n"
                                                 "\tarchive ONLINE 0 0 0\n\t  /dev/test ONLINE 0 0 0\n"
                                                 "errors: No known data errors\n")["archive"])
-        snapshot = Snapshot(devices, protected, observed, (), (pool,), ())
+        degraded = Array("/dev/md127", "raid1", "read-auto", 2, 1, ("sdc",))
+        snapshot = Snapshot(devices, protected, observed, (degraded,), (pool,), ())
         load = Mock(return_value=snapshot)
         app = Gtk.Application()
         app.register()
@@ -325,6 +326,11 @@ class StorageDashboardTests(unittest.TestCase):
         self.assertEqual(names(), ["Boot NVMe", "/dev/sda", "/dev/sdb"])
         stack = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Stack))
         stack.set_visible_child_name("arrays")
+        array_labels = [widget.get_text() for widget in widgets(stack.get_visible_child())
+                        if isinstance(widget, Gtk.Label)]
+        self.assertIn("Degraded · 1 member unavailable", array_labels)
+        self.assertIn("RAID1 · Auto-read-only · 1 of 2 members available\nDetected members · /dev/sdc",
+                      array_labels)
         planner = next(widget for widget in widgets(window) if isinstance(widget, Gtk.Expander)
                        and widget.get_label() == "Plan a RAID layout")
         planner.set_expanded(True)

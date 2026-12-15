@@ -104,11 +104,14 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
         stack.add_titled(page, key, title)
         lists[key] = rows
 
-    def row(key, title, detail="", indent=0, *, extra=""):
+    def row(key, title, detail="", indent=0, *, extra="", warning=""):
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin_top=8,
                           margin_bottom=8, margin_start=12 + min(indent, 12) * 18, margin_end=12)
         heading = Gtk.Label(label=title, xalign=0, wrap=True, selectable=True, css_classes=["heading"])
         content.append(heading)
+        if warning:
+            content.append(Gtk.Label(label=warning, xalign=0, wrap=True,
+                                     css_classes=["heading", "warning"]))
         if detail:
             content.append(Gtk.Label(label=detail, xalign=0, wrap=True, selectable=True,
                                      css_classes=["dim-label"]))
@@ -458,10 +461,21 @@ def window_for(application, Gtk, Gdk, GLib, *, load=scan, review=raid_preflight,
         pool_count = "OpenZFS inventory unavailable" if snapshot.pool_message else f"{len(snapshot.pools)} imported ZFS pools"
         summary.set_text(f"{len(disks)} {disk_label} · {raw} raw · {len(snapshot.arrays)} mdraid arrays · {pool_count}")
         for array in snapshot.arrays:
-            missing = f"{array.degraded} degraded" if array.degraded is not None else "Degradation unknown"
-            members = f"{array.expected} expected devices" if array.expected is not None else "Expected device count unknown"
-            details = [array.level or "Unknown RAID level", array.state or "Unknown state", members, missing]
-            row("arrays", array.device, " · ".join(details) + ("\n" + ", ".join(array.members) if array.members else ""))
+            warning = ""
+            if array.degraded:
+                member_label = "member" if array.degraded == 1 else "members"
+                warning = f"Degraded · {array.degraded} {member_label} unavailable"
+            state = {"read-auto": "Auto-read-only", "readonly": "Read-only"}.get(
+                array.state, array.state or "Unknown state")
+            if array.expected is None:
+                members = "Expected member count unknown"
+            elif array.degraded is None or array.degraded > array.expected:
+                members = f"{array.expected} expected · Availability unknown"
+            else:
+                members = f"{array.expected - array.degraded} of {array.expected} members available"
+            details = [array.level.upper() if array.level else "Unknown RAID level", state, members]
+            devices = "\nDetected members · " + ", ".join(f"/dev/{name}" for name in array.members) if array.members else ""
+            row("arrays", array.device, " · ".join(details) + devices, warning=warning)
         if not snapshot.arrays:
             row("arrays", "No kernel mdraid arrays detected")
         refresh_planner(snapshot)
