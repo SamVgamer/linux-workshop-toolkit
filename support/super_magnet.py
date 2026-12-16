@@ -216,6 +216,8 @@ def create_app(path=None, *, non_unique=False):
             self.auto_add_paste.set_active(load_auto_add(preferences))
             self.auto_add_paste.connect("toggled", self.save_paste_preference)
             self.entry.get_buffer().connect("paste-done", self.paste_done)
+            self.entry.get_buffer().connect_after("insert-text", self.bulk_insert_done)
+            self.bulk_add_pending = False
             paste_row.append(self.auto_add_paste)
             box.append(paste_row)
             box.append(entry_scroll)
@@ -244,10 +246,13 @@ def create_app(path=None, *, non_unique=False):
             box.append(self.status)
             # The TextView has its own built-in drop controller. Handle browser
             # drags on the window's capture phase before it inserts raw text.
-            drop = Gtk.DropTargetAsync.new(Gdk.ContentFormats.new(list(DROP_MIMES)), Gdk.DragAction.COPY)
-            drop.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-            drop.connect("drop", self.read_drop)
-            win.add_controller(drop)
+            def attach_drop(widget):
+                target = Gtk.DropTargetAsync.new(Gdk.ContentFormats.new(list(DROP_MIMES)), Gdk.DragAction.COPY)
+                target.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+                target.connect("drop", self.read_drop)
+                widget.add_controller(target)
+            attach_drop(win)
+            attach_drop(self.entry)
             try:
                 private_collection_dir(path)
                 self.links = load(path)
@@ -439,6 +444,22 @@ def create_app(path=None, *, non_unique=False):
             else:
                 self.status.set_text("Dropped text ready. Choose Add pasted links to collect it.")
             return True
+        def bulk_insert_done(self, _buffer, _location, text, _length):
+            # GtkTextView's own drag implementation can insert a whole URI
+            # without emitting paste-done. A normal single keystroke must not
+            # trigger collection of a partially typed magnet.
+            if not self.auto_add_paste.get_active() or len(text) < 2 or self.bulk_add_pending:
+                return
+            self.bulk_add_pending = True
+            generation = self.generation
+            def collect_after_insert():
+                self.bulk_add_pending = False
+                if generation == self.generation and self.auto_add_paste.get_active():
+                    buf = self.entry.get_buffer()
+                    if buf.get_char_count():
+                        self.add_entry()
+                return False
+            GLib.idle_add(collect_after_insert)
         def paste_done(self, *_):
             if self.auto_add_paste.get_active():
                 self.add_entry()

@@ -259,6 +259,12 @@ class MagnetGtkTests(unittest.TestCase):
             self.assertTrue(app.handle_drop(drop_link2))
             self.assertIn(drop_link2, load(path))
             self.assertEqual(app.entry.get_buffer().get_char_count(), 0)
+            # Exercise GTK's native text insertion fallback independently of
+            # our explicit DropTargetAsync and paste-done handlers.
+            native = "magnet:?xt=urn:btih:" + "6"*40 + "&dn=Native"
+            app.entry.get_buffer().insert_at_cursor(native)
+            spin_until(lambda: native in load(path))
+            self.assertEqual(app.entry.get_buffer().get_char_count(), 0)
             window.close()
 
     @unittest.skipUnless(shutil.which("xdotool") and os.environ.get("GDK_BACKEND") == "x11", "requires xdotool X11 drag")
@@ -278,6 +284,9 @@ class MagnetGtkTests(unittest.TestCase):
             source.set_child(label)
             link = "magnet:?xt=urn:btih:" + "5"*40 + "&dn=full-uri"
             drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
+            events = []
+            drag.connect("drag-begin", lambda *_: events.append("begin"))
+            drag.connect("drag-end", lambda *_: events.append("end"))
             drag.set_content(Gdk.ContentProvider.new_for_bytes("text/uri-list", GLib.Bytes.new((link+"\r\n").encode())))
             label.add_controller(drag)
             source.present()
@@ -297,6 +306,12 @@ class MagnetGtkTests(unittest.TestCase):
                 target_id, source_id = xid("^Super Magnet$"), xid("^LWT Magnet drag source$")
                 subprocess.run(["xdotool","windowmove",target_id,"400","40"],check=True)
                 subprocess.run(["xdotool","windowmove",source_id,"20","40"],check=True)
+                # Let both geometry moves reach the X server and GTK.
+                loop = GLib.MainContext.default()
+                deadline = time.monotonic() + .35
+                while time.monotonic() < deadline:
+                    while loop.pending(): loop.iteration(False)
+                    time.sleep(.01)
                 app.auto_add_paste.set_active(True)
                 ok, bounds = app.entry.compute_bounds(window)
                 self.assertTrue(ok)
@@ -304,8 +319,12 @@ class MagnetGtkTests(unittest.TestCase):
                 # Two motions begin the drag, then the drop lands directly inside the TextView.
                 process = subprocess.Popen(["xdotool","mousemove","--window",source_id,"70","60","mousedown","1","sleep","0.15",
                    "mousemove","--window",source_id,"110","80","sleep","0.25","mousemove","--window",target_id,x,y,
-                   "sleep","0.5","mouseup","1"])
-                spin_until(lambda: link in load(path) and process.poll() is not None)
+                   "sleep","0.3","mousemove","--window",target_id,str(int(x)+10),str(int(y)+10),"sleep","0.3","mouseup","1"])
+                try:
+                    spin_until(lambda: link in load(path) and process.poll() is not None)
+                except AssertionError as exc:
+                    diagnostics = [subprocess.run(["xdotool","getwindowgeometry",id],capture_output=True,text=True).stdout for id in (source_id,target_id)]
+                    self.fail(f"{exc}; drag events={events}; target={x},{y}; geometry={diagnostics}; status={app.status.get_text()}; editor chars={app.entry.get_buffer().get_char_count()}")
                 self.assertEqual(process.returncode,0)
                 self.assertEqual(app.entry.get_buffer().get_char_count(), 0)
             finally:
