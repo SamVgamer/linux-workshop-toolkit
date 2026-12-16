@@ -17,10 +17,10 @@ MAX_MESSAGE = 65536
 BROWSERS = {"Google Chrome": "google-chrome", "Chromium": "chromium", "Brave": "BraveSoftware/Brave-Browser", "Microsoft Edge": "microsoft-edge"}
 
 MANIFEST = {
-    "manifest_version": 3, "name": "Super Magnet", "version": "1.5.1",
+    "manifest_version": 3, "name": "Super Magnet", "version": "1.5.2",
     "description": "Send a hovered magnet link to Super Magnet without copying it.",
     "key": PUBLIC_KEY,
-    "permissions": ["activeTab", "scripting", "nativeMessaging", "storage"],
+    "permissions": ["activeTab", "scripting", "nativeMessaging", "storage", "contextMenus"],
     "optional_host_permissions": ["http://*/*", "https://*/*"],
     "background": {"service_worker": "background.js"},
     "action": {"default_popup": "popup.html", "default_title": "Super Magnet"},
@@ -42,7 +42,7 @@ async function capture(link, tabId) {
   try {
     if (!link || !/^magnet:\?/i.test(link)) result = {status: 'invalid'};
     else result = await chrome.runtime.sendNativeMessage('io.github.samvgamer.super_magnet', {link});
-  } catch (_) { result = {status: 'error'}; }
+  } catch (error) { result = {status: 'error', detail: String(error?.message || error)}; }
   const status = result?.status || 'error';
   const label = {added:'Added to Super Magnet', duplicate:'Already collected', invalid:'No valid magnet link', error:'Super Magnet connection unavailable'}[status] || 'Capture failed';
   if (Number.isInteger(tabId)) {
@@ -50,8 +50,16 @@ async function capture(link, tabId) {
     await chrome.action.setBadgeBackgroundColor({tabId,color:status==='added'?'#25816d':status==='duplicate'?'#617899':'#ac5f41'}).catch(()=>{});
     await chrome.action.setTitle({tabId,title: label}).catch(()=>{});
   }
-  return {status};
+  const detail = result?.detail || label;
+  await chrome.storage.local.set({lastCapture:{status,detail}}).catch(()=>{});
+  return {status,detail};
 }
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => chrome.contextMenus.create({id:'capture-link',title:'Add link to Super Magnet',contexts:['link']}));
+});
+chrome.contextMenus.onClicked.addListener((info,tab) => {
+  if (info.menuItemId === 'capture-link') return capture(info.linkUrl,tab?.id);
+});
 chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command !== 'capture-hovered' || !tab?.id) return;
   try {
@@ -66,7 +74,10 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       const url = new URL(sender.url);
       const pattern = url.protocol+'//'+url.hostname+'/*';
       const {enabledSites} = await chrome.storage.local.get({enabledSites:{}});
-      if (!enabledSites[pattern] || !await chrome.permissions.contains({origins:[pattern]})) return {status:'invalid'};
+      if (!enabledSites[pattern] || !await chrome.permissions.contains({origins:[pattern]})) {
+        await chrome.storage.local.set({lastCapture:{status:'invalid',detail:'Mouse capture is not enabled on this site.'}});
+        return {status:'invalid'};
+      }
       return await capture(message.link, sender.tab.id);
     } catch (_) { return {status:'error'}; }
   })().then(respond, () => respond({status:'error'}));
@@ -103,7 +114,9 @@ CONTENT = r"""
     const link = magnetAt(event);
     if (!link) return;
     pressed = {button, link}; suppress(event);
-    chrome.runtime.sendMessage({type:'capture', link}).catch(()=>{});
+    chrome.runtime.sendMessage({type:'capture', link}).catch(error=>{
+      chrome.storage.local.set({lastCapture:{status:'error',detail:String(error?.message || error)}}).catch(()=>{});
+    });
   }, true);
   for (const type of ['mousedown','mouseup','pointerup','auxclick','click']) window.addEventListener(type,release,true);
 })();
@@ -114,14 +127,16 @@ POPUP_HTML = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Supe
 <h2>Super Magnet</h2><label for="mouse">Mouse capture button</label>
 <select id="mouse"><option value="-1">Disabled</option><option value="1">Middle / wheel click</option><option value="3">Mouse button 4 (Back)</option><option value="4">Mouse button 5 (Forward)</option></select>
 <button id="enable">Enable mouse capture on this site</button><button id="disable">Disable on this site</button>
-<button id="keys">Change keyboard shortcut</button>
+<button id="keys">Change keyboard shortcut</button><button id="test">Test Super Magnet connection</button><p id="connection" role="status"></p><p id="last" role="status"></p>
 <p>Hover over a magnet link and press the chosen button. Only enabled sites receive mouse events; keyboard capture works on demand.</p><p id="status" role="status"></p><script src="popup.js"></script></html>"""
 
 POPUP_JS = r"""
 const el = id => document.getElementById(id);
 let tab, pattern, scriptId;
 async function init() {
-  el('mouse').value = String((await chrome.storage.local.get({mouseButton:-1})).mouseButton);
+  const settings = await chrome.storage.local.get({mouseButton:-1,lastCapture:null});
+  el('mouse').value = String(settings.mouseButton);
+  if(settings.lastCapture) el('last').textContent='Last capture: '+settings.lastCapture.detail;
   [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   try {
     const url = new URL(tab.url);
@@ -130,7 +145,7 @@ async function init() {
     const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pattern)));
     scriptId = 'site-'+Array.from(bytes).map(b=>b.toString(16).padStart(2,'0')).join('');
     const scripts = await chrome.scripting.getRegisteredContentScripts({ids:[scriptId]});
-    el('status').textContent = scripts.length ? 'Mouse capture enabled on this site.' : 'Mouse capture off on this site.';
+    el('status').textContent = scripts.length ? (settings.mouseButton < 0 ? 'Site enabled; choose a mouse button above.' : 'Mouse capture enabled on this site.') : 'Mouse capture off on this site.';
   } catch (_) {
     el('enable').disabled = true; el('disable').disabled = true;
     el('status').textContent = 'Open a normal website to enable mouse capture.';
@@ -139,7 +154,8 @@ async function init() {
 el('mouse').onchange = () => chrome.storage.local.set({mouseButton:Number(el('mouse').value)});
 el('enable').onclick = async () => {
   try {
-    if (!pattern || !await chrome.permissions.request({origins:[pattern]})) return;
+    if (Number(el('mouse').value) < 0) { el('status').textContent = 'Select a mouse button first.'; return; }
+    if (!pattern || !await chrome.permissions.request({origins:[pattern]})) { el('status').textContent = 'Site access not granted.'; return; }
     const scripts = await chrome.scripting.getRegisteredContentScripts({ids:[scriptId]});
     if (!scripts.length) await chrome.scripting.registerContentScripts([{id:scriptId,matches:[pattern],js:['mouse.js'],runAt:'document_start',persistAcrossSessions:true}]);
     const {enabledSites} = await chrome.storage.local.get({enabledSites:{}});
@@ -147,7 +163,7 @@ el('enable').onclick = async () => {
     await chrome.storage.local.set({enabledSites});
     await chrome.scripting.executeScript({target:{tabId:tab.id},files:['mouse.js']});
     el('status').textContent = 'Mouse capture enabled on this site.';
-  } catch (_) { el('status').textContent = 'Could not enable this site.'; }
+  } catch (error) { el('status').textContent = 'Could not enable this site: '+String(error?.message || error); }
 };
 el('disable').onclick = async () => {
   try {
@@ -158,9 +174,18 @@ el('disable').onclick = async () => {
     if (scripts.length) await chrome.scripting.unregisterContentScripts({ids:[scriptId]});
     await chrome.permissions.remove({origins:[pattern]});
     el('status').textContent = 'Mouse capture disabled on this site.';
-  } catch (_) { el('status').textContent = 'Could not disable this site.'; }
+  } catch (error) { el('status').textContent = 'Could not disable this site: '+String(error?.message || error); }
 };
 el('keys').onclick = () => chrome.tabs.create({url:'chrome://extensions/shortcuts'});
+el('test').onclick = async () => {
+  el('connection').textContent = 'Testing…';
+  try {
+    const result = await chrome.runtime.sendNativeMessage('io.github.samvgamer.super_magnet',{ping:true});
+    if(result?.status==='ready') el('connection').textContent = 'Connected to Super Magnet.';
+    else if(result?.status==='invalid') el('connection').textContent = 'Connected, but the desktop app is older. Update Super Magnet.';
+    else el('connection').textContent = 'Unexpected host response. Prepare the extension again.';
+  } catch(error) { el('connection').textContent = String(error?.message || error); }
+};
 init();
 """
 
@@ -257,7 +282,9 @@ def native_message(source, output, callback):
         if not 0 < size <= MAX_MESSAGE:
             raise ValueError("Invalid native message size")
         request = json.loads(read_exact(size).decode("utf-8"))
-        if isinstance(request, dict) and set(request) == {"link"} and isinstance(request["link"], str):
+        if request == {"ping": True}:
+            response = {"status": "ready"}
+        elif isinstance(request, dict) and set(request) == {"link"} and isinstance(request["link"], str):
             response = {"status": callback(request["link"])}
         else:
             response = {"status": "invalid"}

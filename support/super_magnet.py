@@ -106,18 +106,33 @@ def collection_path():
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home()/".local/state") / "linux-workshop-toolkit/super-magnet/links.json"
 
 
-def save(path, links):
+def save_json(path, value):
     private_collection_dir(path)
     fd, name = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
-            json.dump(links, out)
+            json.dump(value, out)
             out.flush()
             os.fsync(out.fileno())
         os.replace(name, path)
     finally:
         if os.path.exists(name):
             os.unlink(name)
+
+def save(path, links):
+    save_json(path, links)
+
+
+def load_auto_add(path):
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > 4096:
+            return False
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return isinstance(value, dict) and value.get("auto_add_pasted") is True
+    except (OSError, ValueError):
+        return False
+
 
 def create_app(path=None, *, non_unique=False):
     import gi
@@ -126,6 +141,7 @@ def create_app(path=None, *, non_unique=False):
     from gi.repository import Gtk, Gdk, Gio
     if path is None:
         path = collection_path()
+    preferences = path.parent / "preferences.json"
     class App(Gtk.Application):
         def __init__(self):
             super().__init__(application_id="io.github.samvgamer.SuperMagnet",
@@ -163,7 +179,14 @@ def create_app(path=None, *, non_unique=False):
             self.monitor.connect("toggled", self.toggle)
             self.entry = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
             entry_scroll = Gtk.ScrolledWindow(min_content_height=85, child=self.entry)
-            box.append(Gtk.Label(label="Paste magnet links", xalign=0))
+            paste_row = Gtk.Box(spacing=12)
+            paste_row.append(Gtk.Label(label="Paste magnet links", xalign=0, hexpand=True))
+            self.auto_add_paste = Gtk.CheckButton(label="Automatically add pasted links")
+            self.auto_add_paste.set_active(load_auto_add(preferences))
+            self.auto_add_paste.connect("toggled", self.save_paste_preference)
+            self.entry.get_buffer().connect("paste-done", self.paste_done)
+            paste_row.append(self.auto_add_paste)
+            box.append(paste_row)
             box.append(entry_scroll)
             def button(label, fn, parent):
                 b = Gtk.Button(label=label)
@@ -320,9 +343,22 @@ def create_app(path=None, *, non_unique=False):
             elif not added and not duplicates:
                 self.status.set_text(f"{len(self.links)} links · No valid magnets found")
             return True
+        def save_paste_preference(self, button):
+            try:
+                save_json(preferences, {"auto_add_pasted": button.get_active()})
+            except (OSError, ValueError) as exc:
+                self.status.set_text("Could not save preference: " + str(exc))
+        def paste_done(self, *_):
+            if self.auto_add_paste.get_active():
+                self.add_entry()
         def add_entry(self):
             buf = self.entry.get_buffer()
-            if self.add(buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True)):
+            text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True)
+            links, _ = collect([], text)
+            if not links:
+                self.status.set_text("No valid magnet links found. The pasted text was retained.")
+                return
+            if self.add(text):
                 buf.set_text("")
         def copy_all(self):
             self.reload_external()

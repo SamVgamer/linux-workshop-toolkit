@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
-from super_magnet import collect, identity, save, load, create_app, capture_link, mutate
+from super_magnet import collect, identity, save, load, create_app, capture_link, mutate, load_auto_add, save_json
 import magnet_browser
 
 class MagnetTests(unittest.TestCase):
@@ -76,6 +76,7 @@ class MagnetTests(unittest.TestCase):
             self.assertEqual(send({"link":links[0]}), {"status":"added"})
             self.assertEqual(send({"link":links[0]}), {"status":"duplicate"})
             self.assertEqual(send({"link":"bad"}), {"status":"invalid"})
+            self.assertEqual(send({"ping":True}), {"status":"ready"})
             self.assertEqual(send({"link":links[0],"command":"invalid"}), {"status":"invalid"})
             output = io.BytesIO()
             magnet_browser.native_message(io.BytesIO(struct.pack("=I", 2**30)), output, lambda _: self.fail("oversized message accepted"))
@@ -126,6 +127,16 @@ class MagnetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 magnet_browser.disconnect("Google Chrome", root=root, manifest_path=manifest)
             self.assertEqual(manifest.read_text(), '{"foreign":true}')
+
+    def test_paste_preference_defaults_and_persists(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"state/preferences.json"
+            self.assertFalse(load_auto_add(path))
+            save_json(path, {"auto_add_pasted":True})
+            self.assertTrue(load_auto_add(path))
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            save_json(path, {"auto_add_pasted":False})
+            self.assertFalse(load_auto_add(path))
 
     def test_unsafe_state_file(self):
         with tempfile.TemporaryDirectory() as d:
@@ -213,6 +224,20 @@ class MagnetGtkTests(unittest.TestCase):
             fake.callbacks[-1](fake, "magnet:?xt=urn:btih:" + "1"*40)
             self.assertEqual(len(load(path)), 6)
             app.clip = real_clip
+            self.assertFalse(app.auto_add_paste.get_active())
+            app.auto_add_paste.set_active(True)
+            self.assertTrue(load_auto_add(path.parent/"preferences.json"))
+            target = "magnet:?xt=urn:btih:" + "2"*40 + "&dn=full-name"
+            app.clip.set(target)
+            app.entry.emit("paste-clipboard")
+            spin_until(lambda: target in load(path))
+            self.assertEqual(app.entry.get_buffer().get_char_count(), 0)
+            app.clip.set("not a magnet")
+            app.entry.emit("paste-clipboard")
+            spin_until(lambda: app.entry.get_buffer().get_char_count() > 0)
+            self.assertNotIn("not a magnet", load(path))
+            app.auto_add_paste.set_active(False)
+            self.assertFalse(load_auto_add(path.parent/"preferences.json"))
             window.close()
 
 

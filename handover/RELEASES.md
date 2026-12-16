@@ -4,6 +4,10 @@ Updated: 2026-12-16
 
 Public technical planning only. This register records agreed scope separately from implementation and validation. It is not a promise of release dates.
 
+## v1.5.2-alpha — Super Magnet feedback
+
+Remembered auto-add paste toggle; native messaging connection test, visible browser errors and explicit link context menu fallback to diagnose user-reported capture failure. Ordinary Wayland background clipboard use remains compositor-limited; confirm real user browser/session and errors before claiming the original failure resolved.
+
 ## v1.5.1-alpha — Super Magnet follow-up
 
 Approved user feedback: match existing app icon style, eliminate clipboard callback cancellation race, and allow direct hovered-link collection from an assigned mouse button without touching the normal clipboard. Optional Chromium extension with explicit per-site grants, keyboard alternative, private local native messaging and concurrent state updates. Native browser/hardware behavior requires hands-on validation; no store publication or Firefox in this checkpoint.

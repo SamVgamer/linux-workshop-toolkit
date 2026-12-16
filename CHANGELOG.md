@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.5.1-alpha (development candidate)
+## 1.5.2-alpha (development candidate)
+
+- Remember the optional Automatically add pasted links setting; collect only on completed paste and preserve invalid input for editing.
+- Add browser-native host diagnostic ping, capture errors/status in the extension popup and direct browser link context menu fallback.
+- These diagnostics do not remove GNOME Wayland's restrictions on ordinary unfocused clipboard monitoring.
+
+## 1.5.1-alpha (development)
 
 - Restyle the Super Magnet icon to match the suite's layered accent tiles.
 - Do not discard in-flight clipboard reads when another clipboard change arrives.

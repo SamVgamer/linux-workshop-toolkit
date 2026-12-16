@@ -2,6 +2,10 @@
 
 Updated: 2026-12-16 (AWST)
 
+## Super Magnet v1.5.2-alpha — paste and browser diagnostics candidate
+
+User reports normal clipboard monitor only works when the app has focus and extension does not work on their setup; actual browser, OS session, extension permission and native host failure details are still being investigated. No claim that Wayland's clipboard access restriction is solved. Added remembered opt-in auto-add on completed GtkTextBuffer paste, retaining invalid text; browser popup Test connection, last capture status/error, and direct context-menu fallback with no persistent site grant. Do not assume these diagnostics solve the reported failure until user confirms. User must Prepare extension again and reload extension and target page. Local tests passed; full CI required before publication.
+
 ## Super Magnet v1.5.1-alpha — published Development
 
 User clarified the desired shortcut: hover over a magnet hyperlink and press an assigned mouse button to collect it directly, without right-click, Copy Link or clipboard monitoring. New cohesive SVG icon, clipboard callback race fix, optional unpacked Chromium extension, per-site mouse grants, middle/back/forward selector, configurable keyboard alternative, native host with exact allow-listed origin, mutex-protected persistent data shared with the desktop app and live reload. No browser access until voluntary setup; no general browsing collection. Local script, protocol and concurrency tests passed (10 tests plus 15 Manager tests; GTK/Storage skipped locally). Initial CI exposed own-clipboard recapture after rapid reads and the fix preserves nonmatching external callbacks. Full [GitHub Actions run](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49796335814) passed all four jobs, including real Chromium middle-click-to-native-host collection and GTK clipboard/live refresh. Promoted exact tested commit f097ecda00cebe667d29d7341c932fb4f63308f6 to alpha. Side buttons passed synthetic event tests; physical mouse/GNOME and browser packaging variants remain hands-on tests. Browser-delivered button events only; hardware remapping to keyboard shortcut is an alternative. Browser setup/removal is explicit and independent of Manager uninstall. No changes to stable or Storage streams.
@@ -231,6 +235,7 @@ Standalone GTK4 magnet collector with Manager package, launcher, icon, opt-in mo
 - Preview displays up to 200 matching files before conflict renaming; full totals are shown.
 - Package-managed installation (.deb) is on hold indefinitely; current installer is per-user.
 - See RELEASES.md for current approved and proposed scope. Do not invent commitments.
+
 
 
 

@@ -48,6 +48,8 @@ print(b.EXTENSION_ID)
   });
   let worker=browser.serviceWorkers().find(w=>w.url().includes(extensionId));
   if(!worker) worker=await browser.waitForEvent('serviceworker',{predicate:w=>w.url().includes(extensionId),timeout:15000});
+  assert.deepEqual(await worker.evaluate(async () =>
+    await chrome.runtime.sendNativeMessage('io.github.samvgamer.super_magnet',{ping:true})),{status:'ready'});
   await worker.evaluate(async ({pattern})=>{
     await chrome.storage.local.set({mouseButton:1,enabledSites:{[pattern]:true}});
     await chrome.scripting.registerContentScripts([{id:'fixture',matches:[pattern],js:['mouse.js'],runAt:'document_start'}]);

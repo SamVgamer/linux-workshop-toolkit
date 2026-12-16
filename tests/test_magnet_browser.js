@@ -45,14 +45,15 @@ async function main() {
   assert(!fire('pointerdown',4,magnet));
   assert.equal(sent.length,3);
   // Worker verifies site permissions before forwarding a mouse event to native host.
-  let message, command, native = [], permitted=true, siteEnabled=true;
+  let message, command, menu, native = [], permitted=true, siteEnabled=true;
   const action={setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}};
   const ctx2={URL, chrome:{
-    storage:{local:{get:async()=>({enabledSites:{[pattern]:siteEnabled}})}},
+    storage:{local:{get:async()=>({enabledSites:{[pattern]:siteEnabled}}),set:async()=>{}}},
+    contextMenus:{create:()=>{},removeAll:cb=>cb(),onClicked:{addListener:fn=>{menu=fn;}}},
     permissions:{contains:async()=>permitted}, action,
     scripting:{executeScript:async()=>[{result:magnet}]},
     commands:{onCommand:{addListener:fn=>{command=fn;}}},
-    runtime:{sendNativeMessage:async(host, request)=>{native.push([host,request.link]);return {status:'added'};},
+    runtime:{onInstalled:{addListener:()=>{}},sendNativeMessage:async(host, request)=>{native.push([host,request.link]);return {status:'added'};},
       onMessage:{addListener:fn=>{message=fn;}}}
   }};
   vm.runInNewContext(fs.readFileSync(folder+'/background.js','utf8'),ctx2);
@@ -63,7 +64,8 @@ async function main() {
   permitted=true; siteEnabled=false;
   assert.equal((await request()).status,'invalid');
   await command('capture-hovered',{id:1});
-  assert.equal(native.length,2);
+  await menu({menuItemId:'capture-link',linkUrl:magnet},{id:1});
+  assert.equal(native.length,3);
   assert.equal(native[0][1],magnet);
   console.log('Mouse assignment, exact URI, permission gates and keyboard dispatch passed.');
 }
