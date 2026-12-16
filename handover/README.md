@@ -2,6 +2,10 @@
 
 Updated: 2026-12-16 (AWST)
 
+## Super Magnet v1.5.3-alpha — drag/drop candidate
+
+User reports auto-add does not trigger when a link is dragged into the paste editor. GtkTextView native drag handling does not emit paste-done, so an explicit capture-phase asynchronous drop controller handles browser MIME formats and routes text through the same remembered toggle. Stages when disabled; invalid text remains. Parser and local tests passed; GTK pointer-drag test added to hosted CI. Browser shortcut and unfocused clipboard diagnosis from previous versions remain outstanding; do not claim resolved. No stable/Storage changes.
+
 ## Super Magnet v1.5.2-alpha — published Development
 
 User reports normal clipboard monitor only works when the app has focus and extension does not work on their setup; actual browser, OS session, extension permission and native host failure details are still being investigated. No claim that Wayland's clipboard access restriction is solved. Added remembered opt-in auto-add on completed GtkTextBuffer paste, retaining invalid text; browser popup Test connection, last capture status/error, and direct context-menu fallback with no persistent site grant. Do not assume these diagnostics solve the reported failure until user confirms. User must Prepare extension again and reload extension and target page. 11 local collector/diagnostic tests and 15 local Manager tests passed. [Full CI run](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49798467998) passed all four jobs, including GTK completed paste and Chromium native connection ping. Exact validated commit b46f54f27c825c533b4981027d77084ad1c0ffc3 promoted to alpha. Next: ask for the real browser's connection test result and XDG_SESSION_TYPE; no claim that user-specific browser failure is fixed.
@@ -235,6 +239,7 @@ Standalone GTK4 magnet collector with Manager package, launcher, icon, opt-in mo
 - Preview displays up to 200 matching files before conflict renaming; full totals are shown.
 - Package-managed installation (.deb) is on hold indefinitely; current installer is per-user.
 - See RELEASES.md for current approved and proposed scope. Do not invent commitments.
+
 
 
 

@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
-from super_magnet import collect, identity, save, load, create_app, capture_link, mutate, load_auto_add, save_json
+from super_magnet import collect, identity, save, load, create_app, capture_link, mutate, load_auto_add, save_json, decode_drop
 import magnet_browser
 
 class MagnetTests(unittest.TestCase):
@@ -128,6 +128,16 @@ class MagnetTests(unittest.TestCase):
                 magnet_browser.disconnect("Google Chrome", root=root, manifest_path=manifest)
             self.assertEqual(manifest.read_text(), '{"foreign":true}')
 
+    def test_browser_drag_formats(self):
+        link = "magnet:?xt=urn:btih:" + "a"*40 + "&dn=Sample"
+        other = "magnet:?xt=urn:btih:" + "b"*40
+        self.assertEqual(decode_drop(("# browser\r\n" + link + "\r\n" + other + "\r\n").encode(), "text/uri-list"), link+"\n"+other)
+        self.assertEqual(decode_drop((link+"\nDisplay name").encode("utf-16-le"), "text/x-moz-url"), link)
+        self.assertEqual(decode_drop(link.encode(), "text/plain;charset=utf-8"), link)
+        html = '<a href="'+link.replace("&","&amp;")+'">Sample</a><a href="https://example.test">Other</a>'
+        self.assertEqual(decode_drop(html.encode(), "text/html"), link)
+        self.assertEqual(decode_drop(b"<p>not a link</p>","text/html"), "")
+
     def test_paste_preference_defaults_and_persists(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)/"state/preferences.json"
@@ -238,7 +248,69 @@ class MagnetGtkTests(unittest.TestCase):
             self.assertNotIn("not a magnet", load(path))
             app.auto_add_paste.set_active(False)
             self.assertFalse(load_auto_add(path.parent/"preferences.json"))
+            app.entry.get_buffer().set_text("")
+            drop_link = "magnet:?xt=urn:btih:" + "3"*40
+            self.assertTrue(app.handle_drop(drop_link))
+            self.assertNotIn(drop_link, load(path))
+            app.add_entry()
+            self.assertIn(drop_link, load(path))
+            app.auto_add_paste.set_active(True)
+            drop_link2 = "magnet:?xt=urn:btih:" + "4"*40
+            self.assertTrue(app.handle_drop(drop_link2))
+            self.assertIn(drop_link2, load(path))
+            self.assertEqual(app.entry.get_buffer().get_char_count(), 0)
             window.close()
+
+    @unittest.skipUnless(shutil.which("xdotool") and os.environ.get("GDK_BACKEND") == "x11", "requires xdotool X11 drag")
+    def test_real_uri_drop_into_editor(self):
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gtk, Gdk, GLib
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"state/links.json"
+            app = create_app(path, non_unique=True)
+            self.assertTrue(app.register(None))
+            app.activate()
+            window = app.get_active_window()
+            source = Gtk.Window(title="LWT Magnet drag source", default_width=230, default_height=150)
+            label = Gtk.Label(label="Drag magnet")
+            source.set_child(label)
+            link = "magnet:?xt=urn:btih:" + "5"*40 + "&dn=full-uri"
+            drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
+            drag.set_content(Gdk.ContentProvider.new_for_bytes("text/uri-list", GLib.Bytes.new((link+"\r\n").encode())))
+            label.add_controller(drag)
+            source.present()
+            def spin_until(predicate, timeout=5):
+                loop = GLib.MainContext.default()
+                end = time.monotonic() + timeout
+                while not predicate():
+                    self.assertLess(time.monotonic(), end, "Timed out waiting for GTK drop")
+                    while loop.pending():
+                        loop.iteration(False)
+                    time.sleep(.01)
+            def xid(title):
+                result = subprocess.run(["xdotool","search","--onlyvisible","--name",title],capture_output=True,text=True)
+                return result.stdout.strip().splitlines()[-1] if result.returncode == 0 and result.stdout.strip() else None
+            try:
+                spin_until(lambda: xid("^Super Magnet$") and xid("^LWT Magnet drag source$"))
+                target_id, source_id = xid("^Super Magnet$"), xid("^LWT Magnet drag source$")
+                subprocess.run(["xdotool","windowmove",target_id,"400","40"],check=True)
+                subprocess.run(["xdotool","windowmove",source_id,"20","40"],check=True)
+                app.auto_add_paste.set_active(True)
+                ok, bounds = app.entry.compute_bounds(window)
+                self.assertTrue(ok)
+                x, y = str(int(bounds.get_x()+20)), str(int(bounds.get_y()+20))
+                # Two motions begin the drag, then the drop lands directly inside the TextView.
+                process = subprocess.Popen(["xdotool","mousemove","--window",source_id,"70","60","mousedown","1","sleep","0.15",
+                   "mousemove","--window",source_id,"110","80","sleep","0.25","mousemove","--window",target_id,x,y,
+                   "sleep","0.5","mouseup","1"])
+                spin_until(lambda: link in load(path) and process.poll() is not None)
+                self.assertEqual(process.returncode,0)
+                self.assertEqual(app.entry.get_buffer().get_char_count(), 0)
+            finally:
+                source.close()
+                window.close()
 
 
 if __name__ == "__main__":

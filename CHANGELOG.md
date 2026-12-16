@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.5.2-alpha (development candidate)
+## 1.5.3-alpha (development candidate)
+
+- Fix auto-add when a browser link is dragged into the magnet editor. The same remembered toggle controls paste and drops; when off, drops stage text for manual addition.
+- Accept browser URI lists, plain text, Firefox URL payloads and HTML anchor links through the GTK drop controller.
+
+## 1.5.2-alpha (development)
 
 - Remember the optional Automatically add pasted links setting; collect only on completed paste and preserve invalid input for editing.
 - Add browser-native host diagnostic ping, capture errors/status in the extension popup and direct browser link context menu fallback.

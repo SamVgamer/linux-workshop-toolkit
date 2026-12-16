@@ -4,6 +4,10 @@ Updated: 2026-12-16
 
 Public technical planning only. This register records agreed scope separately from implementation and validation. It is not a promise of release dates.
 
+## v1.5.3-alpha — Super Magnet drag feedback
+
+Auto-add should apply to dragging links into the editor as well as pasting. Use an explicit GTK drop target for browser URI/text/HTML formats; remember toggle, preserve staged text on disabled setting, and validate real X11 drag plus user Wayland test.
+
 ## v1.5.2-alpha — Super Magnet feedback
 
 Remembered auto-add paste toggle; native messaging connection test, visible browser errors and explicit link context menu fallback to diagnose user-reported capture failure. Ordinary Wayland background clipboard use remains compositor-limited; confirm real user browser/session and errors before claiming the original failure resolved.

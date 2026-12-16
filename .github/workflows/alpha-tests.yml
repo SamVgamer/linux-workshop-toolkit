@@ -67,7 +67,7 @@ jobs:
       - name: Test GTK4 launcher, desktop entry and real interactive terminal
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
-          sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-vte-3.91 xvfb xauth dbus-x11 pkexec
+          sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-vte-3.91 xvfb xauth dbus-x11 pkexec xdotool
           dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_launcher.py
       - name: Bootstrap the Manager and open its GTK4 controls
         run: |
@@ -79,7 +79,7 @@ jobs:
           test ! -e "$HOME/.local/bin/Tools"
           dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_toolkit_manager.py ManagerGtkTests
       - name: Test collecting and copying magnet links in GTK4
-        run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_magnet.py
+        run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GDK_BACKEND=x11 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_magnet.py
       - name: Review a Super Recovery job in the standalone GTK app
         run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_recovery.py RecoveryGtkTests
       - name: Test Super Copy engine, desktop registration and standalone GTK workflow

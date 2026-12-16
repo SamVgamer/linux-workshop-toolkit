@@ -8,6 +8,7 @@ import re
 import tempfile
 import stat
 from pathlib import Path
+from html.parser import HTMLParser
 from urllib.parse import parse_qsl, urlsplit
 import base64
 import magnet_browser
@@ -48,6 +49,36 @@ def collect(existing, text):
         result.append(link)
         seen.update(keys)
     return result, duplicates
+
+DROP_MIMES = ("text/uri-list", "text/x-moz-url", "text/plain;charset=utf-8", "text/plain", "text/html")
+MAX_DROP_BYTES = 1024 * 1024
+
+
+def decode_drop(data, mime):
+    """Read a browser drag as text, never open dropped files or URLs."""
+    if mime == "text/x-moz-url":
+        if data.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in data:
+            text = data.decode("utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-16-le")
+        else:
+            text = data.decode("utf-8")
+        # Firefox pairs each URL with a human-readable title.
+        return "\n".join(text.splitlines()[::2]).strip()
+    text = data.decode("utf-8-sig")
+    if mime == "text/uri-list":
+        return "\n".join(line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#"))
+    if mime == "text/html":
+        class Links(HTMLParser):
+            def __init__(self):
+                super().__init__(convert_charrefs=True)
+                self.links = []
+            def handle_starttag(self, tag, attrs):
+                if tag == "a":
+                    self.links.extend(value for name, value in attrs if name == "href" and value and identity(value))
+        parser = Links()
+        parser.feed(text)
+        return "\n".join(parser.links)
+    return text
+
 
 def load(path):
     try:
@@ -138,7 +169,7 @@ def create_app(path=None, *, non_unique=False):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
-    from gi.repository import Gtk, Gdk, Gio
+    from gi.repository import Gtk, Gdk, Gio, GLib
     if path is None:
         path = collection_path()
     preferences = path.parent / "preferences.json"
@@ -181,7 +212,7 @@ def create_app(path=None, *, non_unique=False):
             entry_scroll = Gtk.ScrolledWindow(min_content_height=85, child=self.entry)
             paste_row = Gtk.Box(spacing=12)
             paste_row.append(Gtk.Label(label="Paste magnet links", xalign=0, hexpand=True))
-            self.auto_add_paste = Gtk.CheckButton(label="Automatically add pasted links")
+            self.auto_add_paste = Gtk.CheckButton(label="Automatically add pasted or dropped links")
             self.auto_add_paste.set_active(load_auto_add(preferences))
             self.auto_add_paste.connect("toggled", self.save_paste_preference)
             self.entry.get_buffer().connect("paste-done", self.paste_done)
@@ -211,8 +242,11 @@ def create_app(path=None, *, non_unique=False):
             button("Export text", lambda: self.file_dialog(True), row2)
             button("Browser shortcuts…", self.browser_dialog, row2)
             box.append(self.status)
-            drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY)
-            drop.connect("drop", lambda _, value, x, y: self.add(value))
+            # The TextView has its own built-in drop controller. Handle browser
+            # drags on the window's capture phase before it inserts raw text.
+            drop = Gtk.DropTargetAsync.new(Gdk.ContentFormats.new(list(DROP_MIMES)), Gdk.DragAction.COPY)
+            drop.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            drop.connect("drop", self.read_drop)
             win.add_controller(drop)
             try:
                 private_collection_dir(path)
@@ -348,6 +382,63 @@ def create_app(path=None, *, non_unique=False):
                 save_json(preferences, {"auto_add_pasted": button.get_active()})
             except (OSError, ValueError) as exc:
                 self.status.set_text("Could not save preference: " + str(exc))
+        def read_drop(self, _target, drop, _x, _y):
+            generation = self.generation
+            data = bytearray()
+            finished = False
+            def finish(success):
+                nonlocal finished
+                if not finished:
+                    finished = True
+                    drop.finish(Gdk.DragAction.COPY if success else Gdk.DragAction(0))
+            def failed(error):
+                if generation == self.generation:
+                    self.status.set_text("Could not read dropped link: " + str(error))
+                finish(False)
+            def read_more(stream, mime):
+                def done(obj, result, *_):
+                    try:
+                        chunk = obj.read_bytes_finish(result).get_data()
+                        if not chunk:
+                            if generation != self.generation:
+                                finish(False)
+                                return
+                            text = decode_drop(bytes(data), mime)
+                            finish(self.handle_drop(text))
+                            return
+                        data.extend(chunk)
+                        if len(data) > MAX_DROP_BYTES:
+                            raise ValueError("Dropped text exceeds 1 MiB")
+                        read_more(stream, mime)
+                    except (GLib.Error, ValueError, UnicodeError) as exc:
+                        failed(exc)
+                stream.read_bytes_async(65536, GLib.PRIORITY_DEFAULT, None, done)
+            def ready(obj, result, *_):
+                try:
+                    stream, mime = obj.read_finish(result)
+                    if stream is None:
+                        finish(False)
+                        return
+                    read_more(stream, mime)
+                except (GLib.Error, ValueError) as exc:
+                    failed(exc)
+            drop.read_async(list(DROP_MIMES), GLib.PRIORITY_DEFAULT, None, ready)
+            return True
+        def handle_drop(self, text):
+            if not text:
+                self.status.set_text("No magnet links found in the drop.")
+                return False
+            buf = self.entry.get_buffer()
+            # Keep existing staged text; do not join two URI tokens accidentally.
+            if buf.get_char_count():
+                buf.insert(buf.get_end_iter(), "\n" + text)
+            else:
+                buf.set_text(text)
+            if self.auto_add_paste.get_active():
+                self.add_entry()
+            else:
+                self.status.set_text("Dropped text ready. Choose Add pasted links to collect it.")
+            return True
         def paste_done(self, *_):
             if self.auto_add_paste.get_active():
                 self.add_entry()

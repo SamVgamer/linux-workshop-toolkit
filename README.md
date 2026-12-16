@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.4.0.** This Development branch contains **1.5.2-alpha**.
+**Current stable version is 1.4.0.** This Development branch contains **1.5.3-alpha**.
 
 ## Performance example — Super Copy and Super Sort
 
@@ -74,7 +74,7 @@ The desktop applications choose initial logical-pixel sizes based on attached di
 
 Install **Super Magnet** through Toolkit Manager, selecting the Development channel, or run `ToolkitManager install super-magnet --channel development` on the Development channel. Launch it from the application menu or with `SuperMagnet`.
 
-- Paste or drop magnet URIs into the app, or click **Add clipboard**. Turn on **Automatically add pasted links** to collect links as soon as a paste finishes; the preference is remembered and invalid text stays in the editor. Enable **Monitor clipboard while open** to collect copied magnets automatically when the desktop permits it.
+- Paste or drop magnet URIs into the app, or click **Add clipboard**. Turn on **Automatically add pasted or dropped links** to collect links immediately after a paste or drag-and-drop; the preference is remembered. With the toggle off, dropped links remain in the editor until you choose Add pasted links. Invalid text stays in the editor. Browser drag formats (URI lists, text, Firefox URL/title pairs and HTML anchors) are handled without opening any URLs or files. Enable **Monitor clipboard while open** to collect copied magnets automatically when the desktop permits it.
 - **Copy All** and **Copy Selected** produce plain text with exactly one link per line in collection order. Paste the result into your torrent client's multiple-link input. Super Magnet does not connect to or control the client.
 - Repeated BitTorrent v1 and v2 hashes are ignored; the original accepted URI is retained. Remove selected links, clear the list, or import/export a local UTF-8 text file.
 - The private collection survives app restarts and uninstall. Monitoring and optional count-only desktop notifications must be enabled for each session. Closing the app stops clipboard monitoring. Ubuntu GNOME/Wayland may restrict clipboard access while unfocused or minimized; automatic clipboard collection is best-effort. Browser capture below does not use the clipboard.
