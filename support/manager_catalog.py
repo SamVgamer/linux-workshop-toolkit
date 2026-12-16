@@ -63,6 +63,8 @@ APPLICATIONS = {
     "super-recovery": Application("Super Recovery", ("SuperRecovery",), "SuperRecovery",
                                    GTK + RECOVERY_PACKAGES, ("super_recovery_ui",),
                                    ("tools/Rescue", "assets/gui-bin/askpass")),
+    "super-magnet": Application("Super Magnet", ("SuperMagnet",), "SuperMagnet", GTK,
+                                ("super_magnet",), since=(1, 5, 0)),
     "super-storage": Application("Super Storage", ("SuperStorage",), "SuperStorage",
                                  GTK + ("util-linux",), ("suite_layout",),
                                  ("super-storage/inventory.py", "super-storage/backends.py",
