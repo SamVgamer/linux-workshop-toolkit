@@ -2,9 +2,9 @@
 
 Updated: 2026-12-16 (AWST)
 
-## Super Magnet v1.5.2-alpha — paste and browser diagnostics candidate
+## Super Magnet v1.5.2-alpha — published Development
 
-User reports normal clipboard monitor only works when the app has focus and extension does not work on their setup; actual browser, OS session, extension permission and native host failure details are still being investigated. No claim that Wayland's clipboard access restriction is solved. Added remembered opt-in auto-add on completed GtkTextBuffer paste, retaining invalid text; browser popup Test connection, last capture status/error, and direct context-menu fallback with no persistent site grant. Do not assume these diagnostics solve the reported failure until user confirms. User must Prepare extension again and reload extension and target page. Local tests passed; full CI required before publication.
+User reports normal clipboard monitor only works when the app has focus and extension does not work on their setup; actual browser, OS session, extension permission and native host failure details are still being investigated. No claim that Wayland's clipboard access restriction is solved. Added remembered opt-in auto-add on completed GtkTextBuffer paste, retaining invalid text; browser popup Test connection, last capture status/error, and direct context-menu fallback with no persistent site grant. Do not assume these diagnostics solve the reported failure until user confirms. User must Prepare extension again and reload extension and target page. 11 local collector/diagnostic tests and 15 local Manager tests passed. [Full CI run](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49798467998) passed all four jobs, including GTK completed paste and Chromium native connection ping. Exact validated commit b46f54f27c825c533b4981027d77084ad1c0ffc3 promoted to alpha. Next: ask for the real browser's connection test result and XDG_SESSION_TYPE; no claim that user-specific browser failure is fixed.
 
 ## Super Magnet v1.5.1-alpha — published Development
 
