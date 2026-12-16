@@ -7,6 +7,7 @@ import json
 import struct
 import subprocess
 import shutil
+import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 import tempfile
 import unittest
@@ -56,7 +57,7 @@ class MagnetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)/"state/links.json"
             links = ["magnet:?xt=urn:btih:" + f"{n:040x}" for n in range(16)]
-            with ProcessPoolExecutor(max_workers=4) as pool:
+            with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
                 results = list(pool.map(capture_link, [path]*len(links), links))
             self.assertEqual(results, ["added"]*len(links))
             self.assertEqual(set(load(path)), set(links))
@@ -187,6 +188,7 @@ class MagnetGtkTests(unittest.TestCase):
             class PendingClipboard:
                 def __init__(self): self.callbacks = []
                 def is_local(self): return False
+                def set(self, value): self.value = value
                 def read_text_async(self, cancellable, callback): self.callbacks.append(callback)
                 def read_text_finish(self, value): return value
             real_clip = app.clip
@@ -197,9 +199,15 @@ class MagnetGtkTests(unittest.TestCase):
             app.changed(fake)
             app.changed(fake)
             self.assertEqual(len(fake.callbacks), 2)
+            app.copy([a,b])
             fake.callbacks[0](fake, e)
             fake.callbacks[1](fake, f)
             self.assertEqual(load(path), [a,b,c,d_link,e,f])
+            before_duplicates = app.duplicates
+            app.changed(fake)
+            app.copy([a,b])
+            fake.callbacks[-1](fake, a + "\n" + b)
+            self.assertEqual(app.duplicates, before_duplicates)
             app.changed(fake)
             app.monitor.set_active(False)
             fake.callbacks[-1](fake, "magnet:?xt=urn:btih:" + "1"*40)

@@ -134,6 +134,8 @@ def create_app(path=None, *, non_unique=False):
             self.duplicates = 0
             self.generation = 0
             self.monitor_generation = 0
+            self.copy_serial = 0
+            self.last_copied = None
             self.clip_handler = None
             self.collection_monitor = None
             self.load_failed = False
@@ -327,7 +329,9 @@ def create_app(path=None, *, non_unique=False):
             self.copy(self.links)
         def copy(self, links):
             if links:
-                self.clip.set("\n".join(links))
+                self.last_copied = "\n".join(links)
+                self.copy_serial += 1
+                self.clip.set(self.last_copied)
                 self.status.set_text(f"Copied {len(links)} link(s), one per line.")
         def toggle(self, *_):
             self.monitor_generation += 1
@@ -339,11 +343,17 @@ def create_app(path=None, *, non_unique=False):
         def read_clipboard(self, manual=False):
             generation = self.generation
             monitor_generation = self.monitor_generation
+            copy_serial = self.copy_serial
             def done(obj, result, *_):
                 if generation != self.generation or (not manual and (monitor_generation != self.monitor_generation or not self.monitor.get_active())):
                     return
                 try:
                     value = obj.read_text_finish(result)
+                    # An older asynchronous read can resolve against our own
+                    # later Copy All content. Ignore only that exact own value,
+                    # retaining pending reads of different external magnets.
+                    if not manual and copy_serial != self.copy_serial and value == self.last_copied:
+                        return
                     if value:
                         self.add(value)
                     elif manual:
