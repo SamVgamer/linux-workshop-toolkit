@@ -131,3 +131,13 @@ jobs:
             dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSK_RENDERER=cairo LWT_ZENITY_INTEGRATION=1 /usr/bin/python3 tests/test_super_recovery.py ImagingTests.test_native_zenity_displays_the_imaging_folder_picker
           '
 
+  magnet-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test real Chromium extension and native messaging
+        run: |
+          npm install --prefix "$RUNNER_TEMP/lwt-magnet-browser" playwright
+          "$RUNNER_TEMP/lwt-magnet-browser/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/lwt-magnet-browser/node_modules" node tests/test_magnet_browser_live.js

@@ -2,6 +2,10 @@
 
 Updated: 2026-12-16 (AWST)
 
+## Super Magnet v1.5.1-alpha — browser capture candidate
+
+User clarified the desired shortcut: hover over a magnet hyperlink and press an assigned mouse button to collect it directly, without right-click, Copy Link or clipboard monitoring. New cohesive SVG icon, clipboard callback race fix, optional unpacked Chromium extension, per-site mouse grants, middle/back/forward selector, configurable keyboard alternative, native host with exact allow-listed origin, mutex-protected persistent data shared with the desktop app and live reload. No browser access until voluntary setup; no general browsing collection. Local script, protocol and concurrency tests passed; UI/CI and real mouse/Wayland desktop testing pending. Browser-delivered button events only; hardware remapping to keyboard shortcut is an alternative. Browser setup/removal is explicit and independent of Manager uninstall. No changes to stable or Storage streams.
+
 ## Super Magnet v1.5.0-alpha — published Development
 
 Standalone GTK4 magnet collector with Manager package, launcher, icon, opt-in monitoring, notifications, manual clipboard add/paste/drop, hash deduplication, private persistence, import/export, clear confirmation, Copy All/Selected in collection order, and separate Super Clipboard scope. Version and release docs updated. Legacy migration excludes post-1.3 apps from rollback-copy checks; older Manager downgrade is blocked until Magnet is removed (collection remains). Parser/persistence and Manager/GTK regression tests passed. Local tests: 7 collector and 15 Manager tests passed (4 GUI/Storage tests skipped locally); 13 legacy update, 5 menu and 6 launcher tests passed. GitHub Actions [run 595](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49793128312) passed all three jobs, including real GTK clipboard and Ubuntu 26.04 checks. Published exact tested commit d84d00608d28787a7e96c61c59203a42d16bbcdf to alpha. Update Manager on Development then install Super Magnet, or use ToolkitManager update manager --channel development followed by ToolkitManager install super-magnet --channel development. Wayland background clipboard monitoring remains best-effort, closing stops monitoring, no tray service; hands-on GNOME testing is outstanding. Preserve general stable and independent Storage streams.
@@ -227,5 +231,6 @@ Standalone GTK4 magnet collector with Manager package, launcher, icon, opt-in mo
 - Preview displays up to 200 matching files before conflict renaming; full totals are shown.
 - Package-managed installation (.deb) is on hold indefinitely; current installer is per-user.
 - See RELEASES.md for current approved and proposed scope. Do not invent commitments.
+
 
 

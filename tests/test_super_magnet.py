@@ -2,11 +2,18 @@ import sys
 import os
 import time
 import stat
+import io
+import json
+import struct
+import subprocess
+import shutil
+from concurrent.futures import ProcessPoolExecutor
 import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
-from super_magnet import collect, identity, save, load, create_app
+from super_magnet import collect, identity, save, load, create_app, capture_link, mutate
+import magnet_browser
 
 class MagnetTests(unittest.TestCase):
     def test_collection(self):
@@ -44,6 +51,80 @@ class MagnetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load(p)
             self.assertEqual(p.read_text(), "malformed")
+
+    def test_native_message_and_concurrent_transactions(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"state/links.json"
+            links = ["magnet:?xt=urn:btih:" + f"{n:040x}" for n in range(16)]
+            with ProcessPoolExecutor(max_workers=4) as pool:
+                results = list(pool.map(capture_link, [path]*len(links), links))
+            self.assertEqual(results, ["added"]*len(links))
+            self.assertEqual(set(load(path)), set(links))
+            self.assertEqual(capture_link(path, links[0]), "duplicate")
+            self.assertEqual(capture_link(path, "https://example.test"), "invalid")
+            mutate(path, lambda current: ([link for link in current if link != links[0]], None))
+            self.assertEqual(set(load(path)), set(links[1:]))
+            def send(request):
+                body = json.dumps(request).encode()
+                output = io.BytesIO()
+                magnet_browser.native_message(io.BytesIO(struct.pack("=I", len(body))+body), output,
+                                              lambda link: capture_link(path, link))
+                data = output.getvalue()
+                self.assertEqual(struct.unpack("=I", data[:4])[0], len(data[4:]))
+                return json.loads(data[4:])
+            self.assertEqual(send({"link":links[0]}), {"status":"added"})
+            self.assertEqual(send({"link":links[0]}), {"status":"duplicate"})
+            self.assertEqual(send({"link":"bad"}), {"status":"invalid"})
+            self.assertEqual(send({"link":links[0],"command":"invalid"}), {"status":"invalid"})
+            output = io.BytesIO()
+            magnet_browser.native_message(io.BytesIO(struct.pack("=I", 2**30)), output, lambda _: self.fail("oversized message accepted"))
+            self.assertEqual(json.loads(output.getvalue()[4:]), {"status":"error"})
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node for generated script tests")
+    def test_browser_scripts(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            repo = Path(__file__).resolve().parents[1]
+            folder = magnet_browser.setup("Google Chrome", root=root/"browser", launcher=repo/"tools/SuperMagnet",
+                                          manifest_path=root/"manifest.json")
+            for filename in ("background.js", "mouse.js", "popup.js"):
+                subprocess.run(["node", "--check", str(folder/filename)], check=True)
+            subprocess.run(["node", str(repo/"tests/test_magnet_browser.js"), str(folder)], check=True, timeout=10)
+
+    def test_browser_setup_real_native_host_and_disconnect(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            launcher = Path(__file__).resolve().parents[1]/"tools/SuperMagnet"
+            root = base/"browser"
+            manifest = base/"manifest.json"
+            folder = magnet_browser.setup("Google Chrome", root=root, launcher=launcher, manifest_path=manifest)
+            data = json.loads(manifest.read_text())
+            self.assertEqual(data["allowed_origins"], [magnet_browser.ORIGIN])
+            extension = json.loads((folder/"manifest.json").read_text())
+            self.assertNotIn("host_permissions", extension)
+            self.assertNotIn("content_scripts", extension)
+            self.assertEqual(extension["optional_host_permissions"], ["http://*/*", "https://*/*"])
+            link = "magnet:?xt=urn:btih:" + "a"*40
+            body = json.dumps({"link":link}).encode()
+            env = {**os.environ,"XDG_STATE_HOME":str(base/"state")}
+            def run(origin):
+                return subprocess.run([data["path"],origin], input=struct.pack("=I",len(body))+body,
+                                      capture_output=True, env=env, timeout=5)
+            result = run(magnet_browser.ORIGIN)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+            self.assertEqual(json.loads(result.stdout[4:]), {"status":"added"})
+            self.assertEqual(json.loads(run(magnet_browser.ORIGIN).stdout[4:]), {"status":"duplicate"})
+            self.assertNotEqual(run("chrome-extension://untrusted/").returncode, 0)
+            self.assertEqual(load(base/"state/linux-workshop-toolkit/super-magnet/links.json"), [link])
+            magnet_browser.setup("Google Chrome", root=root, launcher=launcher, manifest_path=manifest)
+            magnet_browser.disconnect("Google Chrome", root=root, manifest_path=manifest)
+            self.assertFalse(manifest.exists())
+            manifest.write_text('{"foreign":true}')
+            with self.assertRaises(ValueError):
+                magnet_browser.setup("Google Chrome", root=root, launcher=launcher, manifest_path=manifest)
+            with self.assertRaises(ValueError):
+                magnet_browser.disconnect("Google Chrome", root=root, manifest_path=manifest)
+            self.assertEqual(manifest.read_text(), '{"foreign":true}')
 
     def test_unsafe_state_file(self):
         with tempfile.TemporaryDirectory() as d:
@@ -98,6 +179,32 @@ class MagnetGtkTests(unittest.TestCase):
             app.list.select_row(app.list.get_row_at_index(2))
             app.list.select_row(app.list.get_row_at_index(0))
             self.assertEqual(app.selected(), [a, c])
+            d_link = "magnet:?xt=urn:btih:" + "d"*40
+            self.assertEqual(capture_link(path, d_link), "added")
+            spin_until(lambda: len(app.links) == 4)
+            self.assertEqual(app.selected(), [a, c])
+            # Controlled async clipboard callbacks: two rapid changes must both complete.
+            class PendingClipboard:
+                def __init__(self): self.callbacks = []
+                def is_local(self): return False
+                def read_text_async(self, cancellable, callback): self.callbacks.append(callback)
+                def read_text_finish(self, value): return value
+            real_clip = app.clip
+            fake = PendingClipboard()
+            app.clip = fake
+            e = "magnet:?xt=urn:btih:" + "e"*40
+            f = "magnet:?xt=urn:btih:" + "f"*40
+            app.changed(fake)
+            app.changed(fake)
+            self.assertEqual(len(fake.callbacks), 2)
+            fake.callbacks[0](fake, e)
+            fake.callbacks[1](fake, f)
+            self.assertEqual(load(path), [a,b,c,d_link,e,f])
+            app.changed(fake)
+            app.monitor.set_active(False)
+            fake.callbacks[-1](fake, "magnet:?xt=urn:btih:" + "1"*40)
+            self.assertEqual(len(load(path)), 6)
+            app.clip = real_clip
             window.close()
 
 

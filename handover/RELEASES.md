@@ -4,6 +4,10 @@ Updated: 2026-12-16
 
 Public technical planning only. This register records agreed scope separately from implementation and validation. It is not a promise of release dates.
 
+## v1.5.1-alpha — Super Magnet follow-up
+
+Approved user feedback: match existing app icon style, eliminate clipboard callback cancellation race, and allow direct hovered-link collection from an assigned mouse button without touching the normal clipboard. Optional Chromium extension with explicit per-site grants, keyboard alternative, private local native messaging and concurrent state updates. Native browser/hardware behavior requires hands-on validation; no store publication or Firefox in this checkpoint.
+
 ## v1.5.0-alpha — Super Magnet (in development)
 
 Standalone magnet collector managed through the general Toolkit Manager stream; Super Clipboard is a separate future app. Opt-in automatic clipboard monitoring, manual paste/drop and explicit clipboard add, v1/v2 hash deduplication, persistent private list, line-separated Copy All/Selected, text import/export, removal and optional count-only notifications. No client API, network operation, root or automatic downloads. Validate GTK clipboard behavior and Manager compatibility prior to alpha publication. Native Wayland background clipboard access remains an outstanding hands-on test; no claim of unrestricted monitoring.

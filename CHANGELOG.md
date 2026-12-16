@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.5.0-alpha (development candidate)
+## 1.5.1-alpha (development candidate)
+
+- Restyle the Super Magnet icon to match the suite's layered accent tiles.
+- Do not discard in-flight clipboard reads when another clipboard change arrives.
+- Add opt-in Chromium-family browser integration for directly capturing hovered magnet hyperlinks with selectable mouse buttons or a configurable keyboard shortcut, without using the clipboard. Capture works with the app closed. Local collection transactions prevent simultaneous captures from overwriting each other.
+
+## 1.5.0-alpha (development)
 
 - Add Super Magnet: a standalone local magnet collector, newline-separated Copy All/Selected, duplicate hash filtering, private persistence, text import/export, optional monitoring and notifications.
 - Add Toolkit Manager packaging and guard older Manager downgrades while Super Magnet is installed. Preserve legacy migration and saved links on removal.

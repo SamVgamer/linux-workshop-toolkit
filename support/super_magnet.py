@@ -1,4 +1,7 @@
 """Standalone magnet collection; no network access or elevated privileges."""
+from contextlib import contextmanager
+import fcntl
+import sys
 import json
 import os
 import re
@@ -7,6 +10,7 @@ import stat
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 import base64
+import magnet_browser
 
 def identity(link):
     if not isinstance(link, str) or any(ch.isspace() or ord(ch) < 32 for ch in link):
@@ -58,11 +62,52 @@ def load(path):
     return data
 
 
-def save(path, links):
+def private_collection_dir(path):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     info = path.parent.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("Collection directory must be private")
+
+
+@contextmanager
+def collection_lock(path):
+    private_collection_dir(path)
+    fd = os.open(path.parent/"collection.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            raise ValueError("Unsafe collection lock")
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def mutate(path, operation):
+    with collection_lock(path):
+        before = load(path)
+        after, result = operation(before)
+        if before != after:
+            save(path, after)
+        return after, result
+
+
+def capture_link(path, link):
+    if not identity(link):
+        return "invalid"
+    def merge(existing):
+        links, duplicates = collect(existing, link)
+        return links, "duplicate" if duplicates else "added" if links != existing else "invalid"
+    _, result = mutate(path, merge)
+    return result
+
+
+def collection_path():
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home()/".local/state") / "linux-workshop-toolkit/super-magnet/links.json"
+
+
+def save(path, links):
+    private_collection_dir(path)
     fd, name = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
@@ -80,7 +125,7 @@ def create_app(path=None, *, non_unique=False):
     gi.require_version("Gdk", "4.0")
     from gi.repository import Gtk, Gdk, Gio
     if path is None:
-        path = Path(os.environ.get("XDG_STATE_HOME") or Path.home()/".local/state") / "linux-workshop-toolkit/super-magnet/links.json"
+        path = collection_path()
     class App(Gtk.Application):
         def __init__(self):
             super().__init__(application_id="io.github.samvgamer.SuperMagnet",
@@ -88,7 +133,9 @@ def create_app(path=None, *, non_unique=False):
             self.links = []
             self.duplicates = 0
             self.generation = 0
+            self.monitor_generation = 0
             self.clip_handler = None
+            self.collection_monitor = None
             self.load_failed = False
         def do_activate(self):
             if self.get_active_window():
@@ -107,7 +154,7 @@ def create_app(path=None, *, non_unique=False):
             box.append(self.monitor)
             self.notifications = Gtk.CheckButton(label="Notify when links are collected")
             box.append(self.notifications)
-            box.append(Gtk.Label(label="Wayland may restrict clipboard access while this window is unfocused. Use Add clipboard or paste links manually. Closing stops monitoring.", xalign=0, wrap=True))
+            box.append(Gtk.Label(label="Wayland can restrict clipboard monitoring. Browser shortcuts capture hovered links directly, even while the app is closed.", xalign=0, wrap=True))
             self.clip = win.get_display().get_clipboard()
             self.clip_handler = self.clip.connect("changed", self.changed)
             win.connect("close-request", self.close_window)
@@ -129,31 +176,83 @@ def create_app(path=None, *, non_unique=False):
             box.append(scroll)
             row = Gtk.Box(spacing=6)
             box.append(row)
-            button("Copy All", lambda: self.copy(self.links), row)
+            button("Copy All", self.copy_all, row)
             button("Copy Selected", lambda: self.copy(self.selected()), row)
-            button("Remove Selected", lambda: self.replace([x for x in self.links if x not in self.selected()]), row)
+            button("Remove Selected", self.remove_selected, row)
             button("Clear All", self.clear_all, row)
             row2 = Gtk.Box(spacing=6)
             box.append(row2)
             button("Import text", lambda: self.file_dialog(False), row2)
             button("Export text", lambda: self.file_dialog(True), row2)
+            button("Browser shortcuts…", self.browser_dialog, row2)
             box.append(self.status)
             drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY)
             drop.connect("drop", lambda _, value, x, y: self.add(value))
             win.add_controller(drop)
             try:
+                private_collection_dir(path)
                 self.links = load(path)
                 self.refresh()
+                self.collection_monitor = Gio.File.new_for_path(str(path.parent)).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                self.collection_monitor.connect("changed", self.external_change)
             except (OSError, ValueError) as exc:
                 self.status.set_text("Could not load collection: " + str(exc))
                 self.load_failed = True
             win.present()
         def close_window(self, *_):
             self.generation += 1
+            if self.collection_monitor is not None:
+                self.collection_monitor.cancel()
+                self.collection_monitor = None
             if self.clip_handler is not None:
                 self.clip.disconnect(self.clip_handler)
                 self.clip_handler = None
             return False
+        def external_change(self, monitor, file, other, event):
+            if any(item and item.get_path() == str(path) for item in (file, other)):
+                self.reload_external()
+        def reload_external(self):
+            if self.load_failed:
+                return
+            try:
+                links = load(path)
+                if links != self.links:
+                    self.links = links
+                    self.refresh()
+            except (OSError, ValueError) as exc:
+                self.status.set_text("Could not reload collection: " + str(exc))
+        def browser_dialog(self):
+            window = Gtk.Window(title="Super Magnet browser shortcuts", transient_for=self.get_active_window(), modal=True)
+            window.set_default_size(500, 350)
+            panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            for side in ("top", "bottom", "start", "end"):
+                getattr(panel, "set_margin_"+side)(16)
+            window.set_child(panel)
+            info = Gtk.Label(label="Optional Chromium-based browser extension. It sends only the hovered magnet when you use your assigned button. No clipboard or browsing history is collected.", wrap=True, xalign=0)
+            panel.append(info)
+            browsers = list(magnet_browser.BROWSERS)
+            select = Gtk.DropDown.new_from_strings(browsers)
+            panel.append(select)
+            status = Gtk.Label(wrap=True, xalign=0, selectable=True)
+            def prepare(*_):
+                try:
+                    extension = magnet_browser.setup(browsers[select.get_selected()])
+                    status.set_text("Prepared extension folder:\n" + str(extension) + "\n\nIn your browser open Extensions, enable Developer mode and choose Load unpacked. Select the folder above. Open the Super Magnet extension popup to choose a mouse button and enable each desired website.")
+                    self.clip.set(str(extension))
+                except (OSError, ValueError) as exc:
+                    status.set_text("Setup failed: " + str(exc))
+            def disconnect(*_):
+                try:
+                    magnet_browser.disconnect(browsers[select.get_selected()])
+                    status.set_text("Browser connection removed. Remove the Super Magnet extension from your browser as well.")
+                except (OSError, ValueError) as exc:
+                    status.set_text("Disconnect failed: " + str(exc))
+            for label, fn in (("Prepare extension and copy folder path", prepare), ("Disconnect selected browser", disconnect)):
+                button = Gtk.Button(label=label)
+                button.connect("clicked", fn)
+                panel.append(button)
+            panel.append(status)
+            window.present()
         def clear_all(self):
             if not self.links:
                 return
@@ -163,25 +262,31 @@ def create_app(path=None, *, non_unique=False):
             dialog.add_button("Clear All", Gtk.ResponseType.ACCEPT)
             def response(d, code):
                 if code == Gtk.ResponseType.ACCEPT:
-                    self.replace([])
+                    self.replace(lambda _: ([], None))
                 d.destroy()
             dialog.connect("response", response)
             dialog.present()
         def refresh(self):
+            selected = {row.get_child().get_text() for row in self.list.get_selected_rows()}
             while self.list.get_first_child():
                 self.list.remove(self.list.get_first_child())
             for link in self.links:
                 label = Gtk.Label(label=link, xalign=0, wrap=True, selectable=False)
                 self.list.append(label)
+                if link in selected:
+                    self.list.select_row(label.get_parent())
             self.status.set_text(f"{len(self.links)} links · {self.duplicates} duplicates ignored")
         def selected(self):
             return [self.links[index] for index in sorted(row.get_index() for row in self.list.get_selected_rows())]
-        def replace(self, links):
+        def remove_selected(self):
+            chosen = set(self.selected())
+            self.replace(lambda existing: ([link for link in existing if link not in chosen], None))
+        def replace(self, operation):
             if getattr(self, "load_failed", False):
                 self.status.set_text("Collection could not be loaded; original file preserved.")
                 return False
             try:
-                save(path, links)
+                links, _ = mutate(path, operation)
             except (OSError, ValueError) as exc:
                 self.status.set_text("Save failed: " + str(exc))
                 return False
@@ -192,44 +297,50 @@ def create_app(path=None, *, non_unique=False):
             if self.load_failed:
                 self.status.set_text("Collection could not be loaded; original file preserved.")
                 return False
-            links, duplicates = collect(self.links, text)
-            added = len(links) - len(self.links)
+            def merge(existing):
+                links, duplicates = collect(existing, text)
+                return links, (len(links) - len(existing), duplicates)
+            try:
+                links, (added, duplicates) = mutate(path, merge)
+            except (OSError, ValueError) as exc:
+                self.status.set_text("Save failed: " + str(exc))
+                return False
             self.duplicates += duplicates
-            if added:
-                if not self.replace(links):
-                    return False
-                if self.notifications.get_active():
-                    try:
-                        notice = Gio.Notification.new("Super Magnet")
-                        notice.set_body(f"Collected {added} new magnet link(s).")
-                        self.send_notification("collected", notice)
-                    except Exception:
-                        pass
-            else:
-                self.status.set_text(f"{len(self.links)} links · {self.duplicates} duplicates ignored" +
-                                     (" · No valid magnets found" if not duplicates else ""))
+            self.links = links
+            self.refresh()
+            if added and self.notifications.get_active():
+                try:
+                    notice = Gio.Notification.new("Super Magnet")
+                    notice.set_body(f"Collected {added} new magnet link(s).")
+                    self.send_notification("collected", notice)
+                except Exception:
+                    pass
+            elif not added and not duplicates:
+                self.status.set_text(f"{len(self.links)} links · No valid magnets found")
             return True
         def add_entry(self):
             buf = self.entry.get_buffer()
             if self.add(buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True)):
                 buf.set_text("")
+        def copy_all(self):
+            self.reload_external()
+            self.copy(self.links)
         def copy(self, links):
             if links:
-                self.generation += 1
                 self.clip.set("\n".join(links))
                 self.status.set_text(f"Copied {len(links)} link(s), one per line.")
         def toggle(self, *_):
-            self.generation += 1
+            self.monitor_generation += 1
             if self.monitor.get_active():
                 self.changed(self.clip)
         def changed(self, clip):
             if self.monitor.get_active() and not clip.is_local():
                 self.read_clipboard()
         def read_clipboard(self, manual=False):
-            self.generation += 1
             generation = self.generation
+            monitor_generation = self.monitor_generation
             def done(obj, result, *_):
-                if generation != self.generation or not (manual or self.monitor.get_active()):
+                if generation != self.generation or (not manual and (monitor_generation != self.monitor_generation or not self.monitor.get_active())):
                     return
                 try:
                     value = obj.read_text_finish(result)
@@ -250,6 +361,7 @@ def create_app(path=None, *, non_unique=False):
                         if not file.is_native():
                             raise ValueError("Choose a local text file")
                         if exporting:
+                            self.reload_external()
                             file.replace_contents("\n".join(self.links).encode(), None, False, Gio.FileCreateFlags.PRIVATE, None)
                         else:
                             ok, data, _ = file.load_contents(None)
@@ -264,6 +376,12 @@ def create_app(path=None, *, non_unique=False):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--native-messaging":
+        if len(sys.argv) < 3 or sys.argv[2] != magnet_browser.ORIGIN:
+            return 1
+        magnet_browser.native_message(sys.stdin.buffer, sys.stdout.buffer,
+                                      lambda link: capture_link(collection_path(), link))
+        return 0
     return create_app().run(None)
 
 if __name__ == "__main__":
