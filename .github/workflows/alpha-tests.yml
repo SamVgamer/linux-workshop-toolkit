@@ -79,7 +79,9 @@ jobs:
           test ! -e "$HOME/.local/bin/Tools"
           dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_toolkit_manager.py ManagerGtkTests
       - name: Test collecting and copying magnet links in GTK4
-        run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GDK_BACKEND=x11 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_magnet.py
+        run: |
+          dbus-run-session -- xvfb-run -a env -u GDK_BACKEND LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_magnet.py
+          dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GDK_BACKEND=x11 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_magnet.py MagnetGtkTests.test_real_uri_drop_into_editor
       - name: Review a Super Recovery job in the standalone GTK app
         run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_recovery.py RecoveryGtkTests
       - name: Test Super Copy engine, desktop registration and standalone GTK workflow
