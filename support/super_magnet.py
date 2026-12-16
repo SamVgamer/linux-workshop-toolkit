@@ -175,7 +175,7 @@ def create_app(path=None, *, non_unique=False):
     preferences = path.parent / "preferences.json"
     class App(Gtk.Application):
         def __init__(self):
-            super().__init__(application_id="io.github.samvgamer.SuperMagnet",
+            super().__init__(application_id=None if non_unique else "io.github.samvgamer.SuperMagnet",
                              flags=Gio.ApplicationFlags.NON_UNIQUE if non_unique else Gio.ApplicationFlags.FLAGS_NONE)
             self.links = []
             self.duplicates = 0
