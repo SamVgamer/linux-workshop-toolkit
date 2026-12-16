@@ -2,9 +2,9 @@
 
 Updated: 2026-12-16 (AWST)
 
-## Super Magnet v1.5.3-alpha — drag/drop candidate
+## Super Magnet v1.5.3-alpha — published Development
 
-User reports auto-add does not trigger when a link is dragged into the paste editor. GtkTextView native drag handling does not emit paste-done, so an explicit capture-phase asynchronous drop controller handles browser MIME formats and routes text through the same remembered toggle. Stages when disabled; invalid text remains. Parser and local tests passed; GTK pointer-drag test added to hosted CI. Browser shortcut and unfocused clipboard diagnosis from previous versions remain outstanding; do not claim resolved. No stable/Storage changes.
+User reports auto-add does not trigger when a link is dragged into the paste editor. GtkTextView native drag handling does not emit paste-done, so an explicit capture-phase asynchronous drop controller handles browser MIME formats and routes text through the same remembered toggle. Stages when disabled; invalid text remains. Added native GtkTextBuffer multi-character insertion fallback without ordinary keystroke capture, explicit editor and window MIME drop targets. Parser/local tests passed; early fixture D-Bus collision and pointer timing corrected. [Full CI run](https://github.com/SamVgamer/linux-workshop-toolkit/actions/runs/49800694518) passed all four jobs, including a separate live X11 pointer drag of a URI into the actual GTK editor and native insertion fallback. Promoted exact validated commit 94893ae86680da3454bdf6e320ed3d8c0522bffe to alpha. User GNOME/Wayland drop remains hands-on validation. Browser shortcut and unfocused clipboard diagnosis from previous versions remain outstanding; do not claim resolved. No stable/Storage changes.
 
 ## Super Magnet v1.5.2-alpha — published Development
 
