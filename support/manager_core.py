@@ -15,7 +15,7 @@ import tempfile
 import time
 
 from manager_catalog import (
-    APPLICATIONS, CHANNELS, CONTEXT_APPS, DEFAULT_APPS, channel_for,
+    APPLICATIONS, CHANNELS, CONTEXT_APPS, DEFAULT_APPS, LEGACY_APPS, channel_for,
     validate_release, version_key,
 )
 
@@ -366,7 +366,17 @@ class Manager:
             state["history"][key] = [old, *[item for item in history if item != record and item != old]]
         state["apps"][key] = record
 
+    def validate_manager_compatibility(self, state, versions=None):
+        """Do not activate an older Manager unable to parse a newer app record."""
+        versions = versions or {}
+        apps = state["apps"].keys() | state["history"].keys() | versions.keys()
+        if self.stream == "general" and "super-magnet" in apps:
+            manager_version = versions.get("manager", state["apps"].get("manager", {}).get("version"))
+            if not manager_version or version_key(manager_version)[:3] < APPLICATIONS["super-magnet"].since:
+                raise ValueError("Remove Super Magnet before switching Manager to a version older than 1.5.0. Your saved links will be kept.")
+
     def activate(self, state):
+        self.validate_manager_compatibility(state)
         view = Path(tempfile.mkdtemp(dir=self.root / "views", prefix="view-"))
         (view / "apps").mkdir()
         (view / "tools").mkdir()
@@ -523,7 +533,7 @@ class Manager:
     def legacy_packages(self, state, version):
         """Require a checked rollback copy for each retired application."""
         packages = []
-        for key in DEFAULT_APPS:
+        for key in LEGACY_APPS:
             records = [state["apps"][key], *state["history"].get(key, [])]
             candidate = next((record for record in records if record["version"] == version
                               and record["commit"] == "local"), None)
@@ -536,7 +546,7 @@ class Manager:
         return packages
 
     def legacy_shortcuts_replaced(self):
-        for key in ("manager", *DEFAULT_APPS):
+        for key in ("manager", *LEGACY_APPS):
             app = APPLICATIONS[key]
             desktop = self.data / "applications" / f"{ENTRY_IDS[key]}.desktop"
             target = self.current / "tools" / app.entry
@@ -578,7 +588,7 @@ class Manager:
                 directory.rmdir()
 
     def finish_migration(self, state):
-        if not set(DEFAULT_APPS).union({"manager"}).issubset(state["apps"]):
+        if not set(LEGACY_APPS).union({"manager"}).issubset(state["apps"]):
             return
         version = self.legacy_version()
         retired_version = None if (self.retired / ".migration-complete").is_file() else self.legacy_version(self.retired)
@@ -634,7 +644,7 @@ class Manager:
             return
         channel = channel_for(version)
         for key in selected:
-            if APPLICATIONS[key].stream != "general" or not (source / "tools" / APPLICATIONS[key].entry).is_file():
+            if key not in LEGACY_APPS or not (source / "tools" / APPLICATIONS[key].entry).is_file():
                 continue
             if release(source, key, channel) != version:
                 raise ValueError("The legacy repair package version differs from its installation.")
@@ -664,6 +674,7 @@ class Manager:
             yield repo, commit
 
     def apply(self, state, plan):
+        self.validate_manager_compatibility(state, {key: version for key, _, _, version, _ in plan})
         if plan:
             packages = {package for key, *_ in plan for package in APPLICATIONS[key].packages}
             self.provision(packages, self.graphical)
@@ -733,6 +744,7 @@ class Manager:
                 if not old or (old["commit"], old["channel"]) != (commit, channel):
                     plan.append((key, source, channel, version, commit))
                     previews[key] = version
+            self.validate_manager_compatibility(state, previews)
             if apply and (confirm is None or confirm(previews)):
                 switch = default and default != state["default"]
                 if default:
@@ -760,6 +772,7 @@ class Manager:
                 if file_digest(cache) != old["digest"]:
                     raise ValueError("Cached application files did not pass integrity checks.")
                 plan.append((key, old, cache))
+            self.validate_manager_compatibility(state, {key: old["version"] for key, old, _ in plan})
             self.provision({pkg for key, _, _ in plan for pkg in APPLICATIONS[key].packages}, self.graphical)
             for key, old, cache in plan:
                 repaired = self.new_revision(key, None, old["channel"], old["version"], old["commit"], cached=cache)
@@ -786,4 +799,7 @@ class Manager:
                 state["apps"].clear()
             elif state["apps"].pop(key, None) is None:
                 raise ValueError("Application is not installed.")
+            if key in (None, "super-magnet"):
+                state["history"].pop("super-magnet", None)
             self.activate(state)
+

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha (development candidate)
+
+- Add Super Magnet: a standalone local magnet collector, newline-separated Copy All/Selected, duplicate hash filtering, private persistence, text import/export, optional monitoring and notifications.
+- Add Toolkit Manager packaging and guard older Manager downgrades while Super Magnet is installed. Preserve legacy migration and saved links on removal.
+- Wayland background clipboard capture is not guaranteed; manual clipboard/paste fallback is provided.
+
 ## 1.4.6-alpha (development)
 
 - Install Super Storage from Toolkit Manager and open its independent Manager from the Super Storage row.
@@ -377,3 +383,4 @@
 - Uninstaller and non-destructive smoke test.
 
 Not a stable release. Physical-drive recovery and clean Ubuntu installation require hands-on validation.
+

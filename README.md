@@ -2,7 +2,7 @@
 
 Ubuntu-first, modular technician utilities with graphical prompts and terminal progress. Personal open-source project, MIT licensed.
 
-**Current stable version is 1.4.0.** This Development branch contains **1.4.6-alpha**.
+**Current stable version is 1.4.0.** This Development branch contains **1.5.0-alpha**.
 
 ## Performance example — Super Copy and Super Sort
 
@@ -69,6 +69,18 @@ Select source files/folders and a separate destination, choose Copy or Move, and
 Preview is read-only and displays totals and up to the first 200 matching files with proposed destination paths before conflict renaming. Unmatched files and excluded directories remain untouched. Starting a sort rechecks the planned files and destination identity; changed plans require a new preview. All matching files use the shared Keep All/Ask/Skip policy, progress display, verification and logs. Move removes only verified originals, never cleans up source folders. Existing files are never overwritten. Logs use `lwt-super-sort-*.jsonl`. Profiles, rules and file selection are not scheduled or monitored automatically.
 
 The desktop applications choose initial logical-pixel sizes based on attached displays. Super Copy and Super Sort use compact setup and results, with fixed bottom action controls even when content needs scrolling on smaller screens.
+
+### Super Magnet
+
+Install **Super Magnet** through Toolkit Manager, selecting the Development channel, or run `ToolkitManager install super-magnet --channel development` once this release is published. Launch it from the application menu or with `SuperMagnet`.
+
+- Paste or drop magnet URIs into the app, or click **Add clipboard**. Enable **Monitor clipboard while open** to collect copied magnets automatically when the desktop permits it.
+- **Copy All** and **Copy Selected** produce plain text with exactly one link per line in collection order. Paste the result into your torrent client's multiple-link input. Super Magnet does not connect to or control the client.
+- Repeated BitTorrent v1 and v2 hashes are ignored; the original accepted URI is retained. Remove selected links, clear the list, or import/export a local UTF-8 text file.
+- The private collection survives app restarts and uninstall. Monitoring and optional count-only desktop notifications must be enabled for each session. Closing the app stops monitoring. Ubuntu GNOME/Wayland may restrict clipboard access while unfocused or minimized; automatic background collection is best-effort. Use Add clipboard or paste manually as a fallback.
+- No root, torrent downloads, network API, browser integration or separate background service. Super Clipboard remains a separate future application.
+
+Manager 1.5.0 or newer is required to manage Super Magnet. Remove Super Magnet before downgrading Manager to a version older than 1.5.0; saved links are retained.
 
 ### Super Compress
 
@@ -286,3 +298,4 @@ Use the **Remove** button in Linux Toolkit Manager or run `ToolkitManager remove
 ## Release channels
 
 Stable (`main`), Beta (`beta`) and Development (`alpha`) are supported for general applications. A channel is usable when it has an available compatible release. Super Storage will use Storage Development (`storage-alpha`) and Storage Beta (`storage-beta`). Both are currently unavailable. The Manager keeps release selections per app, so a Storage channel change will leave the other apps on their selected versions.
+

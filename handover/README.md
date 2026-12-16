@@ -1,10 +1,10 @@
 # Development handover — Linux Workshop Toolkit
 
-Updated: 2026-12-15 (AWST)
+Updated: 2026-12-16 (AWST)
 
-## Super Magnet v1.5.0-alpha — initial development checkpoint
+## Super Magnet v1.5.0-alpha — release candidate
 
-Approved standalone magnet collector, separate from future Super Clipboard. Initial GTK source, launcher, icon, Manager recipe and unit tests committed on development/v1.5.0-alpha. Copy All/Selected newline-separated, opt-in clipboard monitoring while window open, manual paste, text drop, persistence, import/export, hash deduplication. Pending: actual tests, GTK/Wayland clipboard validation, background/tray and notifications, packaging/migration/legacy compatibility, version and release docs, CI and alpha publication. Do not treat as released. Preserve general stable and independent Storage streams.
+Standalone GTK4 magnet collector with Manager package, launcher, icon, opt-in monitoring, notifications, manual clipboard add/paste/drop, hash deduplication, private persistence, import/export, clear confirmation, Copy All/Selected in collection order, and separate Super Clipboard scope. Version and release docs updated. Legacy migration excludes post-1.3 apps from rollback-copy checks; older Manager downgrade is blocked until Magnet is removed (collection remains). Parser/persistence tests and Manager/GTK regression tests added; candidate requires full CI on this branch before promotion. Local environment lacks GTK4. Wayland background clipboard monitoring remains best-effort, closing stops monitoring, no tray service; hands-on GNOME testing is outstanding. Preserve general stable and independent Storage streams.
 
 ## Start here in every new development chat
 - Read this file, WORKFLOW.md, RELEASES.md, README.md and CHANGELOG.md from the current stable branch or active development branch.
@@ -227,4 +227,5 @@ Approved standalone magnet collector, separate from future Super Clipboard. Init
 - Preview displays up to 200 matching files before conflict renaming; full totals are shown.
 - Package-managed installation (.deb) is on hold indefinitely; current installer is per-user.
 - See RELEASES.md for current approved and proposed scope. Do not invent commitments.
+
 

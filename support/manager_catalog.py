@@ -73,6 +73,7 @@ APPLICATIONS = {
 }
 CONTEXT_APPS = frozenset(("super-copy", "super-sort", "super-compress"))
 DEFAULT_APPS = tuple(key for key, app in APPLICATIONS.items() if key != "manager" and app.available and app.stream == "general")
+LEGACY_APPS = tuple(key for key in DEFAULT_APPS if APPLICATIONS[key].since <= (1, 3, 0))
 CHANNELS = {
     "stable": ("general", "main", "Stable", ""),
     "beta": ("general", "beta", "Beta", "-beta"),
@@ -102,3 +103,4 @@ def validate_release(key, channel, version):
         raise ValueError("The release version does not match the selected channel.")
     if version_key(version)[:3] < app.since:
         raise ValueError(f"{app.name} is unavailable in Toolkit {version}.")
+

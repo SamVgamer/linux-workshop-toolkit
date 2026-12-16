@@ -34,6 +34,8 @@ jobs:
           mkdir "$RUNNER_TEMP/lwt-legacy-alpha"
           git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/lwt-legacy-alpha"
           LWT_LEGACY_CHECKOUT="$RUNNER_TEMP/lwt-legacy-alpha" python3 tests/test_toolkit_manager.py ManagerTests.test_migration_repoints_owned_links_and_preserves_previous_version
+      - name: Test Super Magnet parser and persistence
+        run: python3 tests/test_super_magnet.py
       - name: Test hardware information and category navigation
         run: |
           python3 tests/test_hardware_info.py
@@ -76,6 +78,8 @@ jobs:
           test -L "$XDG_DATA_HOME/Linux-ToolKit/current/tools/ToolkitManager"
           test ! -e "$HOME/.local/bin/Tools"
           dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_toolkit_manager.py ManagerGtkTests
+      - name: Test collecting and copying magnet links in GTK4
+        run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_magnet.py
       - name: Review a Super Recovery job in the standalone GTK app
         run: dbus-run-session -- xvfb-run -a env LWT_GUI_INTEGRATION=1 GSK_RENDERER=cairo /usr/bin/python3 tests/test_super_recovery.py RecoveryGtkTests
       - name: Test Super Copy engine, desktop registration and standalone GTK workflow
@@ -126,3 +130,4 @@ jobs:
             runuser -u recoveryfixture -- dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 GSK_RENDERER=cairo LWT_INSTALLED_GUI=1 /usr/bin/python3 tests/test_toolkit_manager.py InstalledWorkshopGtkTests
             dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSK_RENDERER=cairo LWT_ZENITY_INTEGRATION=1 /usr/bin/python3 tests/test_super_recovery.py ImagingTests.test_native_zenity_displays_the_imaging_folder_picker
           '
+

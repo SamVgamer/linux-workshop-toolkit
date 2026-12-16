@@ -1,8 +1,12 @@
 # Release planning register
 
-Updated: 2026-12-12
+Updated: 2026-12-16
 
 Public technical planning only. This register records agreed scope separately from implementation and validation. It is not a promise of release dates.
+
+## v1.5.0-alpha — Super Magnet (in development)
+
+Standalone magnet collector managed through the general Toolkit Manager stream; Super Clipboard is a separate future app. Opt-in automatic clipboard monitoring, manual paste/drop and explicit clipboard add, v1/v2 hash deduplication, persistent private list, line-separated Copy All/Selected, text import/export, removal and optional count-only notifications. No client API, network operation, root or automatic downloads. Validate GTK clipboard behavior and Manager compatibility prior to alpha publication. Native Wayland background clipboard access remains an outstanding hands-on test; no claim of unrestricted monitoring.
 
 ## v1.4.0-alpha — Modular Architecture
 
@@ -224,3 +228,4 @@ Finish current v1.1 transfer-performance iteration, then Super Compress, then Su
 - Update the status as implementation and testing progress. Record deferrals, scope changes and technical rationale without erasing previous decisions.
 - At release closeout, retain the final scope here and summarize shipped changes in CHANGELOG.md. Use handover/README.md for the active checkpoint.
 - Public repository: publish only project-relevant technical information. Never include private conversations or transcripts, personal or organisational details unrelated to the project, customer information, credentials, private URLs, identifying local paths, real recovery data/logs, or confidential screenshots. Use synthetic examples and sanitized technical summaries. If a detail is uncertain to be safe for publication, leave it out.
+
